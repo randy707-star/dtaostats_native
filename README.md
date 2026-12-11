@@ -510,9 +510,12 @@ Definitions that differ between teams, and this program's choice:
   (lines 880, 888), so a root-only subnet with one reads not root-only and its yield stays too high.
   The assumption: the last epoch's state holds over the forecast. The rule is read only when the
   seed marks both maps as read in full (its `paged_prefixes`, written by the seeder and the recorder
-  after paging each map to a short page). A seed recorded before 4b has no mark, and a map that is
-  missing or cut short is not marked: `meta.root_only.state` is then `unknown` and the numbers are as
-  before.
+  after paging each map to a short page). A seed recorded before 4b has no mark. The loop's seeder
+  leaves both maps out of the mark at a block of another runtime spec than this build's (a later
+  runtime may move or rename a map) and when `AlphaDividendsPerSubnet` holds no key: then
+  `meta.root_only.state` is `unknown` and the numbers are as before. A known limit: a node that ends
+  a key page early (fewer than 1000 keys before the end of a map) cuts the map with no sign, and the
+  map then reads as complete; every paged map shares that rule.
 
 Legacy columns. At the Python program's default settings (`ROOT_SELL=all`, `MINER_SELL=all`) its
 price-drop columns and its net yield use its `root` scenario, and `yield_4wpct` and its estimated

@@ -26,7 +26,8 @@ Root-only subnets (4b, subtensor 502): the file's root_only_last_epoch (true, fa
 whether the subnet's last epoch, as the seed at H stores it, was root-only (ROOT_ONLY_RULE); the chain
 then recycles its whole validator alpha (run_coinbase.rs:970-982), so on a row flagged true a is 0
 and the four yields are 0. Null (the seed does not mark both dividend maps as read in full in its
-paged_prefixes: a seed recorded before 4b, a map missing or cut short) or false: as before. The flag
+paged_prefixes: a seed recorded before 4b; or the seeder's rule, a block of another runtime spec than
+this build's or an alpha dividend map with no key, seeder.read_seed) or false: as before. The flag
 itself is not a row key: the output names the flagged subnets only in meta.root_only (root_only below).
 The step computes the values with the runtime's own functions on the state at H and checks them
 against the hook it replays; a value it could not check is null in the file with its reason. Here a

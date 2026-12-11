@@ -309,6 +309,9 @@ def build_keys(decls, netuids, accounts, block=0):
 
 
 NETWORKS_ADDED = "0x" + prefix("SubtensorModule", "NetworksAdded").hex()
+# The two dividend maps of the root-only rule (src/terms.rs ROOT_ONLY_MAPS), the alpha map first.
+DIVIDEND_MAPS = ["0x" + prefix("SubtensorModule", item).hex()
+                 for item in ("AlphaDividendsPerSubnet", "RootAlphaDividendsPerSubnet")]
 TIMESTAMP_NOW = "0x" + prefix("Timestamp", "Now").hex()
 REFUND_BLOCK = "0x" + prefix("SubtensorModule", "TaoInRefundDeploymentBlock").hex()
 BLOCK_EMISSION_API = "SubnetInfoRuntimeApi_get_block_emission"
@@ -445,6 +448,7 @@ def read_info(rpc, head, decls, hash_of=None, spec=None):
                 "state_root": header["stateRoot"], "spec_version": int(version["specVersion"])}
     except (KeyError, TypeError, ValueError):
         raise NodeError("a malformed header or runtime version")
+    info["build_spec"] = spec  # read_seed marks the dividend maps only at a block of this spec
     info["timestamp_ms"] = None
     if isinstance(now, str) and len(now) == 18:
         info["timestamp_ms"] = int.from_bytes(bytes.fromhex(now[2:]), "little")
@@ -477,7 +481,12 @@ def read_seed(rpc, info, decls, endpoint):
     """The seed at the hash of info, in the recorder's layout. Uses the first pages read_info got.
     paged_prefixes (4b): the 0x-hex prefixes of the DMAP items, sorted; each was paged to a short page
     (_pages; a bad page raises and no seed is made), so the seed holds all of its keys. The step reads
-    it: the root-only rule needs both dividend maps listed (src/terms.rs root_only_read_in_full)."""
+    it: the root-only rule needs both dividend maps listed (src/terms.rs root_only_read_in_full).
+    The two dividend maps (DIVIDEND_MAPS) are left out of it, so the rule reads unknown, when the block
+    runs another runtime spec than this build's (info["build_spec"], given to read_info; a later runtime
+    may move or rename a map) or when the alpha map holds no key (a moved or emptied map would read as
+    alpha 0 on every subnet and flag each one with a root dividend). Known limit: a node that ends a page
+    before the end of a map cuts the map with no sign; every paged map shares that rule (_pages)."""
     t0 = rpc.clock()
     head = info["hash"]
     paged, first = info["first_pages"]
@@ -500,10 +509,14 @@ def read_seed(rpc, info, decls, endpoint):
             kv[k] = v
     if len(kv) != len(keys) or any(k not in kv for k in keys):
         raise NodeError(f"the storage answers hold {len(kv)} keys, not the {len(keys)} asked for")
+    mark = sorted("0x" + p.hex() for p in dmaps)
+    build = info.get("build_spec")
+    if (build is not None and info["spec_version"] != build) or not keys_of.get(DIVIDEND_MAPS[0]):
+        mark = [p for p in mark if p not in DIVIDEND_MAPS]
     c = rpc.counters
     return {"endpoint": endpoint, "agent": AGENT, "block": info["block"], "hash": head,
             "parent": info["parent"], "state_root": info["state_root"], "spec_version": info["spec_version"],
-            "netuids": netuids, "kv": kv, "paged_prefixes": sorted("0x" + p.hex() for p in dmaps),
+            "netuids": netuids, "kv": kv, "paged_prefixes": mark,
             "status": "OK", "calls": c.calls, "bytes_up": c.bytes_up, "bytes_down": c.bytes_down,
             "seconds": round(rpc.clock() - t0, 1)}
 

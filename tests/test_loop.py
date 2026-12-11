@@ -1201,7 +1201,7 @@ def null_paths(value, path="$"):
 @needs_bin
 class RootOnly(unittest.TestCase):
     """4b: the root-only flag reaches the output JSON only as meta.root_only, which holds no null, for golden-2
-    as the loop reads it (both dividend maps paged to the end and empty: known, none flagged) and for a
+    as the loop reads it (both dividend maps paged to the end and empty: no mark, F1, so unknown) and for a
     flagged seed (the step's terms file as a seed that holds both dividend maps makes it: one row true, every
     other row false). Block B + 1 of golden-2 with the fake simulation carried, as Simulation runs it. The
     seeds with the maps themselves: RootOnlySeeds."""
@@ -1239,8 +1239,8 @@ class RootOnly(unittest.TestCase):
 
         before, after = self.block_with_sim(), self.block_with_sim(flag)
         n = flagged[0]
-        ro = before["meta"]["root_only"]  # both maps paged to the end, both empty: known, none flagged
-        self.assertEqual((ro["rule"], ro["netuids"], ro["count"], ro["state"]), (terms.ROOT_ONLY_RULE, [], 0, "known"))
+        ro = before["meta"]["root_only"]  # both maps paged to the end, both empty: the alpha map holds no key (F1)
+        self.assertEqual((ro["rule"], ro["netuids"], ro["count"], ro["state"]), (terms.ROOT_ONLY_RULE, [], 0, "unknown"))
         ro = after["meta"]["root_only"]  # the flagged seed: known, the one row
         self.assertEqual((ro["netuids"], ro["count"], ro["state"]), ([n], 1, "known"))
         for doc in (before, after):
@@ -1366,6 +1366,54 @@ class RootOnlySeeds(unittest.TestCase):
                 differ = sorted(k for k in doc["meta"] if doc["meta"][k] != before["meta"].get(k))
                 self.assertIn("native_seed_sha12", differ)
                 self.assertEqual([k for k in differ if k not in may_differ], [], differ)
+
+
+class RootOnlyMark(unittest.TestCase):
+    """F1 (cm 21:46Z): the loop's seeder marks the two dividend maps as read in full (paged_prefixes) only at
+    a block of this build's runtime spec, and only when AlphaDividendsPerSubnet holds a key. Without the mark
+    the rule reads unknown and every row is as before 4b (RootOnlySeeds b, c). The seeder reads golden-2's
+    block from the fake node, with root dividends on one subnet; no binary is run."""
+
+    @staticmethod
+    def mark(seed, spec):
+        node = fake_node.FakeNode([fake_node.block_from_seed(seed)])
+        rpc = seeder.Rpc(fake_node.InProcessTransport(node), 0, 10, 32)
+        decls = seeder.read_decls()
+        info = seeder.read_info(rpc, seeder.read_head(rpc), decls, spec=spec)
+        return seeder.read_seed(rpc, info, decls, "fake")["paged_prefixes"]
+
+    @staticmethod
+    def seed_with(alpha):
+        """golden-2 with a root dividend on one subnet, and an alpha dividend on another when alpha."""
+        seed = golden_seed("golden2")
+        n, m = [x for x in seed["netuids"] if x][:2]
+        rao = lambda v: "0x" + v.to_bytes(8, "little").hex()  # noqa: E731  (AlphaBalance: a SCALE u64)
+        seed["kv"][dividend_key(ROOT_DIVS, n, bytes([10]) * 32)] = rao(10**9)
+        if alpha:
+            seed["kv"][dividend_key(ALPHA_DIVS, m, bytes([30]) * 32)] = rao(10**8)
+        return seed
+
+    def test_both_dividend_maps_are_marked_at_the_seeds_own_spec_when_the_alpha_map_holds_a_key(self):
+        seed = self.seed_with(alpha=True)
+        for spec in (seed["spec_version"], None):
+            with self.subTest(spec=spec):
+                got = self.mark(seed, spec)
+                self.assertIn(ALPHA_DIVS, got)
+                self.assertIn(ROOT_DIVS, got)
+
+    def test_no_dividend_map_is_marked_at_a_block_of_another_spec_than_the_builds(self):
+        seed = self.seed_with(alpha=True)
+        got = self.mark(seed, seed["spec_version"] + 5)
+        self.assertNotIn(ALPHA_DIVS, got)
+        self.assertNotIn(ROOT_DIVS, got)
+        own = self.mark(seed, seed["spec_version"])
+        self.assertEqual(got, [p for p in own if p not in (ALPHA_DIVS, ROOT_DIVS)])  # the other maps stay marked
+
+    def test_no_dividend_map_is_marked_when_the_alpha_map_holds_no_key(self):
+        seed = self.seed_with(alpha=False)
+        got = self.mark(seed, seed["spec_version"])
+        self.assertNotIn(ALPHA_DIVS, got)
+        self.assertNotIn(ROOT_DIVS, got)
 
 
 @needs_bin
