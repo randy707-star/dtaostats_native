@@ -778,14 +778,20 @@ docker build -t coldev-p3-drill-native .   # the base images and crates need the
 tools/drill/version-change.sh
 ```
 
-It starts a stand-in node on 127.0.0.1 that serves the golden-2 fixture as a chain, one block every
-12 s, reporting this build's runtime spec (the fixture was recorded at spec 497), and the compose
-service against it with no build and no pull. It waits for the first file and
+It makes an internal Docker network of its own (`coldev-p3-drill-net`, no route out of it) and
+starts a stand-in node in a container of its own on it (`coldev-p3-drill-node`, from the same image)
+that serves the golden-2 fixture as a chain, one block every 12 s, reporting this build's runtime spec
+(the fixture was recorded at spec 497). Then it starts the compose service with no build and no pull,
+on that network only, pointed at the node by the container's name, with a data folder of its own in
+the drill's temp folder (never `./data`); `docker compose config` must show all three first, or the
+drill refuses. It waits for the first file and
 a healthy service, then makes the node report the next runtime spec (this build's + 1), as after an
 upgrade: it checks that new block files keep coming, each flagged with `meta.native_spec_mismatch`,
 that the service stays healthy and that it is not restarted. Then the node reports this build's
-spec again, and it checks that the flag clears, still with no restart. It removes the service and
-its volume at the end, and exits 0 when every check passed.
+spec again, and it checks that the flag clears, still with no restart. At the end it removes only
+what it made: the service's containers (`docker compose down`, no `-v`), the node's container (by its
+label), the network and its temp folder. It refuses to start when one of them is already there, and
+exits 0 when every check passed.
 
 ## Logs, and when something goes wrong
 

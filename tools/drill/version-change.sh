@@ -1,12 +1,17 @@
 #!/bin/bash
-# The runtime version-change drill, end to end, on this machine. Nothing leaves 127.0.0.1.
+# The runtime version-change drill, end to end, on this machine. Nothing leaves the drill's own
+# Docker network: an internal network (no route out of it) that the drill makes and removes.
 #
 # What it does:
-#   - starts tools/drill/fake_node.py on 127.0.0.1: a chain of blocks built from the golden-2
+#   - makes that network, <project>-net, and starts tools/drill/fake_node.py in a container of its
+#     own on it, <project>-node, from the same image: a chain of blocks built from the golden-2
 #     fixture, with its recorded gamma add-on, one block every DRILL_BLOCK_SECONDS; the fixture was
 #     recorded at spec 497, so the node is made to report this build's spec from the start;
-#   - starts the compose service against it, with no build and no pull (the image must exist),
-#     attached in the background: its output goes to a file that the drill reads (never docker logs);
+#   - starts the compose service against it, by that container's name, with no build and no pull
+#     (the image must exist), on the drill's network only and with a data folder of its own in the
+#     drill's temp folder (never ./data), attached in the background: its output goes to a file that
+#     the drill reads (never docker logs). Before the service starts, `docker compose config` must
+#     show that folder, that network and that node, or the drill refuses;
 #   - waits for the first dtaostats.json and for the container to be healthy;
 #   - makes the fake node report runtime spec DRILL_SPEC (this build's spec + 1 by default), with
 #     that spec in System.LastRuntimeUpgrade too, as after a real upgrade, and checks that new block
@@ -14,7 +19,11 @@
 #     stays healthy, and that it is not restarted;
 #   - makes the fake node report this build's spec again and checks that the flag clears, that the
 #     container is still healthy, and still with no restart;
-#   - stops the service, removes its volume and stops the fake node, whatever happened before.
+#   - whatever happened before, removes only what it made: the service's containers (docker compose
+#     down, with no -v), the node's container (by its label), the network (by its name) and its temp
+#     folder, the service's data folder with it.
+# It refuses to start (exit 2) when that network, a container with its label or a container of its
+# compose project is already there: it never removes anything it did not make.
 # It prints one line per event with the UTC time and the seconds since the start.
 # Exit 0 when every check passes, 1 when one fails, 2 when the drill cannot start.
 #
@@ -37,6 +46,9 @@ BS=${DRILL_BLOCK_SECONDS:-12}
 NEW_SPEC=${DRILL_SPEC:-}
 HZ=${DRILL_HORIZONS:-2,4}
 IMAGE=$P-native
+NET=$P-net            # the drill's network: internal, made and removed by the drill
+NODE=$P-node          # the fake node's container, on that network only
+LABEL=coldev.drill=$P # on every container and network the drill makes itself
 T0=$(date -u +%s)
 say() { printf '%s +%ds %s\n' "$(date -u +%H:%M:%SZ)" "$(( $(date -u +%s) - T0 ))" "$*"; }
 
@@ -45,8 +57,29 @@ if ! docker image inspect -f '{{.Id}}' "$IMAGE" > /dev/null 2>&1; then
   say "REFUSED: there is no image $IMAGE; build it first: docker build -t $IMAGE ."
   exit 2
 fi
+if docker network inspect "$NET" > /dev/null 2>&1; then
+  say "REFUSED: a network $NET is already there; the drill makes its own and removes only that"
+  exit 2
+fi
+if [ -n "$(docker ps -aq --filter "label=$LABEL")" ]; then
+  say "REFUSED: a container labelled $LABEL is already there; the drill removes only what it made"
+  exit 2
+fi
+if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$P")" ]; then
+  say "REFUSED: the compose project $P already has containers; the drill removes only what it made"
+  exit 2
+fi
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/version-change.XXXXXX")
-COMPOSE=(docker compose -p "$P" -f "$ROOT/docker-compose.yml")
+if [ -z "$WORK" ] || [ ! -d "$WORK" ]; then
+  say "REFUSED: no temp folder (mktemp -d in ${TMPDIR:-/tmp} failed)"
+  exit 2
+fi
+DATA=$WORK/data      # the service's /data: the drill's own folder, never ./data
+NODE_DIR=$WORK/node   # the spec file the fake node reads, mounted read-only into its container
+COMPOSE=(docker compose -p "$P" -f "$ROOT/docker-compose.yml" -f "$WORK/drill.yml")
+NET_MADE=
+NODE_STARTED=
+UP_STARTED=
 NODE_PID=
 UP_PID=
 SERVICE_LOG=${DRILL_SERVICE_LOG:-$WORK/service.log}
@@ -57,23 +90,47 @@ cleanup() {
     say "the service's last lines:"
     tail -n 40 "$SERVICE_LOG" | sed 's/^/    /'
   fi
-  if "${COMPOSE[@]}" down -v > "$WORK/down.log" 2>&1; then
-    say "service stopped and its volume removed"
-  else
-    say "WARNING: compose down failed:"; sed 's/^/    /' "$WORK/down.log"
+  if [ -n "$UP_STARTED" ]; then
+    if "${COMPOSE[@]}" down > "$WORK/down.log" 2>&1; then
+      say "service stopped and its containers removed"
+    else
+      say "WARNING: compose down failed:"; sed 's/^/    /' "$WORK/down.log"
+    fi
   fi
   if [ -n "$UP_PID" ]; then
     kill "$UP_PID" 2> /dev/null; wait "$UP_PID" 2> /dev/null
   fi
-  if [ -n "$NODE_PID" ]; then
-    kill "$NODE_PID" 2> /dev/null; wait "$NODE_PID" 2> /dev/null
+  if [ -n "$NODE_STARTED" ]; then
+    if [ -n "$NODE_PID" ]; then
+      kill "$NODE_PID" 2> /dev/null; wait "$NODE_PID" 2> /dev/null
+    fi
+    local ids
+    ids=$(docker ps -aq --filter "label=$LABEL")
+    if [ -n "$ids" ]; then
+      # shellcheck disable=SC2086  # container ids: hex words
+      docker rm -f $ids > /dev/null 2>&1 || say "WARNING: the node's container was not removed"
+    fi
     say "fake node stopped"
   fi
-  rm -rf "$WORK"
+  if [ -n "$NET_MADE" ]; then
+    if docker network rm "$NET" > /dev/null 2>&1; then
+      say "network $NET removed"
+    else
+      say "WARNING: the network $NET was not removed"
+    fi
+  fi
+  # The temp folder goes only in the form mktemp gave it: <TMPDIR or /tmp>/version-change.<6 characters>,
+  # a real directory (no link); any other value of WORK stays where it is.
+  case $WORK in
+    "${TMPDIR:-/tmp}"/version-change.??????)
+      if [ -d "$WORK" ] && [ ! -L "$WORK" ]; then rm -rf -- "$WORK"; fi ;;
+    *) say "WARNING: the temp folder stays: $WORK" ;;
+  esac
   say "DRILL $RESULT"
 }
 trap cleanup EXIT
 fail() { say "FAIL: $*"; exit 1; }
+refuse() { say "REFUSED: $*"; RESULT=REFUSED; exit 2; }
 
 # wait_until <seconds> <command...>: run the command once a second until it succeeds, or give up.
 wait_until() {
@@ -84,7 +141,7 @@ wait_until() {
   done
 }
 
-# The volume, seen from inside the container: the latest file's block and stale flag, the block
+# The data folder, seen from inside the container: the latest file's block and stale flag, the block
 # files (how many, and the newest), and the forecast cells of its rows (filled / all).
 volume() {
   "${COMPOSE[@]}" exec -T native python3 -I -c '
@@ -130,22 +187,42 @@ flagged_after() {
   b=$(echo "$s" | field latest_block)
   [ "$b" -gt "$1" ] 2> /dev/null && [ "$(echo "$s" | field mismatch)" = "$2" ]
 }
-# The fake node's head block number (two posts to the fake node on 127.0.0.1).
-rpc() { curl -s --max-time 5 -H 'Content-Type: application/json' -d "$1" "$NODE_URL"; }
+# The fake node's head block number: two posts to the node from inside the service's container (the
+# host has no route into the drill's internal network).
 node_head() {
-  local h n
-  h=$(rpc '{"jsonrpc":"2.0","id":1,"method":"chain_getFinalizedHead","params":[]}' |
-      grep -o '"result":"0x[0-9a-f]*"' | grep -o '0x[0-9a-f]*')
-  n=$(rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"chain_getHeader\",\"params\":[\"$h\"]}" |
-      grep -o '"number":"0x[0-9a-f]*"' | grep -o '0x[0-9a-f]*')
-  [ -n "$n" ] && echo $(( n )) || echo unknown
+  "${COMPOSE[@]}" exec -T -e DRILL_NODE_URL="$NODE_URL" native python3 -I -c '
+import json, os, urllib.request
+def call(method, params):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    req = urllib.request.Request(os.environ["DRILL_NODE_URL"], body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)["result"]
+print(int(call("chain_getHeader", [call("chain_getFinalizedHead", [])])["number"], 16))
+' 2> /dev/null || echo unknown
 }
 
 # The binary must answer `version` with its runtime spec. A build that does not do so yet runs
 # behind tests/loop_bin.sh, which answers spec 497 for it and passes every other call through;
 # the simulation is then off, since such a build has no `simulate` either.
-BUILD_SPEC=$(docker run --rm --pull never --network none --name "$P-version-check" \
+BUILD_SPEC=$(docker run --rm --pull never --network none --name "$P-version-check" --label "$LABEL" \
   --entrypoint /app/bin/dtaostats-native-s3 "$IMAGE" version 2> /dev/null | sed -n 's/.*"spec_version": *\([0-9][0-9]*\).*/\1/p')
+# The drill's own settings for the service: its data folder, its network only, and its own user, so
+# that the drill owns, and removes, what the service writes. Compose merges this file over
+# docker-compose.yml: the /data mount replaces ./data, the network replaces the project's default.
+mkdir "$DATA" "$NODE_DIR"
+{
+  echo "services:"
+  echo "  native:"
+  echo "    user: \"$(id -u):$(id -g)\""
+  echo "    volumes:"
+  echo "      - $DATA:/data"
+  echo "    networks:"
+  echo "      - drill"
+  echo "networks:"
+  echo "  drill:"
+  echo "    name: $NET"
+  echo "    external: true"
+} > "$WORK/drill.yml"
 if [ -n "$BUILD_SPEC" ]; then
   say "image $IMAGE: the binary answers version itself: runtime spec $BUILD_SPEC"
 else
@@ -165,29 +242,49 @@ else
 fi
 NEW_SPEC=${NEW_SPEC:-$(( BUILD_SPEC + 1 ))}
 
-# The fake node, on 127.0.0.1 only, on a free port.
-SPEC_FILE=$WORK/spec
+# The fake node, in its own container on the drill's network, on a free port of that container.
+SPEC_FILE=$NODE_DIR/spec
 # The spec the node reports, written whole (write, then rename) so that no block reads half a file.
 set_spec() { echo "$1" > "$SPEC_FILE.new" && mv -f "$SPEC_FILE.new" "$SPEC_FILE"; }
 # The golden-2 fixture was recorded at spec 497: until the switch the node reports this build's spec.
 set_spec "$BUILD_SPEC"
-nice -n 15 python3 -I -B "$ROOT/tools/drill/fake_node.py" --seed "$ROOT/tests/fixtures/golden2/seed-9631888.json" \
-  --addon "$ROOT/tests/fixtures/gamma/golden2-gamma-9631888-arch.json" --chain 1000 \
-  --block-seconds "$BS" --spec-file "$SPEC_FILE" --port 0 > "$WORK/node.log" 2>&1 &
+docker network create --internal --label "$LABEL" "$NET" > "$WORK/net.log" 2>&1 ||
+  { sed 's/^/    /' "$WORK/net.log"; refuse "the network $NET could not be made"; }
+NET_MADE=1
+say "network $NET made: internal, no route out of it"
+NODE_STARTED=1
+docker run --rm --init --pull never --name "$NODE" --label "$LABEL" --network "$NET" \
+  --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  -v "$ROOT/tools:/drill/tools:ro" -v "$ROOT/tests/fixtures:/drill/fixtures:ro" -v "$NODE_DIR:/drill/node:ro" \
+  --entrypoint python3 "$IMAGE" -I -B /drill/tools/drill/fake_node.py \
+  --seed /drill/fixtures/golden2/seed-9631888.json --addon /drill/fixtures/gamma/golden2-gamma-9631888-arch.json \
+  --chain 1000 --block-seconds "$BS" --spec-file /drill/node/spec --port 0 --container \
+  > "$WORK/node.log" 2>&1 < /dev/null &
 NODE_PID=$!
-wait_until 30 grep -q '^LISTEN ' "$WORK/node.log" || { sed 's/^/    /' "$WORK/node.log"; fail "the fake node did not start"; }
-# The fake node's own address (host:port) from its LISTEN line, so that no address is written here.
-# The URL is put together from the scheme and that address: the repository's address test reads any
-# http URL written out in a tracked file as a node address.
-NODE_ADDR=$(sed -n 's/^LISTEN \([^ ]*\) .*/\1/p' "$WORK/node.log")
-[ -n "$NODE_ADDR" ] || fail "no address in the fake node's LISTEN line"
-NODE_URL=$(printf '%s://%s' http "$NODE_ADDR")
-say "fake node: $(head -n 1 "$WORK/node.log")"
+wait_until 60 grep -qs '^LISTEN ' "$WORK/node.log" || { sed 's/^/    /' "$WORK/node.log"; fail "the fake node did not start"; }
+# The port from the node's LISTEN line, so that no address is written here. The URL is put together
+# from the scheme, the container's name and that port: the repository's address test reads any http
+# URL written out in a tracked file as a node address.
+NODE_PORT=$(sed -n 's/^LISTEN [^ ]*:\([0-9][0-9]*\) .*/\1/p' "$WORK/node.log")
+[ -n "$NODE_PORT" ] || fail "no port in the fake node's LISTEN line"
+NODE_URL=$(printf '%s://%s:%s' http "$NODE" "$NODE_PORT")
+say "fake node: container $NODE: $(head -n 1 "$WORK/node.log")"
 
 # The service, with no build and no pull. The settings pass through docker-compose.yml.
+export NODE_URL RETENTION_BLOCKS=3 HORIZONS=$HZ POLL_SECONDS=2
+# What the service will get, as compose merges the files: the drill's data folder, the drill's
+# network and the node by its name. Anything else, and the drill stops before the service starts.
+CONFIG=$("${COMPOSE[@]}" config 2> "$WORK/config.err") || { sed 's/^/    /' "$WORK/config.err"; refuse "docker compose config failed"; }
+config_has() { printf '%s\n' "$CONFIG" | sed 's/^ *//' | grep -qxF -e "$1"; }
+for want in "source: $DATA" "target: /data" "name: $NET" "external: true" "NODE_URL: $NODE_URL"; do
+  config_has "$want" || refuse "docker compose config does not show: $want"
+done
+config_has "source: $ROOT/data" && refuse "docker compose config still mounts $ROOT/data"
+config_has "name: ${P}_default" && refuse "docker compose config still has the project's default network"
+say "compose config: /data = the drill's own folder, network $NET only, NODE_URL = the node by its name"
 T_UP=$(date -u +%s)
-NODE_URL=$NODE_URL RETENTION_BLOCKS=3 HORIZONS=$HZ POLL_SECONDS=2 \
-  "${COMPOSE[@]}" up --no-build --pull never --no-color --no-log-prefix > "$SERVICE_LOG" 2>&1 < /dev/null &
+UP_STARTED=1
+"${COMPOSE[@]}" up --no-build --pull never --no-color --no-log-prefix > "$SERVICE_LOG" 2>&1 < /dev/null &
 UP_PID=$!
 container() { CID=$("${COMPOSE[@]}" ps -q native 2> /dev/null); [ -n "$CID" ]; }
 wait_until 60 container || { tail -n 20 "$SERVICE_LOG" | sed 's/^/    /'; fail "no container for the service within 60 s"; }

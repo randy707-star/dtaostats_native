@@ -15,7 +15,9 @@
     extends:, a merge key or any other key that could pass more variables is refused; and no other
     compose file sits next to it for docker compose to read instead or merge in;
   - both fake nodes (tools/drill/fake_node.py for the compose drill, tools/loop/fake_node.py for the
-    loop tests) listen on 127.0.0.1 only, and refuse any other address in code and on the command line.
+    loop tests) listen on 127.0.0.1 only, and refuse any other address in code and on the command line;
+    the drill's node also takes --container (0.0.0.0, in its own container on the drill's internal
+    network), refused in code and on the command line wherever the network has a default route.
 
 PyYAML is not in the standard library, so the compose file's environment block and its keys are read
 by the small strict readers below; when PyYAML is installed, its reading of the whole file must give
@@ -35,7 +37,9 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
+import unittest.mock
 import urllib.parse
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -387,6 +391,49 @@ class FakeNodeBind(unittest.TestCase):
                     self.assertEqual(server.server_address[0], "127.0.0.1")
                 finally:
                     server.server_close()
+
+    def test_the_drill_node_reads_the_default_route(self):
+        node = load_fake_node("drill")
+        head = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        rows = {True: "eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n",
+                False: "eth0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"}
+        with tempfile.TemporaryDirectory() as d:
+            for want, row in rows.items():
+                path = os.path.join(d, f"route-{want}")
+                with open(path, "w") as f:
+                    f.write(head + row)
+                with self.subTest(default_route=want):
+                    self.assertIs(node.default_route(path), want)
+            self.assertIsNone(node.default_route(os.path.join(d, "no-such-table")))
+
+    def test_the_drill_node_refuses_container_where_the_network_has_a_way_out(self):
+        node = load_fake_node("drill")
+        missing = os.path.join(TESTS, "no-such-seed.json")  # never read: the route is checked first
+        for route in (True, None):
+            with self.subTest(route=route), unittest.mock.patch.object(node, "default_route", return_value=route):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()) as out:
+                    rc = node.main(["--seed", missing, "--port", "0", "--container"])
+                self.assertEqual(rc, 2)
+                self.assertTrue(err.getvalue().startswith("REFUSED: --container listens on 0.0.0.0 only where "),
+                                err.getvalue())
+                self.assertEqual(out.getvalue(), "")
+                with self.assertRaises(ValueError):
+                    node.serve(None, 0, bind="0.0.0.0", container=True)
+        with unittest.mock.patch.object(node, "default_route", return_value=False):
+            for bind in ("127.0.0.1", "", "::"):
+                with self.subTest(bind=bind), self.assertRaises(ValueError):
+                    node.serve(None, 0, bind=bind, container=True)
+
+    def test_the_drill_node_listens_on_any_address_only_with_no_way_out(self):
+        node = load_fake_node("drill")
+        if node.default_route() is not False:
+            self.skipTest("this network has a default route (tests/run.sh runs this file under unshare -rn)")
+        server = node.serve(None, 0, bind="0.0.0.0", container=True)
+        try:
+            self.assertEqual(server.server_address[0], "0.0.0.0")
+        finally:
+            server.server_close()
 
 
 if __name__ == "__main__":

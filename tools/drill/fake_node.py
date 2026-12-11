@@ -1,4 +1,4 @@
-"""A fake node for the drills: tools/loop/fake_node.py with three additions, and without its
+"""A fake node for the drills: tools/loop/fake_node.py with four additions, and without its
 --refuse-from and --posts-log.
 
   --chain N        serve N consecutive blocks built from the one --seed, the head moving one block
@@ -8,7 +8,10 @@
   --spec-file F    while F holds a number, every block reports that runtime spec version, and its
                    System.LastRuntimeUpgrade holds that spec, as after a real upgrade; without the
                    file, each block reports its seed's own. A drill writes or removes F while the
-                   node runs, to make the node change runtime version and change back.
+                   node runs, to make the node change runtime version and change back;
+  --container      listen on 0.0.0.0 instead of 127.0.0.1, for the drill's node container only: refused
+                   unless this process's network has no default route (/proc/net/route), as on the
+                   drill's internal Docker network, so that it is never an open port on a host.
 
 The rest of this text is the plain node's.
 
@@ -42,7 +45,9 @@ if _LOOP not in sys.path:
     sys.path.insert(0, _LOOP)
 import seeder  # noqa: E402
 
-BIND = "127.0.0.1"  # the only address the command line listens on
+BIND = "127.0.0.1"  # the only address the command line listens on, without --container
+ANY = "0.0.0.0"  # --container only: the drill's node container, on a network with no default route
+ROUTES = "/proc/net/route"  # this process's IPv4 route table
 TIMESTAMP_BASE_MS = 1_796_183_253_104  # Timestamp.Now given to a fixture block that lacks it
 
 
@@ -219,9 +224,25 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def serve(node, port, bind=BIND):
-    """A threading HTTP server for the node on 127.0.0.1 (not started yet)."""
-    if bind != BIND:
+def default_route(path=ROUTES):
+    """True when the IPv4 route table at `path` has a default route (destination and mask 0), False
+    when it has none, None when it cannot be read."""
+    try:
+        with open(path) as f:
+            rows = [line.split() for line in f.read().splitlines()[1:]]
+    except OSError:
+        return None
+    return any(len(r) > 7 and r[1] == "00000000" and r[7] == "00000000" for r in rows)
+
+
+def serve(node, port, bind=BIND, container=False):
+    """A threading HTTP server for the node on 127.0.0.1 (not started yet). With container=True it
+    listens on 0.0.0.0 instead, and only where default_route() finds no default route."""
+    if container:
+        if bind != ANY or default_route() is not False:
+            raise ValueError(f"the fake node listens on {ANY} only in a container whose network has no "
+                             f"default route, not {bind!r} here")
+    elif bind != BIND:
         raise ValueError(f"the fake node listens on {BIND} only, not {bind!r}")
     server = http.server.ThreadingHTTPServer((bind, port), _Handler)
     server.node = node
@@ -238,10 +259,19 @@ def main(argv=None):
     ap.add_argument("--chain", type=int, default=1, help="serve this many consecutive blocks from the one seed")
     ap.add_argument("--addon", help="a recorded add-on read whose kv is merged into the served storage")
     ap.add_argument("--spec-file", help="while this file holds a number, every block reports that spec version")
+    ap.add_argument("--container", action="store_true",
+                    help=f"listen on {ANY}: the drill's node container only; refused where the network has a default route")
     args = ap.parse_args(argv)
     if args.bind != BIND:
         print(f"REFUSED: the fake node listens on {BIND} only, not {args.bind!r}", file=sys.stderr)
         return 2
+    if args.container:
+        route = default_route()
+        if route is not False:
+            why = "this network has a default route" if route else f"{ROUTES} cannot be read"
+            print(f"REFUSED: --container listens on {ANY} only where the network has no default route; {why}",
+                  file=sys.stderr)
+            return 2
     if args.block_seconds <= 0:
         print("REFUSED: --block-seconds must be above 0", file=sys.stderr)
         return 2
@@ -273,8 +303,8 @@ def main(argv=None):
     t0 = time.monotonic()
     node = FakeNode(blocks, head_index=lambda: int((time.monotonic() - t0) / args.block_seconds),
                     spec_override=spec_from_file if args.spec_file else None)
-    server = serve(node, args.port)
-    print(f"LISTEN {BIND}:{server.server_address[1]} blocks={len(blocks)} first={blocks[0]['number']} "
+    server = serve(node, args.port, bind=ANY, container=True) if args.container else serve(node, args.port)
+    print(f"LISTEN {server.server_address[0]}:{server.server_address[1]} blocks={len(blocks)} first={blocks[0]['number']} "
           f"last={blocks[-1]['number']} block_seconds={args.block_seconds:g} addon_keys={len(addon)} "
           f"spec_file={'yes' if args.spec_file else 'no'}", flush=True)
     try:
