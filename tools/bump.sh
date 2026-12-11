@@ -21,6 +21,10 @@
 #      and the runtime and pallet sources, all at that commit. With --src they are read from the
 #      local clone (git show / git archive); without it, that one commit is fetched from
 #      subtensor's git repo (the URL our Cargo.toml uses), which needs the network.
+#      A crate we vendor ourselves (vendor/<name>/ with a VENDORED.md that has one line
+#      "lock source: <source>"; our Cargo.toml's [patch] points at that folder) must still be the
+#      one subtensor's Cargo.lock takes: one note line names that lock's source for it, and any
+#      other source, or no such package, stops the bump here, before any file of ours changes.
 #   b  Re-derive the storage decls from subtensor's sources at the new commit
 #      (tools/bump/decls.py) and stop if any item we read changed its kind, hasher or key type,
 #      or is gone. This runs before any file of ours is changed. Items whose pallet is not in
@@ -318,6 +322,28 @@ NEW_SPEC=$(sed -n 's/^[[:space:]]*spec_version:[[:space:]]*\([0-9_]*\),.*/\1/p' 
 [ -n "$NEW_SPEC" ] || stop "no spec_version in runtime/src/lib.rs at $SHA"
 [ -z "$TAGN" ] || [ "$NEW_SPEC" = "$TAGN" ] \
   || stop "tag v$TAGN is commit ${SHA:0:12}, whose runtime/src/lib.rs says spec_version $NEW_SPEC, not $TAGN; pass the commit instead"
+# B3 C1: each crate we vendor must be the one subtensor's Cargo.lock takes, else our [patch] would put
+# our copy in place of another revision unseen, or patch nothing.
+for VM in vendor/*/VENDORED.md; do
+  [ -f "$VM" ] || continue
+  VN=${VM#vendor/}; VN=${VN%/VENDORED.md}
+  WANT=$(sed -n 's/^lock source: //p' "$VM")
+  [ -n "$WANT" ] && [ "$(printf '%s\n' "$WANT" | wc -l)" = 1 ] \
+    || stop "$VM needs exactly one line \"lock source: <source>\" (the source subtensor's Cargo.lock gives $VN)"
+  # One line per package of that name in subtensor's lock: its source, or "(none)" for a path crate.
+  GOT=$(awk -v n="$VN" '
+    /^\[/ { blk = ($0 == "[[package]]"); nm = ""; next }
+    blk && /^name = "/ { nm = $0; sub(/^name = "/, "", nm); sub(/"$/, "", nm); if (nm == n) { k++; s[k] = "(none)" }; next }
+    blk && nm == n && /^source = "/ { v = $0; sub(/^source = "/, "", v); sub(/"$/, "", v); s[k] = v }
+    END { for (i = 1; i <= k; i++) print s[i] }' "$WD/subtensor-Cargo.lock")
+  case $(printf '%s' "$GOT" | grep -c '') in
+    0) stop "subtensor's Cargo.lock at ${SHA:0:12} has no package $VN any more: take vendor/$VN and its [patch] out of our tree, then run again" ;;
+    1) [ "$GOT" = "$WANT" ] \
+         || stop "subtensor's Cargo.lock at ${SHA:0:12} takes $VN from $GOT, but vendor/$VN is $WANT ($VM): vendor that source there (or take the [patch] out), then run again" ;;
+    *) stop "subtensor's Cargo.lock at ${SHA:0:12} has $(printf '%s\n' "$GOT" | wc -l) packages named $VN; vendor/$VN stands for one source: check it by hand" ;;
+  esac
+  echo "BUMP NOTE vendored $VN: subtensor's Cargo.lock source = $GOT (= $VM)"
+done
 PAIR_SPEC=$(for f in tests/fixtures/*/seed-*.json; do
   grep -o '"spec_version": *[0-9]*' "$f" | head -n 1 | grep -o '[0-9]*$'; done | sort -u | tr '\n' ' ' | sed 's/ $//')
 # The newest of them decides whether the spec changed: a pair of an older spec beside it is replayed
@@ -355,6 +381,11 @@ py "$HERE/manifest.py" trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.t
   --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --out "$WD/trial/Cargo.toml" > "$WD/trial-manifest.log" 2>&1 || stop "the trial manifest could not be written: $(last "$WD/trial-manifest.log")"
 printf 'fn main() {}\n' > "$WD/trial/src/main.rs"
+# B3 C1: a [patch] path entry of ours (vendor/...) is relative to the manifest. The trial's manifest sits 4
+# levels below ours, so its vendor is a relative link to ours (the same inside the container's /work).
+if [ -d vendor ]; then
+  ln -s ../../../../vendor "$WD/trial/vendor" || stop "cannot link $WD/trial/vendor to our vendor/"
+fi
 cp "$WD/subtensor-Cargo.lock" "$WD/trial/Cargo.lock"
 container trial "target/bump/${SHA:0:12}/trial" cargo fetch > "$WD/trial-fetch.log" 2>&1 \
   || stop "the trial resolve failed, see $WD/trial-fetch.log: $(why "$WD/trial-fetch.log" 'error')"

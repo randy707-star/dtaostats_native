@@ -12,6 +12,8 @@ WORKDIR /work
 # Dependencies first, in their own layers, from the manifest, the lock file and a stub main.rs.
 # A later change to src/ alone reuses these layers and needs no network.
 COPY Cargo.toml Cargo.lock ./
+# B3 C1: the vendored crate that Cargo.toml's [patch] names (see vendor/safe-bigmath/VENDORED.md).
+COPY vendor/ vendor/
 RUN mkdir src && echo 'fn main() {}' > src/main.rs
 # The only step that downloads: exactly the crate versions and git revisions that Cargo.lock
 # names, for this machine's platform.

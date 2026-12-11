@@ -88,6 +88,11 @@ OURS = textwrap.dedent(f"""\
     sp-core = {{ git = "{SDK}", rev = "{SDK_OLD}" }}
     """)
 
+# B3 C1: a crate we vendor. Our [patch] for it sits above the marker; subtensor's lock gives its source.
+MARKER_HEAD = "# ---- subtensor/Cargo.toml (rev "
+SBM_SRC = f"git+https://github.com/sam0x17/safe-bigmath?rev={'c' * 40}#{'c' * 40}"
+SBM_PATCH = '[patch."https://github.com/sam0x17/safe-bigmath"]\nsafe-bigmath = { path = "vendor/safe-bigmath" }\n\n'
+
 UPSTREAM = textwrap.dedent(f"""\
     [workspace]
     members = ["runtime"]
@@ -895,6 +900,75 @@ class BumpRun(unittest.TestCase):
         r, out = self.bump_spec(498, src=False)
         self.assertIn(f"BUMP NOTE spec 498 = tag v498 = commit {self.sha}\n", out)
         self.assertNotIn("no tag", out)
+
+    # ---- B3 C1: a crate we vendor (vendor/<name>/VENDORED.md with its "lock source:" line) ----
+
+    def make_vendored(self, sources=(SBM_SRC,), note=f"lock source: {SBM_SRC}\n"):
+        """make() where subtensor's Cargo.lock holds one package safe-bigmath per entry of sources (None:
+        a path crate, no source line), and our tree vendors it: a [patch] of ours above the marker and
+        vendor/safe-bigmath/ with a VENDORED.md that holds `note`."""
+        lock = unused_lock([])
+        for s in sources:
+            lock += '\n[[package]]\nname = "safe-bigmath"\nversion = "0.4.2"\n' + (f'source = "{s}"\n' if s else "")
+        self.assertEqual(OURS.count(MARKER_HEAD), 1)
+        self.make(ours=OURS.replace(MARKER_HEAD, SBM_PATCH + MARKER_HEAD), lock=lock)
+        write(os.path.join(self.repo, "vendor/safe-bigmath/Cargo.toml"), '[package]\nname = "safe-bigmath"\nversion = "0.4.2"\n')
+        write(os.path.join(self.repo, "vendor/safe-bigmath/VENDORED.md"), "# vendor/safe-bigmath\n\n" + note)
+
+    def assert_vendor_stop(self, text):
+        r, out = self.bump()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(f"BUMP STOP at step a: {text}\n", out)
+        self.assertNotIn("STEP a ok", out)
+        self.assertNotIn("BUMP NOTE vendored", out)
+        self.assertEqual(self.calls(), [])
+        self.assert_unchanged()
+
+    def test_a_vendored_crate_at_subtensors_source_is_named_kept_and_seen_by_the_trial(self):
+        self.make_vendored()
+        r, out = self.bump()
+        self.assertEqual(r.returncode, 0, out)
+        steps = [ln.split()[1] for ln in out.splitlines() if ln.startswith("STEP ") and " ok " in ln]
+        self.assertEqual(steps, list("abcdefgh"), out)
+        self.assertIn(f"BUMP NOTE vendored safe-bigmath: subtensor's Cargo.lock source = {SBM_SRC} "
+                      "(= vendor/safe-bigmath/VENDORED.md)\n", out)
+        link = os.path.join(self.wd, "trial", "vendor")
+        self.assertEqual(os.readlink(link), "../../../../vendor")
+        self.assertEqual(os.path.realpath(link), os.path.realpath(os.path.join(self.repo, "vendor")))
+        with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(SBM_PATCH + f"# ---- subtensor/Cargo.toml (rev {self.sha[:8]}) [patch]", text)
+        with open(os.path.join(self.wd, "trial", "Cargo.toml"), encoding="utf-8") as f:
+            self.assertIn(SBM_PATCH, f.read())
+
+    def test_without_a_vendor_folder_there_is_no_note_and_no_link(self):
+        self.make()
+        r, out = self.bump()
+        self.assertEqual(r.returncode, 0, out)
+        self.assertNotIn("vendored", out)
+        self.assertFalse(os.path.lexists(os.path.join(self.wd, "trial", "vendor")))
+
+    def test_a_vendored_crate_that_subtensor_takes_from_another_source_stops_at_step_a(self):
+        moved = SBM_SRC.replace("c" * 40, "d" * 40)
+        self.make_vendored(sources=(moved,))
+        self.assert_vendor_stop(f"subtensor's Cargo.lock at {self.sha[:12]} takes safe-bigmath from {moved}, but "
+                                f"vendor/safe-bigmath is {SBM_SRC} (vendor/safe-bigmath/VENDORED.md): vendor that "
+                                "source there (or take the [patch] out), then run again")
+
+    def test_a_vendored_crate_that_subtensor_dropped_stops_at_step_a(self):
+        self.make_vendored(sources=())
+        self.assert_vendor_stop(f"subtensor's Cargo.lock at {self.sha[:12]} has no package safe-bigmath any more: "
+                                "take vendor/safe-bigmath and its [patch] out of our tree, then run again")
+
+    def test_two_packages_of_a_vendored_name_stop_at_step_a(self):
+        self.make_vendored(sources=(SBM_SRC, None))
+        self.assert_vendor_stop(f"subtensor's Cargo.lock at {self.sha[:12]} has 2 packages named safe-bigmath; "
+                                "vendor/safe-bigmath stands for one source: check it by hand")
+
+    def test_a_vendored_md_without_one_lock_source_line_stops_at_step_a(self):
+        self.make_vendored(note=f"lock source: {SBM_SRC}\nlock source: {SBM_SRC}\n")
+        self.assert_vendor_stop("vendor/safe-bigmath/VENDORED.md needs exactly one line \"lock source: <source>\" "
+                                "(the source subtensor's Cargo.lock gives safe-bigmath)")
 
     def test_pairs_of_an_older_and_of_the_new_spec_run_golden_with_the_new_binary(self):
         """The newest pair's spec decides: a pair at 497 beside one at 498 is no spec change for a

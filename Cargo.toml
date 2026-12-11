@@ -55,6 +55,12 @@ std = []
 panic = "unwind"
 debug = false
 
+# B3 C1: safe-bigmath (pallet-subtensor-swap's big-number math) comes from vendor/safe-bigmath: the crate at
+# the revision subtensor's Cargo.lock takes, plus exact speed patches (see vendor/safe-bigmath/VENDORED.md).
+# It sits above the marker, so tools/bump.sh keeps it; the bump stops when subtensor takes another revision.
+[patch."https://github.com/sam0x17/safe-bigmath"]
+safe-bigmath = { path = "vendor/safe-bigmath" }
+
 # ---- subtensor/Cargo.toml (rev 5bc718c4) [patch] entries that our graph uses ----
 # subtensor patches risc0-zkvm, risc0-circuit-rv32im, evm-gasometer, fips204, fips205 and
 # w3f-bls with path crates in its vendor/; here all 6 come from subtensor's own repo at the same

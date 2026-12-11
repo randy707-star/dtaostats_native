@@ -739,7 +739,9 @@ pinned Rust image and the crates already on this machine (Docker would otherwise
 image). Its steps, each printed as one `STEP <x> ok` line:
 
 - a. It reads subtensor's `Cargo.toml`, `Cargo.lock`, the manifests of its vendored patch crates
-  and the runtime and pallet sources at that commit, and the new runtime's spec version.
+  and the runtime and pallet sources at that commit, and the new runtime's spec version. It names
+  the source subtensor's `Cargo.lock` gives each crate we vendor (`vendor/<name>/VENDORED.md`, its
+  `lock source:` line), and stops if that source changed or the crate is gone.
 - b. It re-derives, from those sources, the storage declarations of every item listed in the golden
   fixtures' decls files and the recorder's item lists (these include every item of the loop's own
   decls files), and stops if an item changed its kind, hasher or key type, or is gone. This runs
@@ -747,6 +749,7 @@ image). Its steps, each printed as one `STEP <x> ok` line:
   listed as unchecked; the gamma add-on's keys, which the loop builds in code, are not checked.
 - c. It rewrites `Cargo.toml`: every subtensor revision becomes the new commit, the polkadot-sdk
   fork and revision follow subtensor's, and the `[patch]` tables are regenerated from subtensor's.
+  Our own `[patch]` for `vendor/safe-bigmath` sits above them and stays as it is.
 - d. It rebuilds `Cargo.lock` from subtensor's own lock file, pruned by cargo to our graph, and
   stops if unused patch entries remain.
 - e. It builds the binary and stops if `version` reports another spec version than the runtime
@@ -880,6 +883,8 @@ Dockerfile fetches the locked crates in its only download step, builds offline a
 binary into a Python image. Both base images are pinned by digest. The loop and its health check use
 only the Python standard library; the image adds to the Python base image only the user
 `dtaostats` (uid 1000, gid 1000), the binary and the loop's own files.
+
+vendor/safe-bigmath = upstream c37eadb + 1 exact speed patch + a test-only check block (bit-identical by test); MIT as declared upstream, see vendor/safe-bigmath/VENDORED.md
 
 ## Known limits
 

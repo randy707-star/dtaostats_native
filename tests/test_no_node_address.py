@@ -26,6 +26,10 @@ Exceptions, each with its reason, and nothing broader:
     of the name check; it is pinned here by its sha256, so this file does not name the domain. URLs
     are still checked on it. A second copy, any change to the line, or the line in any other file is
     a finding.
+  - VENDOR_HOSTS (B3 C1): vendor/safe-bigmath/ holds an upstream crate kept byte for byte (see its
+    VENDORED.md); its README.md and Cargo.toml link the crate's package, docs and badge pages. Those
+    three hosts are allowed in files under VENDOR_DIR only. There, ws URLs, NAMES and every other host
+    are still findings, and in any other file the three hosts are findings as before.
 The self-tests build a temp git repo with planted addresses and show that the check fails on
 each one, and that the exceptions reach no further than stated.
 
@@ -58,6 +62,8 @@ HOST_DEFAULT = "ws" + SEP + "host.docker.internal:9944"
 HOST_DEFAULT_RE = re.compile(re.escape(HOST_DEFAULT) + r"(?![0-9A-Za-z.:/@_-])")  # exactly, not a prefix
 PUBLIC_HOSTS_FILE = "tools/loop/config.py"
 PUBLIC_HOSTS_LINE_SHA256 = "6146baedfc21e3df97ba03b515e192a1d7a372863047d3f9f2f02f6d99f7e2f2"
+VENDOR_DIR = "vendor/safe-bigmath/"
+VENDOR_HOSTS = frozenset({"crates.io", "docs.rs", "img.shields.io"})
 FIXTURE_PLACEHOLDER = "archive-node-redacted"
 FIXTURE_ENDPOINTS = frozenset({"https" + SEP + "entrypoint-" + NAMES[1] + "." + NAMES[0] + ":443", FIXTURE_PLACEHOLDER})
 
@@ -120,6 +126,7 @@ def findings_in(path, data):
     if bad_endpoint:
         out.append(f"{path}: the top-level endpoint is neither the public entrypoint nor {FIXTURE_PLACEHOLDER!r}")
     default_left = 1 if path in HOST_DEFAULT_FILES else 0
+    allowed = ALLOWED_HOSTS | VENDOR_HOSTS if path.startswith(VENDOR_DIR) else ALLOWED_HOSTS
     for i, ln in enumerate(lines, 1):
         for m in WS_URL.finditer(ln):
             if default_left and HOST_DEFAULT_RE.match(ln, m.start()):
@@ -128,7 +135,7 @@ def findings_in(path, data):
             out.append(f"{where}:{i}: ws/wss URL")
         for m in HTTP_URL.finditer(ln):
             host = url_host(m.group(1))
-            if host not in ALLOWED_HOSTS:
+            if host not in allowed:
                 out.append(f"{where}:{i}: http(s) URL to host {host!r} (not allowed)")
     for i, ln in name_lines:
         for m in NAME_RE.finditer(ln):
@@ -214,6 +221,27 @@ class SelfTest(unittest.TestCase):
         lines = [f"https{SEP}{h}/x" for h in sorted(ALLOWED_HOSTS)] + [f"http{SEP}[::1]:9944", f"https{SEP}u:p@node.example:443"]
         self.put("ok.md", "\n".join(lines) + "\n")
         check_repo(self, self.root)
+
+    def test_vendor_hosts_pass_under_the_vendor_folder_only(self):
+        lines = "".join(f"[x](https{SEP}{h}/safe-bigmath)\n" for h in sorted(VENDOR_HOSTS))
+        self.put(VENDOR_DIR + "README.md", lines)
+        self.put(VENDOR_DIR + "src/lib.rs", lines)
+        check_repo(self, self.root)
+        for path in ("README.md", "vendor/other/README.md", "vendor/safe-bigmath-x/README.md"):
+            with self.subTest(path=path):
+                self.put(path, lines)
+                found = self.found()
+                self.assertEqual(len(found), len(VENDOR_HOSTS), found)
+                self.assertTrue(all(f.startswith(path + ":") and "http(s) URL to host" in f for f in found), found)
+                self.put(path, "clean\n")
+
+    def test_under_the_vendor_folder_other_hosts_ws_urls_and_names_still_fail(self):
+        self.put(VENDOR_DIR + "Cargo.toml", 'repository = "https' + SEP + 'rpc.chain-node.org/x"\n'
+                 + 'node = "ws' + SEP + 'node.example:9944"\n' + "# " + NAMES[1] + "\n")
+        found = self.found()
+        self.assertEqual(found, [VENDOR_DIR + "Cargo.toml:1: http(s) URL to host 'rpc.chain-node.org' (not allowed)",
+                                 VENDOR_DIR + "Cargo.toml:2: ws/wss URL",
+                                 VENDOR_DIR + "Cargo.toml:3: the string " + repr(NAMES[1])])
 
     def test_untracked_file_is_not_read(self):
         self.put("scratch.txt", "ws" + SEP + "x\n", track=False)

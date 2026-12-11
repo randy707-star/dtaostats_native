@@ -6707,7 +6707,6 @@ dependencies = [
 [[package]]
 name = "safe-bigmath"
 version = "0.4.2"
-source = "git+https://github.com/sam0x17/safe-bigmath?rev=c37eadb7bfafea2ba4d5bf23d58beb4fcd12825b#c37eadb7bfafea2ba4d5bf23d58beb4fcd12825b"
 dependencies = [
  "lencode",
  "num-bigint",
