@@ -25,7 +25,7 @@ one can read the other.
 |---|---|
 | Cold build, fresh BuildKit builder, no cache | about 4 minutes (220 s) on 12 cores |
 | One forecast update (both scenarios, to 4 weeks, step 360) | about 49 s on one core (48.7 to 49.0 s over 3 runs, the service pinned to one core) |
-| `docker compose up -d` to the first complete file | 54 to 60 s over 3 runs (the forecast 52 to 58 s of it); 50 to 51 s over 3 runs with the service pinned to one core. Image built; a stand-in node on the host at 9944 serving a recorded spec-498 block; a test machine shared with other jobs. |
+| `docker compose up -d` to the first complete file | 54 to 60 s over 3 runs (the forecast 52 to 58 s of it); 50 to 51 s over 3 runs with the service pinned to one core. Image built; a stand-in node on the host at 9944 serving a recorded spec-498 block (the spec-498 build, 12-04); a test machine shared with other jobs. |
 | Exact engine (`FORECAST_STEP=1`), one scenario to 4 weeks | 1 h 46 min (6,375 s; block 9,631,888, the golden-2 fixture, `miners_hold`, on a shared test machine beside three other runs; `miners_sell` was not timed) |
 | Fast against exact, 4 weeks, worst cell | price drop 0.239 percentage points (block 9,650,300, `miners_sell`, 4 weeks, SN57); yield 4.70 % relative (est_yield_pct, block 9,631,888 (golden-2), `miners_sell`, 4 weeks, SN83; 90th percentile 0.491 %) (table under [Fast and exact](#fast-and-exact)) |
 
@@ -35,7 +35,7 @@ More measurements, each with the build and the setup it came from.
 
 | Measured | Result | Scope |
 |---|---|---|
-| First block file, forecast off | 9.3 s after `docker compose up`, healthy at 11.4 s | Live archive node, image already built; a spec-497 build before the move to 498 |
+| First block file, forecast off | 9.3 s after `docker compose up`, healthy at 11.4 s | Live archive node, image already built; a spec-497 build, before the 12-04 move to spec 498 |
 | Node use, forecast off | 3 posts per block at the default batching (about 2.1 MB); about 0.33 posts/s | Live node, with the loop's 2 s spacing; the same build |
 | Next block, replayed | all 13 counters equal to the chain's on 46,795 of 46,930 subnet-blocks | 361 consecutive live blocks with a gate block, on the spec-497 chain; a build from before the miner burned change |
 | Recorded block pairs | 3 of 3 bit-equal on the 13 counters, all pins held | This version: two spec-497 pairs replayed on the 498 runtime, one spec-498 pair |
@@ -146,9 +146,9 @@ percentage points at most, and yields within 1 % relative at the 90th percentile
 second table).
 
 The table compares the fast forecast with the exact engine, subnet by subnet, at 1 day, 1 week and
-4 weeks, from two recorded blocks: golden-2 = block 9,631,888 (recorded at spec 497, run on this
-build's spec-498 runtime) and block 9,650,300 (recorded at spec 498). Each cell is over every
-subnet with a forecast (none was left out): max is the largest and p90 the 90th percentile
+4 weeks, from two recorded blocks: golden-2 = block 9,631,888 (recorded at spec 497, run on the
+spec-498 build's runtime, 12-04) and block 9,650,300 (recorded at spec 498). Each cell is over
+every subnet with a forecast (none was left out): max is the largest and p90 the 90th percentile
 (nearest rank) of |fast - exact|; "% rel." is |fast - exact| / |exact| x 100. The 4-week yield is
 the scenario's own column: `net_yield_pct` for `miners_hold`, `est_yield_pct` for `miners_sell`.
 
@@ -268,7 +268,7 @@ block); the start-up times on the first screen used a stand-in node on the host.
 
 The log then shows the `start` line, the first forecast's two lines, the `first file written` line
 and one line per new finalized block. From a live run of an earlier build (runtime spec 497,
-before the move to 498) with the forecast off, the node's address replaced by `<node>`:
+before the 12-04 move to spec 498) with the forecast off, the node's address replaced by `<node>`:
 
 ```text
 2026-12-03T00:50:28Z INFO start version=0.1.0 node=<node> spacing_s=2 spec_version=497 bin_sha12=275012d070e7 out_dir=/data retention_blocks=7200 horizons=7200,50400,201600 sim=off choices=ALPHA_OUT=chain,ALPHA_HELD=site,ALPHA_BURNED=site,ROOT_PROP=site,BURN_PCT=site,YIELD_BASE=site,ROOT_SELL=all,MINER_SELL=all
@@ -321,7 +321,7 @@ whole under a temporary name, then renamed into place.
   46,930 subnet-blocks. All 135 unequal values were `RootProp`: 131 on the subnet whose epoch ran
   in that block (at most 1.37e-4 relative) and 4 on subnets without an epoch in that block (at
   most 3.7e-7 relative, cause not established). The window held an epoch for 127 of the 130
-  subnets. No live meter run has been made on the spec-498 chain yet.
+  subnets. No live meter run has been made on a chain past spec 497 yet (as of 12-11).
 
 The forecast (`sim`) is a model, not a measurement, and no backtest has checked it yet.
 [docs/design.md](docs/design.md) says what it assumes, what "exact" covers and how restarts work.
@@ -391,7 +391,7 @@ the backtest (see Next steps).
 
 ### Against a published runtime reference
 
-From the build this repository had before the move to runtime 498 (spec 497); not re-run on this
+From the build this repository had before the 12-04 move to runtime 498 (spec 497); not re-run on this
 version. Against a published runtime reference at block 9,635,978, scenario `none`, with both put on the
 same all-staked yield base. The 1-day and 1-week counts are the same for both programs; the 4-week
 figures are from the Python program's run, which this program's exact engine matches except on
@@ -766,8 +766,10 @@ code 1; a wrong command line exits 2 before anything changes. Once a step has ch
 and `Cargo.lock`, a stop, Ctrl-C, TERM, HUP or a reader of its output that quits first tries to put
 them back byte for byte, and says whether it could; the copies stay in
 `target/bump/<sha12>/before/` (a KILL cannot be caught: restore from there, or with
-`git checkout -- Cargo.toml Cargo.lock`). Run at the pin it already had, on an earlier version, it
-changed nothing: both Cargo files, the declaration files and the binary came out byte-equal (64 s
+`git checkout -- Cargo.toml Cargo.lock`). A re-run to the same commit first moves the earlier run's work files
+into one new folder `target/bump/<sha12>/earlier-<UTC time>-<pid>/` beside `before/`; a person clears
+`earlier-*/` by hand when wanted: the tool never removes a file. Run at the pin it already had, on an
+earlier version, it changed nothing: both Cargo files, the declaration files and the binary came out byte-equal (64 s
 with a warm cache). Started with `&` from a script (a shell that is not interactive), it inherits
 SIGINT ignored, so an interrupt does not stop it; TERM and HUP do.
 
@@ -871,8 +873,9 @@ only the Python standard library; the image adds to the Python base image only t
   [Fast and exact](#fast-and-exact)); the Null-consensus rows show the cost. Its gamma conversion
   leaves out the sale floor, the purchase ceiling and the author fee settlement.
 - The step-1 pin is a tolerance (0.05 percentage points, 0.001 % relative), not a byte match.
-- No recorded pair has an epoch drain, so the pairs do not test the drain rules; at spec 498
-  `tools/verify/verify.py` warns that its drain rules were written for spec 497.
+- No recorded pair has an epoch drain, so the pairs do not test the drain rules; at any
+  spec other than 497 `tools/verify/verify.py` warns that its emit and drain rules were written for
+  spec 497.
 - Yields count aggregate drains: individual validator payouts, changes in activity and user trades
   can make a realized return differ. The miners' sale is one lot per subnet and drain, not one per
   miner.
@@ -892,7 +895,7 @@ only the Python standard library; the image adds to the Python base image only t
 - A comparison of the fast forecast with the Python program's forecast.
 - A consensus branch in the fast engine (the chain's non-Yuma epoch rules) and the per-block epoch
   cap.
-- A recorded pair with an epoch drain, at spec 498.
+- A recorded pair with an epoch drain, at the build's spec.
 - A rehearsal of moving down one subtensor release.
 - Faster cold starts: prefix reads on the owner's own node, and a seed of the full state.
 - The payee side (who receives each payout).
