@@ -196,7 +196,8 @@ fi
 # the lock when there is one.
 container() {
   local tag=$1 dir=$2 rc; shift 2
-  local args=(run --rm --name "coldev-p3-bump-$tag-$$" --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM"
+  # B3 K3: no --rm (no removal of any kind); each container keeps its unique name and can be removed by a person.
+  local args=(run --name "coldev-p3-bump-$tag-$$" --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM"
     --user "$IDS" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/work/target
     -e "CARGO_BUILD_JOBS=${CPUS%.*}" -e SKIP_WASM_BUILD=1)
   if [ "$OFFLINE" = 1 ]; then
@@ -249,9 +250,21 @@ if [ -d "$WD/before" ]; then
     || stop "$WD/before/ holds the Cargo.toml and Cargo.lock from an earlier bump to this commit, and ours differ from them. After a bump to this commit that finished, that is expected and nothing is left to do (remove $WD to run it again). Otherwise copy those files back, or remove $WD, then run again; before/ is never overwritten"
   echo "BUMP NOTE kept $WD/before/ from an earlier run (it equals our Cargo.toml and Cargo.lock)"
 fi
+# B3 K3: no rm here (team rule: no rm on a variable target). Everything in the work folder except before/ and
+# earlier-*/ (an earlier run's outputs, and any other file found there) moves aside by mv, all into ONE new folder
+# earlier-<UTC time>-<pid>/ beside before/ (a person may remove it). Nothing is removed. The folder is made by a
+# plain mkdir (no -p): it fails if the folder exists, so nothing is ever merged into an older one.
+ASIDE=""
 for x in "$WD"/*; do
-  [ "$x" = "$WD/before" ] || rm -rf "$x" || stop "cannot clear $x"
+  [ -e "$x" ] || continue
+  case $x in "$WD/before" | "$WD"/earlier-*) continue ;; esac
+  if [ -z "$ASIDE" ]; then
+    ASIDE="$WD/earlier-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    mkdir "$ASIDE" || stop "cannot make $ASIDE"
+  fi
+  mv "$x" "$ASIDE/" || stop "cannot move $x aside into $ASIDE"
 done
+[ -z "$ASIDE" ] || echo "BUMP NOTE moved what an earlier run left in $WD aside into $ASIDE (nothing removed)"
 mkdir -p "$WD/before" "$WD/tree" "$WD/vendor" "$WD/trial/src" || stop "cannot make $WD"
 if [ ! -f "$WD/before/Cargo.toml" ]; then
   cp Cargo.toml Cargo.lock "$WD/before/" || stop "cannot copy Cargo.toml / Cargo.lock to $WD/before"
@@ -366,6 +379,13 @@ else
 fi
 echo "VERSION $VERSION"
 done_step "built $NAME ($(waited "$WD/build.log")), binary sha12 $(sha12 "$BIN") ($(grep -m 1 'Finished' "$WD/build.log" | sed 's/^ *//'))"
+# B3 K3 (probe): BUMP_UNTIL=e ends the bump here with the new Cargo.toml / Cargo.lock in place (no restore);
+# the tests (f) and the golden record (g) are left to the gate run.
+if [ "${BUMP_UNTIL:-}" = e ]; then
+  trap '' PIPE
+  say "BUMP_UNTIL e: stopped after the build by request; Cargo.toml $(sha12 Cargo.toml), Cargo.lock $(sha12 Cargo.lock); seconds$SECS total=$(( $(date -u +%s) - T_START ))"
+  exit 0
+fi
 
 # ---- f: tests ------------------------------------------------------------------------------------
 STEP=f

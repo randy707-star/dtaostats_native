@@ -561,7 +561,7 @@ class BumpRun(unittest.TestCase):
         env = dict(os.environ, BUMP_DOCKER=self.docker, BUMP_CARGO_HOME=self.cargo_home,
                    FAKE_DOCKER_LOG=self.docker_log, **extra)
         for k in ("BUMP_LOCK", "FAKE_FETCH_FAIL", "FAKE_BUILD_FAIL", "FAKE_BIN_SPEC", "FAKE_BIN_MODE",
-                  "FAKE_LOCK_UNUSED", "FAKE_BUILD_SLEEP", "FAKE_MARK", "FAKE_RUN_FAIL"):
+                  "FAKE_LOCK_UNUSED", "FAKE_BUILD_SLEEP", "FAKE_MARK", "FAKE_RUN_FAIL", "BUMP_UNTIL"):
             if k not in extra:
                 env.pop(k, None)
         if lock == "set":
@@ -888,6 +888,54 @@ class BumpRun(unittest.TestCase):
         r, out = self.bump()
         self.assertEqual(r.returncode, 0, out)
         self.assertIn("BUMP NOTE kept " + self.wd + "/before/ from an earlier run", out)
+
+    def test_what_an_earlier_run_left_moves_aside_and_nothing_is_removed(self):
+        """B3 K3 (no rm on a variable target): a later run moves what the earlier run left into ONE new folder
+        earlier-<time>-<pid>/ and removes nothing; before/ and the folders moved aside before stay where they are."""
+        self.make()
+        r, out = self.bump(FAKE_BUILD_FAIL="1")
+        self.assertEqual(r.returncode, 1, out)
+        # A file the bump does not know (a person's note) moves aside with the rest: not lost, not left mixed in.
+        write(os.path.join(self.wd, "note-of-a-person.txt"), "kept\n")
+        first = sorted(n for n in os.listdir(self.wd) if n != "before")
+        self.assertIn("note-of-a-person.txt", first)
+        with open(os.path.join(self.wd, "build.log"), encoding="utf-8") as f:
+            build_log = f.read()
+        r, out = self.bump(FAKE_BUILD_FAIL="1")
+        self.assertEqual(r.returncode, 1, out)
+        self.assertFalse(os.path.exists(os.path.join(self.wd, "note-of-a-person.txt")))
+        aside = [n for n in os.listdir(self.wd) if n.startswith("earlier-")]
+        self.assertEqual(len(aside), 1, os.listdir(self.wd))
+        with open(os.path.join(self.wd, aside[0], "note-of-a-person.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "kept\n")
+        self.assertIn(f"BUMP NOTE moved what an earlier run left in {self.wd} aside into {self.wd}/{aside[0]} "
+                      "(nothing removed)", out)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.wd, aside[0]))), first)
+        with open(os.path.join(self.wd, aside[0], "build.log"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), build_log)
+        r, out = self.bump()
+        self.assertEqual(r.returncode, 0, out)
+        later = sorted(n for n in os.listdir(self.wd) if n.startswith("earlier-"))
+        self.assertEqual(len(later), 2, later)
+        self.assertIn(aside[0], later)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.wd, aside[0]))), first)
+        for f, h in self.before.items():
+            self.assertEqual(sha(os.path.join(self.wd, "before", f)), h, f"before/{f}")
+
+    def test_bump_until_e_stops_after_the_build_with_the_new_files_in_place(self):
+        """B3 K3: BUMP_UNTIL=e ends the bump after the build, exit 0: the new Cargo.toml and Cargo.lock stay in
+        place (no restore) and no test runs."""
+        self.make()
+        r, out = self.bump(BUMP_UNTIL="e")
+        self.assertEqual(r.returncode, 0, out)
+        steps = [ln.split()[1] for ln in out.splitlines() if ln.startswith("STEP ") and " ok " in ln]
+        self.assertEqual(steps, list("abcde"), out)
+        self.assertIn("BUMP_UNTIL e: stopped after the build by request", out)
+        self.assertEqual([c.rsplit(" nice -n 19 ionice -c3 ", 1)[1] for c in self.calls()],
+                         ["cargo fetch", "cargo fetch", "cargo build --release --locked --offline"])
+        with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:
+            self.assertIn(f'rev = "{self.sha}"', f.read())
+        self.assertNotEqual(sha(os.path.join(self.repo, "Cargo.lock")), self.before["Cargo.lock"])
 
     def test_a_later_run_stops_when_only_the_lock_file_differs(self):
         self.make()
