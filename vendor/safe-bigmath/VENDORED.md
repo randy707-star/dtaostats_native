@@ -27,7 +27,7 @@ src/integer.rs. The kept files, by sha256 (first 12 hex digits):
     bb4a026e6473  src/lib.rs
     aa4684947810  src/parsing.rs
 
-src/integer.rs (1de0c8a850e9) = the upstream file (7b5434eb5b80) + two speed patches + one test-only block:
+src/integer.rs (80484698627d) = the upstream file (7b5434eb5b80) + three speed patches + one test-only block:
 - sbm1, diff 212e0688603e (on the upstream file): ln(2) is memoized per (internal precision,
   max_iters) in pow_ratio_scaled_with_max_iters, one table per thread (the no_std build computes it
   each time, as upstream does). The value is the one the two upstream lines compute.
@@ -35,6 +35,10 @@ src/integer.rs (1de0c8a850e9) = the upstream file (7b5434eb5b80) + two speed pat
   two, so each division by them becomes the exact shift of the same integers (shr_floor, round_p2,
   and _p2 forms of the ln and exp series). The upstream helpers they replace there (ln1p_fixed,
   exp_fixed, ln_biguint, round_to_precision) stay in the file unchanged.
+- sbm3, diff 1da51af58dd8 (on sbm2): ln1p_fixed_p2 and exp_fixed_p2 stop when a step is below the
+  guard scale, as before, without the second stop test (the rounded result repeating) and the
+  round_p2 it took per term. A step of at least the guard scale always moves the result rounded
+  half away from zero, so that test never stopped a series first: the same integers come out.
 - The check block, 9aaf3c49744d, appended at the end as it is: one #[cfg(test)] mod must1.
 
 And this file. Nothing else.

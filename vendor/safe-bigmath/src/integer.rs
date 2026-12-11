@@ -700,16 +700,18 @@ fn round_p2(value: &BigInt, bits: usize) -> BigInt {
     BigInt::from_biguint(sign, q)
 }
 
+// worker3 SPEED PROTOTYPE (sbm3): the series stop only on |next| < guard_factor. The originals also stop when the
+// rounded result repeats, but with |next| >= guard_factor the rounded result always moves (round half away from zero
+// is monotone and R(y + 1) >= R(y) + 1), so that test never fires first: the same integers, one round_p2 less per term.
 fn ln1p_fixed_p2(
     x_fp: &BigInt,
     scale_bits: usize,
-    guard_bits: usize,
+    _guard_bits: usize,
     guard_factor: &BigInt,
     max_iters: usize,
 ) -> BigInt {
     let mut term = x_fp.clone();
     let mut result = term.clone();
-    let mut prev_rounded = round_p2(&result, guard_bits);
     for n in 2..=max_iters {
         term = shr_floor(&(&term * x_fp), scale_bits);
         if term.is_zero() {
@@ -727,11 +729,9 @@ fn ln1p_fixed_p2(
             result += &next;
         }
 
-        let rounded = round_p2(&result, guard_bits);
-        if next.abs() < guard_factor.abs() || rounded == prev_rounded {
+        if next.abs() < guard_factor.abs() {
             break;
         }
-        prev_rounded = rounded;
     }
 
     result
@@ -741,13 +741,12 @@ fn exp_fixed_p2(
     x_fp: &BigInt,
     scale: &BigInt,
     scale_bits: usize,
-    guard_bits: usize,
+    _guard_bits: usize,
     guard_factor: &BigInt,
     max_iters: usize,
 ) -> BigInt {
     let mut term = scale.clone(); // 1.0 in fixed-point space
     let mut result = term.clone();
-    let mut prev_rounded = round_p2(&result, guard_bits);
     for n in 1..=max_iters {
         term = shr_floor(&(&term * x_fp), scale_bits).div_floor(&BigInt::from(n as u32));
         if term.is_zero() {
@@ -755,11 +754,9 @@ fn exp_fixed_p2(
         }
         result += &term;
 
-        let rounded = round_p2(&result, guard_bits);
-        if term.abs() < guard_factor.abs() || rounded == prev_rounded {
+        if term.abs() < guard_factor.abs() {
             break;
         }
-        prev_rounded = rounded;
     }
 
     result
