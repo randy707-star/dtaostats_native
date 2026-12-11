@@ -55,6 +55,10 @@
 //! The decls files are read from the seed's directory (decls-counters.txt, decls.txt); step's
 //! optional fourth argument names the counter decls instead.
 
+// serde_json's json! macro recurses once per token tree it reads: the fast forecast's meta object
+// (ff.rs, with the root-only keys) needs more than rustc's default limit of 128. Compile time only.
+#![recursion_limit = "256"]
+
 mod drain;
 mod items;
 mod sim;
