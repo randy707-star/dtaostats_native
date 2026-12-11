@@ -313,6 +313,11 @@ TIMESTAMP_NOW = "0x" + prefix("Timestamp", "Now").hex()
 REFUND_BLOCK = "0x" + prefix("SubtensorModule", "TaoInRefundDeploymentBlock").hex()
 BLOCK_EMISSION_API = "SubnetInfoRuntimeApi_get_block_emission"
 SUBNET_TO_PRUNE_API = "SubnetInfoRuntimeApi_get_subnet_to_prune"
+# The Lending pallet's three switches (SCALE bool, false until root turns one on) and its count of open
+# positions on all subnets (SCALE u32). The forecast has no lending trades; the loop reads these four at
+# every block to say when the chain makes them. The deployed runtime has no Lending pallet: all four absent.
+LENDING_ITEMS = ("IsShortingEnabled", "IsLongingEnabled", "IsBuyLongingEnabled", "TotalPositions")
+LENDING_KEYS = {item: "0x" + prefix("Lending", item).hex() for item in LENDING_ITEMS}
 
 
 # ---- reads ---------------------------------------------------------------------------------------
@@ -362,11 +367,57 @@ def read_block_hash(rpc, number):
     return h
 
 
+def lending_raw(answer):
+    """{item: its raw value, or None when the node does not hold it} for the four LENDING_KEYS, from the
+    info post's state_queryStorageAt answer; a malformed answer is a NodeError."""
+    try:
+        kv = {k.lower(): v for k, v in answer[0]["changes"]}
+    except (IndexError, KeyError, TypeError, ValueError, AttributeError):
+        raise NodeError("a malformed state_queryStorageAt answer for the Lending items")
+    raw = {}
+    for item, key in LENDING_KEYS.items():
+        if key not in kv:
+            raise NodeError(f"the Lending answer does not hold {item}")
+        v = kv[key]
+        if v is not None and not (isinstance(v, str) and v.startswith("0x")):
+            raise NodeError(f"a malformed answer for Lending {item}")
+        raw[item] = v
+    return raw
+
+
+def lending_state(raw):
+    """(active, why) from info["lending_raw"]. A key the node does not hold (None) is off; a switch is on
+    at 0x01 and off at 0x00 (SCALE bool); TotalPositions (SCALE u32, 4 bytes little-endian) is on above 0.
+    Any other value is on, as "malformed <item>": the safe side, the forecast then says lending may be
+    live. why names the items that are on, in LENDING_ITEMS order ("" when none is); it holds no count
+    of positions, so that it changes only when an item turns on or off."""
+    on = []
+    for item in LENDING_ITEMS:
+        v = (raw or {}).get(item)
+        if v is None:
+            continue
+        try:
+            b = bytes.fromhex(v[2:]) if isinstance(v, str) and v.startswith("0x") else None
+        except ValueError:
+            b = None
+        if item == "TotalPositions":
+            if b is None or len(b) != 4:
+                on.append(f"malformed {item} {str(v)[:20]}")
+            elif int.from_bytes(b, "little"):
+                on.append(f"{item} above 0")
+        elif b == b"\x01":
+            on.append(item)
+        elif b != b"\x00":
+            on.append(f"malformed {item} {str(v)[:20]}")
+    return bool(on), ", ".join(on)
+
+
 def read_info(rpc, head, decls, hash_of=None, spec=None):
     """At the hash `head`, in one post: the header, the runtime version, Timestamp.Now,
-    TaoInRefundDeploymentBlock, the two runtime API answers (block emission, subnet to prune) and
-    the first key pages; plus the hash of block number `hash_of` when one is given (next_hash, None
-    when the node has no such block).
+    TaoInRefundDeploymentBlock, the two runtime API answers (block emission, subnet to prune), the
+    first key pages and the four Lending items (one state_queryStorageAt: info["lending_raw"]); plus
+    the hash of block number `hash_of` when one is given (next_hash, None when the node has no such
+    block).
 
     The runtime version decides what a failed runtime API request means, so that one never fails
     the post on its own. At a block of another runtime spec than `spec` (this build's), a runtime
@@ -380,8 +431,10 @@ def read_info(rpc, head, decls, hash_of=None, spec=None):
                      ("state_getStorage", [TIMESTAMP_NOW, head]), ("state_getStorage", [REFUND_BLOCK, head]),
                      ("state_call", [BLOCK_EMISSION_API, "0x", head]),
                      ("state_call", [SUBNET_TO_PRUNE_API, "0x", head])]
-                    + [("state_getKeysPaged", [p, PAGE, None, head]) for p in paged] + tail, tolerate=(4, 5))
+                    + [("state_getKeysPaged", [p, PAGE, None, head]) for p in paged]
+                    + [("state_queryStorageAt", [list(LENDING_KEYS.values()), head])] + tail, tolerate=(4, 5))
     next_hash = res.pop() if tail else None
+    lending = res.pop()
     header, version, now = res[0], res[1], res[2]
     refund, emission, prune = res[3], res[4], res[5]
     res = res[:3] + res[6:]
@@ -401,6 +454,7 @@ def read_info(rpc, head, decls, hash_of=None, spec=None):
     if refund is not None and not (isinstance(refund, str) and refund.startswith("0x")):
         raise NodeError("a malformed answer for refund_block")
     info["refund_block_raw"] = refund
+    info["lending_raw"] = lending_raw(lending)
     api_errors = {}
     for name, api, raw in (("block_emission_raw", BLOCK_EMISSION_API, emission),
                            ("subnet_to_prune_raw", SUBNET_TO_PRUNE_API, prune)):

@@ -404,7 +404,9 @@ class Seeder(unittest.TestCase):
         self.assertEqual(extra, {"0x" + k.hex() for k in extra_exact})
         self.assertTrue(all(rebuilt["kv"][k] is None for k in extra))
         c = rpc.counters
-        self.assertEqual((c.calls, c.requests), (3, 33))  # 6 info reads + 3 key pages, then 24 storage reads
+        # 6 info reads + 3 key pages, then 24 storage reads; and since K2 the info post's one request for the
+        # 4 Lending items (33 before it)
+        self.assertEqual((c.calls, c.requests), (3, 34))
         for post in node.posts[1:]:  # every read after the head read names the head hash
             for method, params in post:
                 self.assertIn(head, params, method)
@@ -415,6 +417,213 @@ class Seeder(unittest.TestCase):
         self.assertEqual(set(opener.handle_error["http"]), {"default"})  # no handler for a 3xx code
         self.assertFalse(any(isinstance(h, (urllib.request.HTTPRedirectHandler, urllib.request.ProxyHandler))
                              for h in opener.handlers))
+
+
+# The Lending pallet's three switches (SCALE bool) and its open positions (SCALE u32), as subtensor names them.
+LENDING = ("IsShortingEnabled", "IsLongingEnabled", "IsBuyLongingEnabled", "TotalPositions")
+LENDING_WARN = "LENDING_ACTIVE: {}: the forecast leaves out lending trades (shorts, longs) that this chain makes"
+INFO_METHODS = ["chain_getHeader", "state_getRuntimeVersion", "state_getStorage", "state_getStorage", "state_call",
+                "state_call"]  # the info post's fixed requests, before its key pages
+
+
+def lending_key(item):
+    return "0x" + seeder.prefix("Lending", item).hex()
+
+
+def lending_chain(seed, values):
+    """Consecutive blocks that hold the seed's storage; block i also holds the Lending values values[i]
+    ({item: SCALE hex}); an item not named is absent, as on today's chain."""
+    return [dict(b, store={**b["store"], **{lending_key(k): v for k, v in vals.items()}})
+            for b, vals in zip(fake_node.chain_from_seed(seed, len(values)), values)]
+
+
+class LastResult:
+    """The fake node's answers, with the result of a post's last request replaced when that request is
+    state_queryStorageAt (the info post's Lending read)."""
+
+    def __init__(self, node, result):
+        self.node, self.result = node, result
+
+    def post(self, body):
+        status, raw = self.node.handle(body)
+        reqs, answers = json.loads(body), json.loads(raw)
+        if isinstance(reqs, list) and reqs[-1]["method"] == "state_queryStorageAt":
+            answers[-1]["result"] = self.result
+        return status, json.dumps(answers).encode()
+
+
+class LendingSwitches(unittest.TestCase):
+    """K2 (b): the info post reads the Lending pallet's 3 switches and TotalPositions at every block; a key
+    the node does not hold is off; when any is on the loop warns and sets meta.lending_active."""
+
+    def info_post(self, blocks, hash_of=None):
+        node = fake_node.FakeNode(blocks)
+        rpc = seeder.Rpc(fake_node.InProcessTransport(node), 0, 10, 32)
+        head = seeder.read_head(rpc)
+        info = seeder.read_info(rpc, head, seeder.read_decls(), hash_of=hash_of)
+        return head, info, node.posts[1]
+
+    def test_the_info_post_holds_one_more_request_state_query_storage_at_with_the_4_keys(self):
+        seed = golden_seed("golden2")
+        decls = seeder.read_decls()
+        pages = 1 + len(seeder.build_keys(decls, [], [])[1])  # NetworksAdded and the double maps
+        keys = [lending_key(item) for item in LENDING]
+        self.assertEqual(list(seeder.LENDING_KEYS), list(LENDING))
+        self.assertEqual(list(seeder.LENDING_KEYS.values()), keys)
+        head, info, post = self.info_post([fake_node.block_from_seed(seed)])
+        self.assertEqual([m for m, _ in post], INFO_METHODS + ["state_getKeysPaged"] * pages + ["state_queryStorageAt"])
+        self.assertEqual(post[-1][1], [keys, head])
+        self.assertEqual(info["lending_raw"], dict.fromkeys(LENDING))  # today's chain holds none of the four
+        self.assertEqual(seeder.lending_state(info["lending_raw"]), (False, ""))
+        # with the hash of the next block asked: the same one more request, before that one
+        chain = fake_node.chain_from_seed(seed, 2)
+        head, info, post = self.info_post(chain, hash_of=seed["block"] + 1)
+        self.assertEqual([m for m, _ in post], INFO_METHODS + ["state_getKeysPaged"] * pages
+                         + ["state_queryStorageAt", "chain_getBlockHash"])
+        self.assertEqual(post[-2][1], [keys, head])
+        self.assertEqual(info["next_hash"], chain[1]["hash"])
+
+    def test_the_info_post_gives_the_values_the_node_holds(self):
+        values = {"IsShortingEnabled": "0x00", "IsLongingEnabled": "0x00", "IsBuyLongingEnabled": "0x00",
+                  "TotalPositions": "0x03000000"}
+        _, info, _ = self.info_post(lending_chain(golden_seed("golden2"), [values]))
+        self.assertEqual(info["lending_raw"], values)
+        self.assertEqual(seeder.lending_state(info["lending_raw"]), (True, "TotalPositions above 0"))
+
+    def test_a_malformed_answer_to_the_lending_request_is_a_node_error(self):
+        seed = golden_seed("golden2")
+        keys = [lending_key(item) for item in LENDING]
+        good = [{"block": seed["hash"], "changes": [[k, None] for k in keys]}]
+        bad = {"not a list": "0x01", "no change set": [], "no changes key": [{"block": seed["hash"]}],
+               "a key missing": [{"block": seed["hash"], "changes": [[k, None] for k in keys[1:]]}],
+               "a value not hex": [{"block": seed["hash"], "changes": [[k, 1] for k in keys]}]}
+        for name, result in [("good", good)] + list(bad.items()):
+            with self.subTest(name):
+                node = fake_node.FakeNode([fake_node.block_from_seed(seed)])
+                rpc = seeder.Rpc(LastResult(node, result), 0, 10, 32)
+                head = seeder.read_head(rpc)
+                if name == "good":
+                    self.assertEqual(seeder.read_info(rpc, head, seeder.read_decls())["lending_raw"],
+                                     dict.fromkeys(LENDING))
+                    continue
+                with self.assertRaisesRegex(seeder.NodeError, "Lending"):
+                    seeder.read_info(rpc, head, seeder.read_decls())
+
+    def test_the_lending_state_of_each_value(self):
+        off = dict.fromkeys(LENDING)
+        zero = {"IsShortingEnabled": "0x00", "IsLongingEnabled": "0x00", "IsBuyLongingEnabled": "0x00",
+                "TotalPositions": "0x00000000"}
+        cases = [
+            ("absent (today)", off, (False, "")),
+            ("no read at all", None, (False, "")),
+            ("all four zero", zero, (False, "")),
+            ("one switch on", {**off, "IsLongingEnabled": "0x01"}, (True, "IsLongingEnabled")),
+            ("positions open", {**zero, "TotalPositions": "0x03000000"}, (True, "TotalPositions above 0")),
+            ("a switch 0x02", {**off, "IsShortingEnabled": "0x02"}, (True, "malformed IsShortingEnabled 0x02")),
+            ("a switch of 2 bytes", {**zero, "IsBuyLongingEnabled": "0x0100"},
+             (True, "malformed IsBuyLongingEnabled 0x0100")),
+            ("positions of 1 byte", {**off, "TotalPositions": "0x03"}, (True, "malformed TotalPositions 0x03")),
+            ("positions not hex", {**off, "TotalPositions": "0xzz000000"},
+             (True, "malformed TotalPositions 0xzz000000")),
+            ("all on", {"IsShortingEnabled": "0x01", "IsLongingEnabled": "0x01", "IsBuyLongingEnabled": "0x01",
+                        "TotalPositions": "0x01000000"},
+             (True, "IsShortingEnabled, IsLongingEnabled, IsBuyLongingEnabled, TotalPositions above 0")),
+        ]
+        for name, raw, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(seeder.lending_state(raw), expected)
+
+    def test_the_loop_warns_once_while_what_is_on_stays_the_same_and_flags_every_such_block(self):
+        h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))])  # not started: no binary needed
+        off = dict.fromkeys(LENDING)
+        on = {**off, "IsLongingEnabled": "0x01"}
+        more = {**on, "TotalPositions": "0x03000000"}
+        flags_of = []
+        for block, raw in enumerate([off, on, on, more, more, off, off]):
+            flags = []
+            h.loop._check_lending({"block": block, "lending_raw": raw}, flags)
+            flags_of.append(flags)
+        self.assertEqual(h.capture.lines("WARN"), [LENDING_WARN.format("IsLongingEnabled"),
+                                                   LENDING_WARN.format("IsLongingEnabled, TotalPositions above 0")])
+        self.assertEqual(flags_of, [[], ["lending_active"], ["lending_active"], ["lending_active"], ["lending_active"],
+                                    [], []])
+        self.assertEqual(h.capture.lines("INFO", "off again"), [
+            "block 5: the Lending switches and TotalPositions are off again (on before: IsLongingEnabled, "
+            "TotalPositions above 0)"])
+        self.assertIsNone(h.loop.lending)
+        warns, flags = h.capture.lines("WARN"), []
+        h.loop._check_lending({"block": 7}, flags)  # an info without the Lending read is off
+        self.assertEqual((h.capture.lines("WARN"), flags, h.loop.lending), (warns, [], None))
+
+    def test_meta_lending_active_is_true_when_on_and_absent_when_off(self):
+        kw = dict(info={"block": 1, "hash": "0x" + "00" * 32, "spec_version": 497}, counters=seeder.Counters(),
+                  wall_seconds=0.0, version=loop.VERSION, horizons=(1,), sim=None, carried=False, has_rows=False,
+                  not_started_list=None, step_s=None, binary_sha12="0" * 12, seed_sha12=None, drained=None,
+                  meter_now=None, meter_total={"blocks": 0, "subnet_blocks": 0, "equal": 0})
+        default, off, on = (document.build_meta(**kw), document.build_meta(**kw, lending_active=False),
+                            document.build_meta(**kw, lending_active=True))
+        self.assertNotIn("lending_active", off)
+        self.assertEqual(document.render(off), document.render(default))
+        self.assertEqual(schema_check.errors(SCHEMA["$defs"]["meta"], on, SCHEMA), [])
+        errors = schema_check.errors(SCHEMA["$defs"]["meta"], dict(on, lending_active=False), SCHEMA)
+        self.assertTrue(errors)
+        self.assertTrue(all("lending_active" in e for e in errors), errors)  # true or absent, never false
+        self.assertNotIn("lending_active", SCHEMA["$defs"]["meta"]["required"])
+        self.assertIs(on.pop("lending_active"), True)
+        self.assertEqual(document.render(on), document.render(off))  # nothing else moves, the key order neither
+
+
+@needs_bin
+class LendingInTheFiles(unittest.TestCase):
+    """K2 (b) end to end: the block files and the log lines of a run on chains with the Lending items."""
+
+    def run_chain(self, values):
+        seed = golden_seed("golden2")
+        h = Harness(self, lending_chain(seed, values)).start()
+        return seed["block"], h
+
+    def meta_of(self, h, block):
+        return read_json(os.path.join(h.out, "blocks", f"dtaostats-{block}.json"))["meta"]
+
+    def test_absent_today_gives_no_warning_and_no_key(self):
+        B, h = self.run_chain([{}, {}])
+        h.at(0)
+        n = len(h.node.posts)
+        h.at(1)
+        for block in (B, B + 1):
+            self.assertNotIn("lending_active", self.meta_of(h, block))
+        self.assertEqual(h.capture.lines("WARN"), [])
+        self.assertEqual(h.capture.lines("INFO", "lending"), [])
+        self.assertIsNone(h.loop.lending)
+        # the block's requests count the info post's one more request
+        self.assertEqual(self.meta_of(h, B + 1)["requests"], sum(len(p) for p in h.node.posts[n:]))
+        self.assertEqual([m for m, _ in h.node.posts[n + 1]][-2:], ["state_queryStorageAt", "chain_getBlockHash"])
+
+    def test_one_switch_on_warns_once_and_each_such_block_has_meta_lending_active(self):
+        B, h = self.run_chain([{"IsLongingEnabled": "0x01"}, {"IsLongingEnabled": "0x01"}, {}])
+        h.at(0)
+        h.at(1)
+        for block in (B, B + 1):
+            self.assertIs(self.meta_of(h, block)["lending_active"], True)
+        self.assertEqual(h.capture.lines("WARN"), [LENDING_WARN.format("IsLongingEnabled")])
+        self.assertEqual(len(h.capture.lines("INFO", "flags=lending_active")), 2)
+        h.at(2)  # all off again: no key, one INFO line
+        self.assertNotIn("lending_active", self.meta_of(h, B + 2))
+        self.assertEqual(len(h.capture.lines("WARN")), 1)
+        self.assertEqual(len(h.capture.lines("INFO", "are off again")), 1)
+
+    def test_switches_off_and_positions_open_is_active(self):
+        B, h = self.run_chain([{"IsShortingEnabled": "0x00", "IsLongingEnabled": "0x00", "IsBuyLongingEnabled": "0x00",
+                                "TotalPositions": "0x03000000"}])
+        h.at(0)
+        self.assertIs(self.meta_of(h, B)["lending_active"], True)
+        self.assertEqual(h.capture.lines("WARN"), [LENDING_WARN.format("TotalPositions above 0")])
+
+    def test_a_malformed_switch_is_active_and_named(self):
+        B, h = self.run_chain([{"IsShortingEnabled": "0x02"}])
+        h.at(0)
+        self.assertIs(self.meta_of(h, B)["lending_active"], True)
+        self.assertEqual(h.capture.lines("WARN"), [LENDING_WARN.format("malformed IsShortingEnabled 0x02")])
 
 
 SITE_ROW = dict(tao_in=3.0, alpha_in=10.0, alpha_out=6.0, alpha_held=5.0, alpha_burned=1.0, alpha_protocol=0.0,
@@ -1065,9 +1274,12 @@ class Cadence(unittest.TestCase):
 
 
 def storage_hashes(posts):
-    """The block hash of each post that reads storage values, in order."""
+    """The block hash of each post that reads storage values, in order; not the info posts (their one
+    state_queryStorageAt reads the 4 Lending items)."""
     out = []
     for post in posts:
+        if any(method == "chain_getHeader" for method, _ in post):
+            continue
         hashes = sorted({params[1] for method, params in post if method == "state_queryStorageAt"})
         if hashes:
             out.append(hashes[0] if len(hashes) == 1 else tuple(hashes))

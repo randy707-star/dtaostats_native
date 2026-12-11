@@ -12,7 +12,10 @@ reading starts with one INFO line once it answers. Then, again and again:
      values of the info post, one post). If blocks were missed since the last one read: when the
      head is at most CATCHUP_MAX_BLOCKS past it, read and write every missed block first, in
      order, each at its own hash (the hash of the next one comes in each info post); further
-     behind, jump to the head: one WARN line names the missed blocks, which are never read later;
+     behind, jump to the head: one WARN line names the missed blocks, which are never read later.
+     The info post also reads the Lending pallet's three switches and TotalPositions (absent = off):
+     when any is on, one WARN LENDING_ACTIVE line (again only when what is on changes; the forecast
+     leaves out lending trades) and meta.lending_active true on each such block;
   c. if the node's spec version at that hash is not the binary's (the chain upgraded its runtime
      and this build is older, or newer), the loop keeps going: one ERROR SPEC_MISMATCH line per new
      node spec (not a stop) names the fix (tools/bump.sh), every block file carries
@@ -201,6 +204,7 @@ class Loop:
         self.prev = None  # the last processed block and its predicted next values, for the meter
         self.meter_total = {"blocks": 0, "subnet_blocks": 0, "equal": 0}
         self.mismatch = None  # set while the node runs another runtime spec: {"spec": theirs, "since": block}
+        self.lending = None  # set while the Lending items read on: what is on (seeder.lending_state)
         self.refused = None  # set once the node refused us (HTTP 403 / 429): no node call until a restart
         self.bin_error = None  # set while BIN does not answer `version`: no node call until it does
         self.deferred_refusal = None  # a refusal of the add-on post, raised once the block file is written
@@ -559,6 +563,7 @@ class Loop:
         contiguous = prev is not None and H == prev["block"] + 1 and info["parent"] == prev["hash"]
         self.last_block, self.last_hash, self.prev = H, block_hash, None
         self._check_spec(info, flags)
+        self._check_lending(info, flags)
         seed = self._tries(f"the seed of block {H}", lambda: seeder.read_seed(self.rpc, info, self.decls, self.endpoint),
                            block=f"block {H}")
         if seed is None:
@@ -634,7 +639,7 @@ class Loop:
             drained=drained, meter_now=meter_now, meter_total=self.meter_total,
             observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
             top_nulls=document.top_null_reasons(top_keys), row_nulls=document.row_null_reasons(parts),
-            choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(),
+            choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
             yield_null=any(r["yield_4wpct"] is None for r in rows.values()))
         t_render = self.clock()
         doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
@@ -795,6 +800,24 @@ class Loop:
                 log.warning("block %d: the node's runtime spec %d answers the runtime APIs the loop reads with: %s",
                             H, theirs, "; ".join(f"{k}: {v}" for k, v in sorted(api.items())))
         flags.append("spec_mismatch")
+
+    def _check_lending(self, info, flags):
+        """The Lending pallet's three switches and TotalPositions at this block (seeder.lending_state; a key
+        the node does not hold is off). Any on: one WARN LENDING_ACTIVE line when what is on changes (as
+        for SPEC_MISMATCH, not one per block), the flag lending_active and meta.lending_active true on every
+        such block. All off again: one INFO line."""
+        active, why = seeder.lending_state(info.get("lending_raw"))
+        if not active:
+            if self.lending is not None:
+                log.info("block %d: the Lending switches and TotalPositions are off again (on before: %s)",
+                         info["block"], self.lending)
+                self.lending = None
+            return
+        if why != self.lending:
+            log.warning("LENDING_ACTIVE: %s: the forecast leaves out lending trades (shorts, longs) that this "
+                        "chain makes", why)
+            self.lending = why
+        flags.append("lending_active")
 
     def _node_spec(self):
         """The node's spec while it is not this build's (for NATIVE_NODE_SPEC), else None."""

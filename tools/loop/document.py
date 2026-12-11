@@ -570,7 +570,8 @@ def iso_ms(ms):
 
 def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried, has_rows, not_started_list,
                step_s, binary_sha12, seed_sha12, drained, meter_now, meter_total, observed_nulls=None,
-               top_nulls=None, row_nulls=None, choices=None, spec_mismatch=None, yield_null=True):
+               top_nulls=None, row_nulls=None, choices=None, spec_mismatch=None, lending_active=False,
+               yield_null=True):
     """meta: the Python program's key names, with this program's value where it has one and null
     where it has none; then keys of its own (the stale keys and the native_ keys). Every null is
     named in native_null_reasons with its reason (or, for yield_4wpct and sim, in model_pending).
@@ -578,8 +579,11 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     meta.choices in the Python program's order; meta.alpha_held_source names ALPHA_HELD's definition.
     meta.sell_scenario is the shared schema's fixed object, which this program does not model:
     model_pending always lists sell_scenario. spec_mismatch = meta.native_spec_mismatch: None, or the
-    node's runtime spec, this build's, the block since when and the fix, while they differ. yield_null:
-    whether some row's yield_4wpct is null; model_pending then lists yield_4wpct."""
+    node's runtime spec, this build's, the block since when and the fix, while they differ.
+    lending_active: the Lending pallet's switches or TotalPositions read on at this block; then
+    meta.lending_active is true (the forecast leaves out lending trades); off, the key is absent, so
+    a file of a chain without lending has no new key. yield_null: whether some row's yield_4wpct is
+    null; model_pending then lists yield_4wpct."""
     chosen = {**legacy.DEFAULT_CHOICES, **(choices or {})}
     sim_block = sim["sim_block"] if carried else None
     pending = {"sell_scenario"}
@@ -627,6 +631,8 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     }
     if carried and sim.get("run_checks_pending") is not None:  # a checkpoint that names its pending checks
         values["native_run_checks_pending"] = list(sim["run_checks_pending"])
+    if lending_active:  # absent when off: a file of a chain without lending has no new key
+        values["lending_active"] = True
     values["native_null_reasons"] = null_reasons(values, has_rows, observed_nulls, top_nulls, row_nulls)
     meta = {k: values[k] for k in META_ORDER}
     meta.update((k, values[k]) for k in sorted(values) if k not in meta)

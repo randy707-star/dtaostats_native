@@ -885,6 +885,9 @@ only the Python standard library; the image adds to the Python base image only t
   really has none. That is future work.
 - The loop's seed does not read the basket queue, so a forecast starts with it empty; the basket
   recycle check could reject a correct block if a starting state held basket entries.
+- Lending trades (shorts, longs) are not in the forecast. The loop reads the Lending pallet's three
+  switches and `TotalPositions` at every block (absent = off; spec 502 has no Lending pallet); when
+  any is on, one `WARN LENDING_ACTIVE` line and `meta.lending_active: true`.
 - A restart publishes the last complete forecast it saved if it was made at the same
   `FORECAST_STEP` and is at most 7,200 blocks old; rows
   stop showing a forecast more than 21,600 blocks old, even while new runs keep failing.

@@ -979,6 +979,11 @@
           "additionalProperties": false,
           "description": "Null while the node runs this build's runtime spec. After a runtime upgrade of the chain, the loop keeps writing: this build's runtime replays the newer state, and native_meter shows, block by block, whether its predicted next values still equal the chain's."
         },
+        "lending_active": {
+          "type": "boolean",
+          "const": true,
+          "description": "Present, and true, only on a block where the Lending pallet's IsShortingEnabled, IsLongingEnabled or IsBuyLongingEnabled is on, or its TotalPositions is above 0, or one of the four holds a value this build cannot read. The forecast leaves out lending trades (shorts, longs). Absent when all four are off or absent (a runtime without the Lending pallet holds none of them)."
+        },
         "stale": {
           "type": "boolean",
           "description": "True when the loop has stopped writing new blocks, in each case the file being the last good one, marked once (in case (1) with no good file yet, a file with meta only), and the health check failing: (1) the node refused requests with HTTP 403 or 429 (reading stopped until the process is restarted); (2) the binary does not answer `version` (no block is read until it does). stale_reason and stale_fix say which. A node on another runtime spec than this build does not make the file stale: see native_spec_mismatch."
