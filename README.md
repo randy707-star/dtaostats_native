@@ -54,7 +54,7 @@ Not in this version:
 |---|---|
 | At start | The loop reads the newest finalized block, then runs the first forecast from it before it writes any file, so the first file is complete: every row carries both scenarios at every horizon. The log says `block <H>: computing the forecast before the file (FORECAST_STEP=<k>)`, then `block <H>: the forecast finished in <s> s`. Measured: 54 to 60 s from `docker compose up -d` (3 runs). If that run fails or passes `SIM_MAX_SECONDS`, the file is written without `sim` (`meta.model_pending` lists `sim`), with one `WARN` line, and the next block that starts a forecast waits for it the same way. |
 | Every finalized block, about every 12 s | A new `blocks/dtaostats-<block>.json`, `dtaostats.json` and `dtaostats.csv`. Everything that describes the current state (the 15 keys, `observed`, `next`, the top-level keys, `meta`) is new in each file. |
-| After the first complete forecast | A new forecast starts at the first block after the previous one ends, from that block's state, in the background. Block files never wait for it again, only for the one gamma add-on read of a block that starts one. Rows keep the last complete forecast until the next one is complete; `meta.sim_age_blocks` says how old it is. |
+| After the first complete forecast | A new forecast starts from the block being read when the previous one ends, or from the next block if that block has already passed its start decision; it runs from that block's state, in the background. Block files never wait for it again, only for the one gamma add-on read of a block that starts one. Rows keep the last complete forecast until the next one is complete; `meta.sim_age_blocks` says how old it is. |
 | After a restart | The saved complete forecast is published at once if it was made at the same `FORECAST_STEP` and is at most 7,200 blocks old, and the first file does not wait. A saved forecast of another step (for example a fast one when you start the verify mode, `FORECAST_STEP=1`, on the same volume) is not carried: the first file waits for a new forecast, with one `INFO` line. |
 | With `FORECAST_STEP=1` | The same, with the exact engine. The first file waits for both exact scenarios to 4 weeks, one after the other (one scenario, `miners_hold`, took 1 h 46 min on our test machine; `miners_sell` was not timed). On a new volume the health check fails until that file is written. On a volume with files from an earlier run, the old `dtaostats.json` and `dtaostats.csv` stay the latest files until then, unmarked, and the health check passes until the old `dtaostats.json` is 300 s old. If both together need more than 6 h on your machine, raise `SIM_MAX_SECONDS`. |
 
@@ -203,7 +203,8 @@ percentile 0.19) at both k=360 and k=1800, measured with the build before this f
 ## For the owners: refresh, node use, install, logs
 
 **Update frequency.** The current-state fields refresh with every finalized block. The forecast
-refreshes when a run ends; the next run starts at the first block after that. One run takes both
+refreshes when a run ends; the next run starts from the block being read then, or from the next block if
+that block has already passed its start decision. One run takes both
 scenarios to the largest horizon: about 49 s on one core with the fast engine at the default step; with
 `FORECAST_STEP=1`, the two scenarios one after the other (`miners_hold` took 1 h 46 min on our test machine).
 

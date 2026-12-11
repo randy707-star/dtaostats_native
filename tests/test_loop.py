@@ -2749,6 +2749,24 @@ def files_under(top):
     return sorted(os.path.relpath(os.path.join(d, n), top) for d, _, names in os.walk(top) for n in names)
 
 
+class HookOnce:
+    """The fake node's transport (inner, set once the Harness has made its node); arm(fn) runs fn once,
+    right before the next post: inside iterate, after its own simulation poll and before the block's
+    replay."""
+
+    def __init__(self):
+        self.inner, self.fn = None, None
+
+    def arm(self, fn):
+        self.fn = fn
+
+    def post(self, body):
+        fn, self.fn = self.fn, None
+        if fn is not None:
+            fn()
+        return self.inner.post(body)
+
+
 @needs_bin
 class Simulation(unittest.TestCase):
     def harness(self, blocks=None, **env):
@@ -2789,6 +2807,48 @@ class Simulation(unittest.TestCase):
         self.assertLessEqual(spans[0][1], spans[1][0])
         for name in files_under(h.out):  # every file the loop and the simulation wrote is under OUT_DIR
             self.assertFalse(name.startswith(".."), name)
+
+    def test_a_forecast_that_ends_mid_iterate_lets_the_next_one_start_in_the_same_iterate(self):
+        """W1: a run that ends after iterate's own poll, while the block is read, is carried by that
+        block's file, and the next run starts from that same block (before W1: from the next one)."""
+        gates = tempfile.mkdtemp(prefix="sim-gate-")
+        self.addCleanup(shutil.rmtree, gates, True)
+        set_env(self, FAKE_SIM_UPTO="1", FAKE_SIM_GATE=gates)
+        hook = HookOnce()
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 8), env={"SIM_CMD": SIM_CMD},
+                    transport=hook)
+        hook.inner = fake_node.InProcessTransport(h.node)
+        h.start()
+        B, hs = GOLDEN["golden2"], [7200, 50400, 201600]
+        h.at(0)
+        proc = h.loop.sims.proc
+        self.assertIsNotNone(proc)
+        h.at(1)  # no gate open: the run waits, no second run, no forecast yet
+        self.assertIs(h.loop.sims.proc, proc)
+        self.assertIsNone(h.latest()["meta"]["sim_block"])
+
+        def end_the_run():
+            self.assertIsNone(proc.poll())  # iterate's own poll has just seen it running
+            for name in [f"go-{x}" for x in hs] + ["go-final"]:
+                open(os.path.join(gates, name), "w").close()
+            self.assertTrue(wait_for(lambda: proc.poll() is not None and h.loop.sims.run["t1"] is not None))
+
+        hook.arm(end_the_run)
+        h.at(2)
+        self.assertIsNone(hook.fn)  # the hook ran, inside this iterate
+        self.assertEqual(proc.returncode, 0)
+        meta = h.latest()["meta"]
+        self.assertEqual((meta["sim_block"], meta["sim_age_blocks"], meta["native_horizons_reached"]), (B, 2, hs))
+        self.assertNotIn("sim", meta["model_pending"])
+        self.assertEqual(meta["calls"], 4)  # head, info, storage, and the next run's gamma add-on read
+        self.assertIsNotNone(h.loop.sims.proc)
+        self.assertIsNot(h.loop.sims.proc, proc)  # the next run started from this block
+        self.assertTrue(os.path.isdir(os.path.join(h.out, "sim", f"run-{B + 2}")))
+        line = h.capture.lines("INFO", f"block={B + 2} ")
+        self.assertEqual(len(line), 1, line)
+        self.assertTrue(line[0].endswith(" flags=sim_finished,sim_started"), line[0])
+        started = [ln.split()[0] for ln in h.capture.lines("INFO", "block=") if "sim_started" in ln]
+        self.assertEqual(started, [f"block={B}", f"block={B + 2}"])  # block B+1 started none
 
     def test_a_failed_simulation_gives_one_warning_blocks_nothing_and_waits_before_the_next_start(self):
         set_env(self, FAKE_SIM_EXIT="3", FAKE_SIM_SLEEP="0.05")

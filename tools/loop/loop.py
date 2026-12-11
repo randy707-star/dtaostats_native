@@ -622,11 +622,13 @@ class Loop:
             self.meter_total["subnet_blocks"] += meter_now["subnets"]
             self.meter_total["equal"] += meter_now["equal"]
         self._check_saved_sim(H)
+        self._poll_sims(flags)  # W1: a run that ended since iterate's poll lets the next one start now
         sim_seed = self._sim_seed(seed, tmpdir, H) if self._sim_will_start() else None
         if sim_seed is not None and self.cfg.forecast and self.sims.current is None:
             self._first_forecast(sim_seed, H)
             sim_seed = None  # this block's run has just finished; the next block starts the next one
         observed_4w = {n: parts[n]["observed"].get("yield_per_4week") for n in netuids}
+        self._poll_sims(flags)  # W1: this file carries the newest result
         groups, carried = document.sim_groups(self.sims.current, netuids, self.cfg.horizons, H, observed_4w)
         rows = {n: document.assemble_row(parts[n], nxt[n], groups.get(n), self.cfg.chosen) for n in netuids}
         text = document.undefined_text(undefined)
@@ -723,6 +725,16 @@ class Loop:
                 break
             self.stopping.wait(0.05)
         log.info("block %d: the forecast %s in %.1f s", H, outcome or "was not waited for", self.clock() - t)
+
+    def _poll_sims(self, flags):
+        """W1: poll the running simulation during a block, as iterate does once before it. A run that
+        ended while the block was read or replayed is then carried by this block's file, and the next
+        run may start from this block instead of the next one (so the forecast age stays at 1 block
+        when a run takes about one block). The flag sim_finished or sim_updated goes into this block's
+        flags, once."""
+        ended = self.sims.poll() if self.sims else None
+        if ended in ("finished", "updated") and f"sim_{ended}" not in flags:
+            flags.append(f"sim_{ended}")
 
     def _sim_will_start(self):
         """True when this block would start a simulation (and so read its gamma add-on): one is on,
