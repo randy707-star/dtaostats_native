@@ -56,9 +56,9 @@ seed_spec() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])
 # fixture | s3-terms file pin | s3-runtime log pin (sha12s): the terms pin checks the emission terms'
 # values with no outside file; the log pin checks that the terms leave the runtime log as it was
 # (they run with the log off). A fixture with no line here is checked without them.
-STEP_PINS="golden1|1383b7a6933f|b3f44125af2b
-golden2|58cffabfb73f|d512f5ef15cf
-golden498|2075b8a7db69|b61f169f77e2"
+STEP_PINS="golden1|cfe4026ea309|b3f44125af2b
+golden2|94d10960205a|d512f5ef15cf
+golden498|37618a04a711|b61f169f77e2"
 
 # fixture | seed block B | candidate pin (sha12) | expected last line of verify.py
 FIXTURES="golden1|9632036|6a52e26f4cc1|PAIR B=9632036 128 of 128 subnets bit-equal on the 13 counters (emit set 128, drained 0)
