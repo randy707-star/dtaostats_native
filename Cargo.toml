@@ -19,6 +19,10 @@ pallet-drand = { git = "https://github.com/opentensor/subtensor", rev = "24df82f
 subtensor-runtime-common = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
 # B3 K1 (spec 500+): the runtime's Aura AuthorityId is subtensor_pq_consensus::PqAuthorityId (runtime/src/lib.rs:88 at v502).
 subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
+# B3 K4 (subtensor 500+): subtensor forks pallet-multisig as 41.0.0-subtensor (pallets/multisig) beside the vendored
+# polkadot-sdk pallet-multisig 41.0.0. From a git source the runtime's path dependency on it matches both, and cargo takes
+# the higher 41.0.0; this exact pin keeps the runtime on the fork (v502 runtime/src/lib.rs:684-685 and hashed_auth.rs use it).
+pallet-multisig = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", version = "=41.0.0-subtensor", default-features = false, features = ["std"] }
 frame-support = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
 frame-system = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
 sp-core = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
