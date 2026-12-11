@@ -1,7 +1,13 @@
 #!/bin/bash
 # Move this crate to a new subtensor release with one command.
 #
-# Usage: tools/bump.sh <subtensor-commit-sha> [--src <local subtensor clone>] [--offline]
+# Usage: tools/bump.sh <subtensor-commit-sha | runtime spec N> [--src <local subtensor clone>] [--offline]
+#
+# The target is a subtensor commit (7 to 40 hex digits; without --src all 40), or a runtime spec
+# number N (1 to 6 digits): subtensor's official tag vN, read from the --src clone, or without it
+# listed from subtensor's git repo (git ls-remote, the network). No tag vN stops at once with one
+# line "BUMP STOP at step a: no tag vN in subtensor; pass the commit instead". A tag whose runtime
+# source says another spec_version than N stops at step a, before any file of ours changes.
 #
 # The steps run in order. The first failure stops the bump with one line
 # "BUMP STOP at step <x>: <what to check>" and exit 1. A stop, or an interrupt, first puts
@@ -94,7 +100,7 @@ MEM=${BUMP_MEM:-16g}
 TIMEOUT=${BUMP_TIMEOUT:-3600}
 DOCKER=${BUMP_DOCKER:-docker}
 
-usage() { echo "usage: tools/bump.sh <subtensor-commit-sha> [--src <local subtensor clone>] [--offline]" >&2; exit 2; }
+usage() { echo "usage: tools/bump.sh <subtensor-commit-sha | runtime spec N> [--src <local subtensor clone>] [--offline]" >&2; exit 2; }
 SHA=""; SRC=""; OFFLINE=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -105,6 +111,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$SHA" ] || usage
+# B3 D2: 1 to 6 decimal digits name a runtime spec N (subtensor's tag vN, resolved in step a); a commit is 7+ hex.
+TAGN=""
+if printf '%s' "$SHA" | grep -Eq '^[0-9]{1,6}$'; then TAGN=$SHA; SHA=""; fi
 [ "$OFFLINE" = 0 ] || [ -n "$SRC" ] || { echo "BUMP STOP at step a: --offline needs --src <local subtensor clone>"; exit 1; }
 if [ -n "$SRC" ]; then
   SRC_ABS=$(cd "$SRC" 2>/dev/null && pwd) || { echo "BUMP STOP at step a: --src $SRC is not a directory"; exit 1; }
@@ -240,6 +249,19 @@ OLD=$(sed -n 's/^node-subtensor-runtime = {.*rev = "\([0-9a-f]*\)".*/\1/p' Cargo
   || { echo "BUMP STOP at step a: Cargo.toml has no package name or no node-subtensor-runtime git rev"; exit 1; }
 
 # ---- a: subtensor's files at the new commit --------------------------------------------------
+if [ -n "$TAGN" ]; then
+  # B3 D2: spec N = subtensor's official tag vN. An annotated tag names its commit on its ^{} line.
+  if [ -n "$SRC" ]; then
+    SHA=$(sgit rev-parse --verify --quiet "refs/tags/v$TAGN^{commit}") || SHA=""
+  else
+    LSR=$(git ls-remote --exit-code "$ST_URL" "refs/tags/v$TAGN" "refs/tags/v$TAGN^{}" 2>/dev/null)
+    rc=$?
+    [ "$rc" = 0 ] || [ "$rc" = 2 ] || stop "could not list the tags of $ST_URL (network needed without --src)"
+    SHA=$(printf '%s\n' "$LSR" | awk -v t="refs/tags/v$TAGN" '$2 == t "^{}" {p = $1} $2 == t {d = $1} END {print (p != "" ? p : d)}')
+  fi
+  printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || stop "no tag v$TAGN in subtensor; pass the commit instead"
+  echo "BUMP NOTE spec $TAGN = tag v$TAGN = commit $SHA"
+fi
 echo "BUMP start $(date -u +%FT%TZ) $OLD -> $SHA ($([ "$OFFLINE" = 1 ] && echo offline || echo online); lock: $LOCK_NOTE)"
 if [ -n "$SRC" ]; then
   [ -d "$SRC" ] || stop "--src $SRC is not a directory"
@@ -294,6 +316,8 @@ TREE_PATHS="pallets/subtensor/src pallets/swap/src pallets/alpha-assets/src pall
 sgit archive "$SHA" $TREE_PATHS | tar -x -C "$WD/tree" || stop "cannot read $TREE_PATHS at $SHA from $SRC"
 NEW_SPEC=$(sed -n 's/^[[:space:]]*spec_version:[[:space:]]*\([0-9_]*\),.*/\1/p' "$WD/tree/runtime/src/lib.rs" | head -n 1 | tr -d _)
 [ -n "$NEW_SPEC" ] || stop "no spec_version in runtime/src/lib.rs at $SHA"
+[ -z "$TAGN" ] || [ "$NEW_SPEC" = "$TAGN" ] \
+  || stop "tag v$TAGN is commit ${SHA:0:12}, whose runtime/src/lib.rs says spec_version $NEW_SPEC, not $TAGN; pass the commit instead"
 PAIR_SPEC=$(for f in tests/fixtures/*/seed-*.json; do
   grep -o '"spec_version": *[0-9]*' "$f" | head -n 1 | grep -o '[0-9]*$'; done | sort -u | tr '\n' ' ' | sed 's/ $//')
 # The newest of them decides whether the spec changed: a pair of an older spec beside it is replayed

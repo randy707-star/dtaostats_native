@@ -12,7 +12,8 @@
     so no image, cargo or network is used): a changed declaration stops it before any file of
     ours changes; a full bump runs steps a to h with every cargo run under the lock; a failure
     after Cargo.toml and Cargo.lock changed puts both back byte for byte, and a later run never
-    overwrites the copies kept from before;
+    overwrites the copies kept from before; a spec number N takes the commit of subtensor's tag vN, and
+    no such tag, or a tag whose runtime says another spec, stops before any file of ours changes (B3 D2);
   - record-golden.sh has no default node and no default decls, its --plan reaches no node, and
     with a stand-in recorder, binary and checker it records, seals, replays, checks and pins in
     that order; a replay whose AUTHOR line is not the stand-in's (B3 K1) stops before the pin.
@@ -827,6 +828,73 @@ class BumpRun(unittest.TestCase):
             self.assertIn(f'rev = "{self.sha}"', f.read())
         for f, h in self.before.items():
             self.assertEqual(sha(os.path.join(self.wd, "before", f)), h, f"before/{f}")
+
+    # ---- B3 D2: the target as a runtime spec number N = subtensor's official tag vN ----
+
+    def bump_spec(self, n, src=True):
+        cmd = ["bash", os.path.join(self.repo, "tools/bump.sh"), str(n)]
+        if src:
+            cmd += ["--src", self.st, "--offline"]
+        r = subprocess.run(cmd, capture_output=True, text=True, env=self.env(), timeout=120)
+        return r, r.stdout + r.stderr
+
+    def assert_untouched(self):
+        """Nothing of ours changed and no work folder was made: the stop came before step a's files."""
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "target", "bump")))
+        for f, h in self.before.items():
+            self.assertEqual(sha(os.path.join(self.repo, f)), h, f)
+
+    def test_a_spec_number_with_its_tag_bumps_to_the_commit_of_the_tag(self):
+        self.make()
+        self.git(self.st, "tag", "-a", "v498", "-m", "spec 498")  # an annotated tag: its own object is not the commit
+        self.assertNotEqual(self.git(self.st, "rev-parse", "v498"), self.sha)
+        r, out = self.bump_spec(498)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn(f"BUMP NOTE spec 498 = tag v498 = commit {self.sha}\n", out)
+        self.assertIn(f" {OLD} -> {self.sha} (offline;", out)
+        steps = [ln.split()[1] for ln in out.splitlines() if ln.startswith("STEP ") and " ok " in ln]
+        self.assertEqual(steps, list("abcdefgh"), out)
+        with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:
+            self.assertIn(f'rev = "{self.sha}"', f.read())
+
+    def test_a_spec_number_with_no_tag_stops_at_once_and_changes_nothing(self):
+        self.make()
+        self.git(self.st, "tag", "v497")  # another spec's tag is not taken for 498
+        self.git(self.st, "tag", "v4980")
+        r, out = self.bump_spec(498)
+        self.assertEqual((r.returncode, out),
+                         (1, "BUMP STOP at step a: no tag v498 in subtensor; pass the commit instead\n"))
+        self.assert_untouched()
+
+    def test_a_tag_whose_runtime_says_another_spec_stops_at_step_a_before_any_file_of_ours(self):
+        self.make()  # the synthetic runtime/src/lib.rs says spec_version 498
+        self.git(self.st, "tag", "v502")
+        r, out = self.bump_spec(502)
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(f"BUMP NOTE spec 502 = tag v502 = commit {self.sha}\n", out)
+        self.assertIn(f"BUMP STOP at step a: tag v502 is commit {self.sha[:12]}, whose runtime/src/lib.rs says "
+                      "spec_version 498, not 502; pass the commit instead\n", out)
+        self.assertNotIn("STEP a ok", out)
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn("restored", out)
+        self.assert_unchanged()
+
+    def test_without_src_the_tag_is_listed_from_the_repo_our_cargo_toml_names(self):
+        """No network: our Cargo.toml names the synthetic subtensor by its local path, so git ls-remote
+        reads it. An annotated tag gives its commit (the ^{} line), and a missing tag is the same stop."""
+        st = os.path.join(self.tmp, "subtensor")
+        line = f'node-subtensor-runtime = {{ git = "{ST}"'
+        self.assertEqual(OURS.count(line), 1)
+        self.make(ours=OURS.replace(line, f'node-subtensor-runtime = {{ git = "{st}"'))
+        r, out = self.bump_spec(499, src=False)
+        self.assertEqual((r.returncode, out),
+                         (1, "BUMP STOP at step a: no tag v499 in subtensor; pass the commit instead\n"))
+        self.assert_untouched()
+        self.git(self.st, "tag", "-a", "v498", "-m", "spec 498")
+        r, out = self.bump_spec(498, src=False)
+        self.assertIn(f"BUMP NOTE spec 498 = tag v498 = commit {self.sha}\n", out)
+        self.assertNotIn("no tag", out)
 
     def test_pairs_of_an_older_and_of_the_new_spec_run_golden_with_the_new_binary(self):
         """The newest pair's spec decides: a pair at 497 beside one at 498 is no spec change for a

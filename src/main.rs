@@ -475,7 +475,7 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
         // fail is a damaged seed: the old text, and no NODE_SPEC_VAR fix (it could not pass).
         if marker_is(lru_spec) {
             return Err(format!(
-                "STOP SPEC_MISMATCH: seed spec {lru_spec}, build spec {want}; SA09 check failed: the seed's LastRuntimeUpgrade spec_version {lru_spec} and spec_version {} must both be the compiled runtime's {want}, or both the one spec {NODE_SPEC_VAR} names, with no bytes left over ({} left); fix: set {NODE_SPEC_VAR}={lru_spec} to replay this seed with the spec {want} rules (the loop sets it itself), or tools/bump.sh <the subtensor commit of spec {lru_spec}>, then rebuild",
+                "STOP SPEC_MISMATCH: seed spec {lru_spec}, build spec {want}; SA09 check failed: the seed's LastRuntimeUpgrade spec_version {lru_spec} and spec_version {} must both be the compiled runtime's {want}, or both the one spec {NODE_SPEC_VAR} names, with no bytes left over ({} left); fix: set {NODE_SPEC_VAR}={lru_spec} to replay this seed with the spec {want} rules (the loop sets it itself), or tools/bump.sh {lru_spec}, then rebuild",
                 seed.spec,
                 r.len()
             ));

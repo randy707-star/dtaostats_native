@@ -712,8 +712,15 @@ those rebuilds are what to review against the new source:
 tools/bump.sh <subtensor commit, 40 hex>                      # fetches that one commit: needs the network
 tools/bump.sh <subtensor commit> --src <local subtensor clone>  # reads your clone, never fetches into it
 tools/bump.sh <subtensor commit> --src <clone> --offline      # containers with no network, cargo offline
+tools/bump.sh <runtime spec N, e.g. 502>                      # subtensor's tag vN: needs the network
+tools/bump.sh <spec N> --src <clone> --offline                # the tag vN of your clone
 docker compose up -d --build                                  # then rebuild and restart the service
 ```
+
+A runtime spec number N (1 to 6 digits) names subtensor's official tag `vN`, read from the `--src`
+clone, or without it listed from subtensor's git repo. With no such tag the bump stops at once
+(`no tag vN in subtensor; pass the commit instead`); a tag whose `runtime/src/lib.rs` says another
+`spec_version` stops at step a, before any file of ours changes.
 
 `tools/bump.sh` runs cargo in the pinned Rust image, so it needs Docker. `--offline` needs the
 pinned Rust image and the crates already on this machine (Docker would otherwise try to pull the
@@ -809,7 +816,7 @@ cause is fixed). Once the node has served a block nothing stops the loop: faults
 | No answer from the node within 60 s | `ERROR STOP NODE_UNREACHABLE`: start the node or set `NODE_URL`. A loopback `NODE_URL` (`0:9944`, `127.0.0.1`, `localhost`) is tried first, then the same port on `host.docker.internal`; one `INFO` line names the address that answered, used from then on. If neither answers, the line says the node must listen beyond 127.0.0.1 (`--rpc-external`) and the firewall must let the Docker bridge reach the port. |
 | The node does not serve the first block (still syncing, or pruned) | `ERROR STOP MISSING_BLOCK`: use an archive node, or a synced node. |
 | `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `sudo chown -R 1000:1000 ./data` on the host. |
-| The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or `tools/bump.sh` with the subtensor commit of that spec, then rebuild. |
+| The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or `tools/bump.sh N` with that spec as N, then rebuild. |
 
 In three cases the loop marks the latest file stale (`meta.stale`, with `stale_reason`,
 `stale_since` and `stale_fix`); the health check then fails and the process stays up. With no
@@ -821,7 +828,7 @@ on the missing file. A runtime upgrade of the chain is not one of them: see the 
 | The node refuses with HTTP 403 or 429 | One `ERROR`; it sends no more requests. Fix the node's rate limit, then `docker compose restart native`. |
 | The binary gives no usable `version` answer | One `ERROR`; it asks again at every poll and logs one `INFO` line when the binary answers. |
 | The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
-| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (first block B); output continues with the spec M rules; fix: tools/bump.sh <the subtensor commit of spec N>, then rebuild` (not a stop; again only when the node's spec changes); every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
+| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (first block B); output continues with the spec M rules; fix: tools/bump.sh N, then rebuild` (not a stop; again only when the node's spec changes); every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
 
 After a refusal or a binary fault, blocks finalized while the file is stale are never filled in afterwards;
 after a lost node, the missed blocks are read in order when it is back (up to `CATCHUP_MAX_BLOCKS`).

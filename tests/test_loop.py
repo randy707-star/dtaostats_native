@@ -1471,7 +1471,7 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(h.capture.lines("WARN"), [])
         self.assertEqual(h.capture.lines("ERROR"), [
             f"SPEC_MISMATCH: node spec {other}, build spec {ours} (first block {B + 2}); output continues with the "
-            f"spec {ours} rules; fix: tools/bump.sh <the subtensor commit of spec {other}>, then rebuild"])
+            f"spec {ours} rules; fix: tools/bump.sh {other}, then rebuild"])
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 1)
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
@@ -2236,10 +2236,10 @@ class SetupFaults(unittest.TestCase):
         for theirs, block in ((498, 10), (498, 11), (499, 12)):
             h.loop._check_spec({"block": block, "spec_version": theirs}, flags)
         line = ("SPEC_MISMATCH: node spec {n}, build spec 497 (first block {b}); output continues with the spec 497 "
-                "rules; fix: tools/bump.sh <the subtensor commit of spec {n}>, then rebuild")
+                "rules; fix: tools/bump.sh {n}, then rebuild")
         self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, b=10), line.format(n=499, b=12)])
         self.assertEqual(h.loop._mismatch_meta(), {"node_spec": 499, "build_spec": 497, "since_block": 12,
-                                                   "fix": "tools/bump.sh <the subtensor commit of spec 499>, then rebuild"})
+                                                   "fix": "tools/bump.sh 499, then rebuild"})
         h.loop._check_spec({"block": 13, "spec_version": 497}, flags)
         self.assertEqual(flags, ["spec_mismatch"] * 3)
         self.assertEqual((h.capture.lines("WARN"), len(h.capture.lines("INFO", "again, this build's"))), ([], 1))

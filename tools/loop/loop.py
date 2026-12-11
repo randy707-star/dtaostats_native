@@ -92,7 +92,7 @@ BLOCK_ATTEMPTS = 3  # tries of one block on a node error, at the same hash
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
 EXIT_STOPPED, EXIT_SETUP, EXIT_RUN_CAP = 0, 2, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
-SPEC_FIX = "tools/bump.sh <the subtensor commit of spec {spec}>, then rebuild"  # .format(spec=the node's)
+SPEC_FIX = "tools/bump.sh {spec}, then rebuild"  # .format(spec=the node's)
 START_GRACE = 60.0  # seconds from start for the node's first answer; then STOP NODE_UNREACHABLE
 NODE_FIX = "start the node or set NODE_URL (from Docker the host is host.docker.internal)"
 GATEWAY_FIX = ("the node must listen beyond 127.0.0.1 (subtensor --rpc-external) and the firewall must let the "
