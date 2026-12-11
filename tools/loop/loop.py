@@ -14,8 +14,9 @@ reading starts with one INFO line once it answers. Then, again and again:
      order, each at its own hash (the hash of the next one comes in each info post); further
      behind, jump to the head: one WARN line names the missed blocks, which are never read later;
   c. if the node's spec version at that hash is not the binary's (the chain upgraded its runtime
-     and this build is older, or newer), the loop keeps going: one WARN line per new node spec names
-     the fix (tools/bump.sh), every block file carries meta.native_spec_mismatch (the node's spec,
+     and this build is older, or newer), the loop keeps going: one ERROR SPEC_MISMATCH line per new
+     node spec (not a stop) names the fix (tools/bump.sh), every block file carries
+     meta.native_spec_mismatch (the node's spec,
      this build's, and the block since when) and the flag spec_mismatch, and the step and the
      simulation run with NATIVE_NODE_SPEC set to the node's spec, so that this build's runtime
      replays the newer chain state. The live next-block check (i) then shows, block by block,
@@ -37,8 +38,15 @@ A block that takes longer than the next one to come just leads to a jump at (b):
 Logs go to stdout: one INFO line per block (block, rows, calls, MB, seconds, the forecast age, the
 meter, flags), WARN lines, a few INFO lines at start, and stage lines at DEBUG.
 SIGTERM or SIGINT ends the loop between blocks. Exit codes: 0 after a stop signal or MAX_BLOCKS
-files; 2 a bad setting; 4 the next reads would pass MAX_CALLS (not sent). A binary that cannot
-tell its spec version is not an exit (see above), so a container restart policy cannot loop on it.
+files; 2 a bad setting, or a fault at start that the run cannot get past, each with one line
+"ERROR STOP <CODE>: <what>; fix: <how>": OUT_DIR cannot be written (DATA_NOT_WRITABLE), the node gives
+no answer within START_GRACE seconds (NODE_UNREACHABLE; a loopback NODE_URL is tried again at the same
+port on the Docker host first), or the node does not serve the first block (MISSING_BLOCK); 4 the
+next reads would pass MAX_CALLS (not sent). Once the node has served a block nothing exits: a lost
+node gives one WARN NODE_UNREACHABLE line per outage (the latest file marked stale) and one INFO
+NODE_BACK line when blocks come again; a block the node no longer serves gives one WARN MISSING_BLOCK
+line and is counted. A binary that cannot tell its spec version is not an exit (see above), so a
+container restart policy cannot loop on it.
 When the node refuses requests (HTTP 403 or 429), reading stops at once: one ERROR line, the
 latest file is rewritten once marked stale (so the health check fails), and the process stays up
 with no further node call until it is restarted. It never exits on a refusal, so a container
@@ -55,6 +63,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (_HERE, os.path.join(os.path.dirname(_HERE), "verify")):
@@ -80,7 +89,13 @@ BLOCK_ATTEMPTS = 3  # tries of one block on a node error, at the same hash
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
 EXIT_STOPPED, EXIT_SETUP, EXIT_RUN_CAP = 0, 2, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
-SPEC_FIX = "rebuild for the node's release: tools/bump.sh <that release's subtensor commit>"
+SPEC_FIX = "tools/bump.sh <the subtensor commit of spec {spec}>, then rebuild"  # .format(spec=the node's)
+START_GRACE = 60.0  # seconds from start for the node's first answer; then STOP NODE_UNREACHABLE
+NODE_FIX = "start the node or set NODE_URL (from Docker the host is host.docker.internal)"
+GATEWAY_FIX = ("the node must listen beyond 127.0.0.1 (subtensor --rpc-external) and the firewall must let the "
+               "docker bridge reach port {port}")
+MISSING_FIX = "use an archive node, or a synced node that serves the state of its finalized head"
+DATA_FIX = "make OUT_DIR writable for this user: for the compose service, run sudo chown -R 1000:1000 ./data once"
 REFUSED_FIX = "check the node's rate limit, then restart this process"
 BIN_FIX = ("point BIN at this build's native binary, one that answers `version` with one JSON line "
            "holding spec_version; the loop asks it again every poll")
@@ -91,6 +106,21 @@ log = logging.getLogger("dtaostats.loop")
 
 class BinUnusable(Exception):
     """BIN does not answer `version` with its runtime spec version."""
+
+
+class SetupStop(Exception):
+    """A fault at start that the run cannot get past: one "ERROR STOP <CODE>: <what>; fix: <how>" line,
+    then exit EXIT_SETUP, as for a bad setting. Faults after the first served block are WARN lines, never
+    a stop: a container restart policy would turn a stop there into a loop of restarts."""
+
+    def __init__(self, code, what, fix):
+        super().__init__(f"{code}: {what}; fix: {fix}")
+        self.code = code
+
+
+def _no_answer(err):
+    """How the start lines name a failed head read: no answer at all, or an answer that is an error."""
+    return "no answer" if isinstance(err, seeder.NodeUnreachable) else "no usable answer"
 
 
 def setup_logging(level):
@@ -145,12 +175,22 @@ class Loop:
     """The loop's state. clock (monotonic seconds), wall (seconds since 1970) and sleep can be
     injected for tests; by default sleep waits on the stop event, so a stop signal cuts it short."""
 
-    def __init__(self, cfg, transport=None, clock=time.monotonic, wall=time.time, sleep=None):
+    def __init__(self, cfg, transport=None, clock=time.monotonic, wall=time.time, sleep=None, fallback=None):
         self.cfg = cfg
         self.stopping = threading.Event()
         self.clock, self.wall = clock, wall
         self.sleep = sleep or self.stopping.wait
         self.transport = transport or seeder.HttpTransport(cfg.node_url)
+        # A loopback NODE_URL is the container itself inside Docker: until the node first answers, the same
+        # scheme and port on the Docker host is tried too. A test that injects a transport opts in with fallback.
+        self.gateway_url = config.gateway_url(cfg.node_url)
+        self.primary, self.fallback = self.transport, None
+        if self.gateway_url is not None and (transport is None or fallback is not None):
+            self.fallback = fallback or seeder.HttpTransport(self.gateway_url)
+        self.addr_fixed = False  # the node answered once: its address is fixed from then on
+        self.served = False  # the node served one whole block: from then on a fault never stops the run
+        self.outage = None  # set while the node gives no usable answer after a served block
+        self.missing_skipped = 0  # blocks skipped because the node does not serve them (MISSING_BLOCK)
         self.rpc = seeder.Rpc(self.transport, cfg.request_spacing, cfg.max_calls_per_block,
                               cfg.batch_requests, clock=clock, sleep=self.sleep, run_cap=cfg.max_calls)
         self.endpoint = config.redact(cfg.node_url)
@@ -183,8 +223,7 @@ class Loop:
         self.t_start = self.clock()
         for w in self.cfg.warnings:
             log.warning("%s", w)
-        for d in (self.cfg.out_dir, os.path.join(self.cfg.out_dir, document.BLOCKS_DIR), self.tmp):
-            os.makedirs(d, exist_ok=True)
+        self._probe_out_dir()
         for name in os.listdir(self.tmp):  # step dirs a stopped run left behind
             shutil.rmtree(os.path.join(self.tmp, name), ignore_errors=True)
         for d in (self.cfg.out_dir, os.path.join(self.cfg.out_dir, document.BLOCKS_DIR)):
@@ -205,6 +244,19 @@ class Loop:
                  self.cfg.request_spacing, "-" if self.spec is None else self.spec, self.bin_sha12 or "-",
                  self.cfg.out_dir, self.cfg.retention_blocks, ",".join(map(str, self.cfg.horizons)),
                  "on" if self.sims.enabled else "off", ",".join(f"{k}={v}" for k, v in self.cfg.choices))
+
+    def _probe_out_dir(self):
+        """At start: OUT_DIR, its blocks folder and the temp folder exist or are made, and each takes a new
+        file; else STOP DATA_NOT_WRITABLE, before any node call."""
+        for d in (self.cfg.out_dir, os.path.join(self.cfg.out_dir, document.BLOCKS_DIR), self.tmp):
+            try:
+                os.makedirs(d, exist_ok=True)
+                fd, probe = tempfile.mkstemp(prefix=".tmp-probe-", dir=d)
+                os.close(fd)
+                os.unlink(probe)
+            except OSError as e:
+                raise SetupStop("DATA_NOT_WRITABLE", f"{d} cannot be written by uid {os.getuid()} gid {os.getgid()} "
+                                f"({e.strerror or e})", DATA_FIX)
 
     def _check_bin(self):
         """Ask BIN for its runtime spec; True when it answers. The first failure logs one ERROR line
@@ -237,6 +289,9 @@ class Loop:
             else:
                 log.info("stopped by a signal after block %s", self.last_block)
             return EXIT_STOPPED
+        except SetupStop as e:
+            log.error("STOP %s", e)
+            return EXIT_SETUP
         except seeder.RunCap as e:
             log.error("STOP RUN_CALL_CAP: %s (posts sent: %d)", e, self.rpc.run_calls)
             return EXIT_RUN_CAP
@@ -297,7 +352,7 @@ class Loop:
     def _poll(self):
         counters = self.rpc.new_block()
         try:
-            head = seeder.read_head(self.rpc)
+            head = self._read_head()
         except seeder.NodeRefused:
             raise
         except seeder.NodeError as e:
@@ -308,25 +363,92 @@ class Loop:
         path = self.process(head, counters)
         return path, 0.0 if path else self.cfg.poll_seconds
 
+    def _read_head(self):
+        """The finalized head's hash. Until the node first answers, a loopback NODE_URL (the container
+        itself, inside Docker) that gives no answer is tried again at the same scheme and port on the
+        Docker host (config.gateway_url); the address that answers is used from then on, named in one
+        INFO line."""
+        if self.addr_fixed or self.fallback is None:
+            head = seeder.read_head(self.rpc)
+        else:
+            try:
+                head = seeder.read_head(self.rpc)
+            except seeder.NodeUnreachable as first:
+                self.rpc.transport = self.fallback
+                try:
+                    head = seeder.read_head(self.rpc)
+                except seeder.NodeError as second:
+                    self.rpc.transport = self.primary
+                    if isinstance(second, seeder.NodeUnreachable):
+                        raise seeder.NodeUnreachable(f"{first}; {config.redact(self.gateway_url)}: {second}")
+                    raise
+                self.transport, self.endpoint = self.fallback, config.redact(self.gateway_url)
+            log.info("the node answers at %s; that address is used from now on", self.endpoint)
+        self.addr_fixed = True
+        return head
+
+    def _unreachable_stop(self, err):
+        """STOP NODE_UNREACHABLE at the end of the start grace; both addresses for a loopback NODE_URL."""
+        if self.fallback is not None and not self.addr_fixed:
+            port = urllib.parse.urlsplit(self.gateway_url).port
+            return SetupStop("NODE_UNREACHABLE", f"{self.endpoint} and {config.redact(self.gateway_url)} do not "
+                             f"answer in {START_GRACE:g} s ({err})", GATEWAY_FIX.format(port=port))
+        return SetupStop("NODE_UNREACHABLE", f"{self.endpoint} gave {_no_answer(err)} in {START_GRACE:g} s ({err})",
+                         NODE_FIX)
+
+    def _outage_begin(self, err):
+        """The node gives no usable answer after a served block: one WARN line for the outage and the
+        latest file marked stale once; later failures of the same outage log only at DEBUG."""
+        if self.outage is not None:
+            log.debug("the node still fails: %s", err)
+            return
+        self.outage = {"after": self.last_block, "t0": self.clock(), "skipped": 0}
+        if isinstance(err, seeder.NodeUnreachable):
+            log.warning("NODE_UNREACHABLE: %s lost after block %s (%s); retrying with a backoff of at most %g s",
+                        self.endpoint, self.last_block, err, BACKOFF_CAP)
+        else:
+            log.warning("an error from the node at NODE_URL=%s after block %s (%s); retrying with a backoff of at "
+                        "most %g s", self.endpoint, self.last_block, err, BACKOFF_CAP)
+        self._mark_stale(f"the node at {self.endpoint} gives no usable answer after block {self.last_block}",
+                         NODE_FIX)
+
+    def _node_back(self, H):
+        """The first block info read after an outage: one INFO NODE_BACK line."""
+        if self.outage is None:
+            return
+        o, self.outage = self.outage, None
+        log.info("NODE_BACK at block %d (lost after block %s, for %.0f s%s)", H, o["after"], self.clock() - o["t0"],
+                 "" if not o["skipped"] else f"; {o['skipped']} block reads skipped while it was lost")
+
     def _node_ok(self):
         if self.node_down:
             log.debug("the node answers again")
             self.node_down, self.backoff = False, 0.0
 
     def _node_failed(self, err):
-        """One WARN per outage naming the setting to fix; then a backoff that doubles up to BACKOFF_CAP."""
-        if not self.node_down:
-            self.node_down = True
-            what = "no answer from" if isinstance(err, seeder.NodeUnreachable) else "an error from"
-            log.warning("%s the node at NODE_URL=%s (%s). If this lasts, set NODE_URL to a node that "
-                        "answers. Retrying with a backoff of at most %g s.", what, self.endpoint, err, BACKOFF_CAP)
-        else:
-            log.debug("the node still fails: %s", err)
+        """No usable answer to the head read. Before the node has served a block (at start): tries again
+        within START_GRACE seconds from start, then STOP NODE_UNREACHABLE. After it: one WARN per outage, the
+        latest file marked stale once, and a backoff that doubles up to BACKOFF_CAP; never a stop."""
         self.backoff = min(BACKOFF_CAP, max(1.0, self.backoff * 2))
+        if not self.served:
+            waited = self.clock() - self.t_start
+            if waited >= START_GRACE:
+                raise self._unreachable_stop(err)
+            if not self.node_down:
+                log.info("%s yet from the node at %s (%s); trying again for up to %g s from start", _no_answer(err),
+                         self.endpoint, err, START_GRACE)
+            else:
+                log.debug("the node still fails: %s", err)
+            self.node_down = True
+            return min(self.backoff, START_GRACE - waited)
+        self.node_down = True
+        self._outage_begin(err)
         return self.backoff
 
-    def _tries(self, what, fn):
-        """fn() with up to BLOCK_ATTEMPTS tries on a node error, at the same hash; None when all fail."""
+    def _tries(self, what, fn, block=None):
+        """fn() with up to BLOCK_ATTEMPTS tries on a node error, at the same hash; None when all fail.
+        block names the block in the MISSING_BLOCK lines. No answer after a served block opens an outage
+        (one WARN for it); the tries of an outage and of a block the node does not serve log at DEBUG."""
         for attempt in range(1, BLOCK_ATTEMPTS + 1):
             try:
                 return fn()
@@ -336,13 +458,33 @@ class Loop:
                 log.warning("%s: %s; the block is skipped", what, e)
                 return None
             except seeder.NodeError as e:
+                quiet = isinstance(e, (seeder.BlockMissing, seeder.NodeUnreachable))
+                if isinstance(e, seeder.NodeUnreachable) and self.served:
+                    self._outage_begin(e)
                 if attempt == BLOCK_ATTEMPTS or self.stopping.is_set():
-                    log.warning("%s failed %d times (%s); the block is skipped", what, attempt, e)
+                    self._skipped(what, block, attempt, e)
                     return None
                 wait = float(2 ** (attempt - 1))
-                log.warning("%s failed (%s); try %d of %d in %g s", what, e, attempt + 1, BLOCK_ATTEMPTS, wait)
+                (log.debug if quiet else log.warning)("%s failed (%s); try %d of %d in %g s", what, e, attempt + 1,
+                                                      BLOCK_ATTEMPTS, wait)
                 self.sleep(wait)
         return None
+
+    def _skipped(self, what, block, tries, err):
+        """A block skipped after its tries. One the node does not serve: STOP MISSING_BLOCK when it is the
+        first block the run needs, else one WARN MISSING_BLOCK line with the count of the run."""
+        if isinstance(err, seeder.BlockMissing):
+            if not self.served:
+                raise SetupStop("MISSING_BLOCK", f"{block or what} is not served by {self.endpoint} ({err})",
+                                MISSING_FIX)
+            self.missing_skipped += 1
+            log.warning("MISSING_BLOCK: %s skipped after %d tries (%s); %d skipped since start", block or what, tries,
+                        err, self.missing_skipped)
+        elif isinstance(err, seeder.NodeUnreachable) and self.outage is not None:
+            self.outage["skipped"] += 1
+            log.debug("%s failed %d times (%s); the block is skipped", what, tries, err)
+        else:
+            log.warning("%s failed %d times (%s); the block is skipped", what, tries, err)
 
     # ---- one block ----
 
@@ -357,11 +499,13 @@ class Loop:
         self.rpc.ensure(2)
         want = None if self.last_block is None else self.last_block + 1
         info = self._tries(f"the block info at head {head[:12]}",
-                           lambda: seeder.read_info(self.rpc, head, self.decls, hash_of=want, spec=self.spec))
+                           lambda: seeder.read_info(self.rpc, head, self.decls, hash_of=want, spec=self.spec),
+                           block=f"the finalized head {head[:18]}")
         if info is None:
             self.last_hash, self.prev = head, None
             return None
         H = info["block"]
+        self._node_back(H)
         written = None
         if want is not None and H > want:
             first, last = want, H - 1
@@ -396,7 +540,7 @@ class Loop:
             ask = n + 1 if n < last else None
             info = self._tries(f"the block info of block {n}",
                                lambda: seeder.read_info(self.rpc, block_hash, self.decls, hash_of=ask,
-                                                        spec=self.spec))
+                                                        spec=self.spec), block=f"block {n}")
             block_hash = None if info is None else info.get("next_hash")
             if info is None:
                 self.prev = None
@@ -415,9 +559,11 @@ class Loop:
         contiguous = prev is not None and H == prev["block"] + 1 and info["parent"] == prev["hash"]
         self.last_block, self.last_hash, self.prev = H, block_hash, None
         self._check_spec(info, flags)
-        seed = self._tries(f"the seed of block {H}", lambda: seeder.read_seed(self.rpc, info, self.decls, self.endpoint))
+        seed = self._tries(f"the seed of block {H}", lambda: seeder.read_seed(self.rpc, info, self.decls, self.endpoint),
+                           block=f"block {H}")
         if seed is None:
             return None
+        self.served = True
         read_s = self.clock() - t0
         log.debug("block %d read: %d keys in %d posts, %.3f s", H, len(seed["kv"]), counters.calls, read_s)
         tmpdir = tempfile.mkdtemp(prefix=f"step-{H}-", dir=self.tmp)
@@ -629,9 +775,10 @@ class Loop:
             self.sims.current = None
 
     def _check_spec(self, info, flags):
-        """The node's runtime spec at this block against this build's. Another one: one WARN line per
-        new node spec, the flag spec_mismatch on every such block, and the step and the simulation
-        told to accept it (NATIVE_NODE_SPEC). The compiled spec again: one INFO line."""
+        """The node's runtime spec at this block against this build's. Another one: one ERROR SPEC_MISMATCH
+        line per new node spec (not a stop: the files keep coming), the flag spec_mismatch on every such
+        block, and the step and the simulation told to accept it (NATIVE_NODE_SPEC). A runtime API that
+        spec does not answer: one WARN line with it. The compiled spec again: one INFO line."""
         H, theirs = info["block"], info["spec_version"]
         if theirs == self.spec:
             if self.mismatch is not None:
@@ -641,12 +788,12 @@ class Loop:
             return
         if self.mismatch is None or self.mismatch["spec"] != theirs:
             self.mismatch = {"spec": theirs, "since": H}
+            log.error("SPEC_MISMATCH: node spec %d, build spec %d (first block %d); output continues with the spec %d "
+                      "rules; fix: %s", theirs, self.spec, H, self.spec, SPEC_FIX.format(spec=theirs))
             api = info.get("api_errors")
-            log.warning("the node runs runtime spec %d from block %d; this build is spec %d. Blocks are still "
-                        "written, replayed with this build's runtime and marked meta.native_spec_mismatch; "
-                        "native_meter shows block by block whether the next values still match the chain's%s; "
-                        "fix: %s", theirs, H, self.spec, "" if not api else "; that runtime's API answers: " +
-                        "; ".join(f"{k}: {v}" for k, v in sorted(api.items())), SPEC_FIX)
+            if api:
+                log.warning("block %d: the node's runtime spec %d answers the runtime APIs the loop reads with: %s",
+                            H, theirs, "; ".join(f"{k}: {v}" for k, v in sorted(api.items())))
         flags.append("spec_mismatch")
 
     def _node_spec(self):
@@ -658,7 +805,7 @@ class Loop:
         if self.mismatch is None:
             return None
         return {"node_spec": self.mismatch["spec"], "build_spec": self.spec, "since_block": self.mismatch["since"],
-                "fix": SPEC_FIX}
+                "fix": SPEC_FIX.format(spec=self.mismatch["spec"])}
 
 
 def node_spec_env(env, node_spec):

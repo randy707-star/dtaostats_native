@@ -1,7 +1,8 @@
 """Health check of the block loop, for a container healthcheck. Standard library only, no network.
 
 Exit 1 when OUT_DIR/dtaostats.json is missing, is older than MAX_AGE_SECONDS (by its mtime), cannot be
-read as JSON, or has meta.stale true (the node refused requests, or the binary does not answer); else
+read as JSON, or has meta.stale true (the node refused requests, or was lost after a block, or the
+binary does not answer); else
 0. A node on another runtime spec than this build is healthy while the files keep coming: the line
 names both specs (meta.native_spec_mismatch). OUT_DIR comes from the environment, with the default of
 config.py. Prints one line.

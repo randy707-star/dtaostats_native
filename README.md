@@ -11,13 +11,13 @@ one can read the other.
 
 | | |
 |---|---|
-| Node | `ws://host.docker.internal:9944`: your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node, `--rpc-external`, with port 9944 closed to the outside by your firewall. |
+| Node | `ws://host.docker.internal:9944`: your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node, `--rpc-external`, with port 9944 closed to the outside by your firewall. `0:9944` works: the tool tries it, then your server through `host.docker.internal`. |
 | Port | 9944, in one place: the `NODE_URL` line of `docker-compose.yml` (that line also takes `NODE_URL` from your shell or from an `.env` file beside it, when set). It takes `host:port` or an http, https, ws or wss address. The service publishes no port. |
+| Build downloads | The build looks up only these six names: github.com, index.crates.io, static.crates.io, registry-1.docker.io, production.cloudfront.docker.com, and auth.docker.io (the Docker Hub token, which the build client fetches: `docker` on your host). Measured on a cold build with a fresh BuildKit builder and no cache, the builder and the build client both resolving through a DNS log: nothing else was looked up. |
 | Needs | A Linux host with Docker 20.10 or later (for `host-gateway`) and Compose v2. |
 | Run | `docker compose up -d` |
 | Files | In `./data` beside `docker-compose.yml`, mounted at `/data`: `dtaostats.json`, `dtaostats.csv` and `blocks/`. The service runs as uid 1000, gid 1000: run `sudo chown -R 1000:1000 ./data` once after the clone. |
-| Build downloads | The build looks up only these six names: github.com, index.crates.io, static.crates.io, registry-1.docker.io, production.cloudfront.docker.com, and auth.docker.io (the Docker Hub token, which the build client fetches: `docker` on your host). Measured on a cold build with a fresh BuildKit builder and no cache, the builder and the build client both resolving through a DNS log: nothing else was looked up. |
-| After the build | The loop sends requests only to `NODE_URL`. The binary has no network code. A node that does not answer gives one `WARN` line naming `NODE_URL`, then retries with a backoff of at most 60 s. |
+| After the build | The loop sends requests only to `NODE_URL`. The binary has no network code. At start the node must answer within 60 s and serve the first block, else one `ERROR STOP` line names the fix and the service exits (code 2). Later, a lost node gives one `WARN NODE_UNREACHABLE` line, retries with a backoff of at most 60 s, and one `INFO NODE_BACK` line when blocks come again. |
 | Forecast | The fast engine at `FORECAST_STEP=360` blocks per step, both scenarios. The first file waits for the first complete forecast. |
 | Verify | `FORECAST_STEP=1 docker compose up -d` runs the exact engine instead: every block through the runtime's whole block hook. `SKIP_WASM_BUILD=1 cargo test --release --locked --test simulate_fast` checks the fast engine at step 1 against the exact engine over 720 blocks, for both scenarios: price drop within 0.05 percentage points, alpha yield within 0.001 % relative. This pins a tolerance, not bytes. |
 
@@ -792,22 +792,33 @@ its volume at the end, and exits 0 when every check passed.
 `docker compose logs -f native` shows the loop's lines (the per-block line is under "For the
 owners" above).
 
-In two cases the loop marks the latest file stale (`meta.stale`, with `stale_reason`,
-`stale_since` and `stale_fix`); the health check then fails, the process stays up, and no new block
-file is written. With no readable latest file there is nothing to mark: the loop logs one `WARN`,
-and the health check fails on the missing file. A runtime upgrade of the chain is not one of them:
-see the last row.
+At start, a fault the run cannot get past stops it: one line `ERROR STOP <CODE>: <what>; fix: <how>`
+and exit code 2, as a bad setting does (compose then starts it again, and the line repeats until the
+cause is fixed). Once the node has served a block nothing stops the loop: faults give `WARN` lines.
+
+| At start | Line, and the fix it names |
+|---|---|
+| No answer from the node within 60 s | `ERROR STOP NODE_UNREACHABLE`: start the node or set `NODE_URL`. A loopback `NODE_URL` (`0:9944`, `127.0.0.1`, `localhost`) is tried first, then the same port on `host.docker.internal`; one `INFO` line names the address that answered, used from then on. If neither answers, the line says the node must listen beyond 127.0.0.1 (`--rpc-external`) and the firewall must let the Docker bridge reach the port. |
+| The node does not serve the first block (still syncing, or pruned) | `ERROR STOP MISSING_BLOCK`: use an archive node, or a synced node. |
+| `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `sudo chown -R 1000:1000 ./data` on the host. |
+
+In three cases the loop marks the latest file stale (`meta.stale`, with `stale_reason`,
+`stale_since` and `stale_fix`); the health check then fails and the process stays up. With no
+readable latest file there is nothing to mark: the loop logs one `WARN`, and the health check fails
+on the missing file. A runtime upgrade of the chain is not one of them: see the last row.
 
 | Cause | What the loop does |
 |---|---|
 | The node refuses with HTTP 403 or 429 | One `ERROR`; it sends no more requests. Fix the node's rate limit, then `docker compose restart native`. |
 | The binary gives no usable `version` answer | One `ERROR`; it asks again at every poll and logs one `INFO` line when the binary answers. |
-| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `WARN` naming `tools/bump.sh`; every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
+| The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
+| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (first block B); output continues with the spec M rules; fix: tools/bump.sh <the subtensor commit of spec N>, then rebuild` (not a stop; again only when the node's spec changes); every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
 
-Blocks finalized while the file is stale are never filled in afterwards.
+After a refusal or a binary fault, blocks finalized while the file is stale are never filled in afterwards;
+after a lost node, the missed blocks are read in order when it is back (up to `CATCHUP_MAX_BLOCKS`).
 
-A node that does not answer gives one `WARN` line per outage, naming `NODE_URL`, and retries with a
-backoff that doubles up to 60 s; a block that fails 3 times is skipped. Requests go straight to
+A block that fails 3 times is skipped with one `WARN`; a block the node no longer serves gives one
+`WARN MISSING_BLOCK: block B skipped after 3 tries` with the count of the run. Requests go straight to
 `NODE_URL`: no proxy from the environment, no redirect. A forecast run that fails logs one `WARN`;
 the next one waits 60 s, doubling after each further failure up to 1 h.
 

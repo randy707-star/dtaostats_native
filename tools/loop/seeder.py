@@ -8,7 +8,8 @@ items (decls.txt), the same keys and the same seed file layout. What differs:
   - every post is counted: calls (HTTP posts), requests, bytes up, bytes down, seconds in HTTP; a
     block stops at its call cap;
   - HTTP 403 or 429 raises NodeRefused (reading stops until a restart; no retry); no answer at all raises
-    NodeUnreachable; anything else wrong raises NodeError (the loop retries the block a few times);
+    NodeUnreachable; a block or block state the node does not serve raises BlockMissing; anything else
+    wrong raises NodeError (the loop retries the block a few times);
   - posts go straight to the node URL: no proxy from the environment, no redirect followed.
 
 Every key is built from the item's declared hasher, so the node is only paged for NetworksAdded
@@ -17,6 +18,7 @@ Every key is built from the item's declared hasher, so the node is only paged fo
 import hashlib
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -51,6 +53,21 @@ class NodeError(Exception):
 
 class NodeUnreachable(NodeError):
     """No answer at all: connection refused, timeout, unknown host."""
+
+
+class BlockMissing(NodeError):
+    """The node does not serve this block or its state: an unknown block, or state already discarded (a
+    pruned node, or one still syncing). The loop stops on it at start and skips the block later."""
+
+
+# The node's words for a block, or a block's state, that it does not serve (substrate: "Unknown block",
+# "UnknownBlock: State already discarded for ...", "Header was not found in the database").
+MISSING_RE = re.compile(r"unknown ?block|already discarded|not found in the database|pruned", re.I)
+
+
+def rpc_error(text):
+    """The exception for an RPC error answer: BlockMissing when the node says it does not serve the block."""
+    return (BlockMissing if MISSING_RE.search(text) else NodeError)(text)
 
 
 class CallCap(NodeError):
@@ -193,7 +210,7 @@ class Rpc:
         answers = [msg] if isinstance(msg, dict) else msg
         if not isinstance(answers, list) or len(answers) != len(requests):
             if isinstance(msg, dict) and "error" in msg:
-                raise NodeError(f"RPC error on {first}: {_error_text(msg['error'])}")
+                raise rpc_error(f"RPC error on {first}: {_error_text(msg['error'])}")
             raise NodeError(f"the answer to {first} does not hold {len(requests)} results")
         by_id = {}
         for a in answers:
@@ -208,7 +225,7 @@ class Rpc:
             if "error" in a:
                 text = f"RPC error on {method}: {_error_text(a['error'])}"
                 if i not in tolerate:
-                    raise NodeError(text)
+                    raise rpc_error(text)
                 out.append(RpcFailure(text))
                 continue
             out.append(a.get("result"))

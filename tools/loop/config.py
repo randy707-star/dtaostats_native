@@ -85,6 +85,21 @@ FORECAST_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "forecast
 # URL, exactly, once here, once in docker-compose.yml and once in README.md, and no other node address.
 DEFAULT_NODE_URL = "ws://host.docker.internal:9944"
 
+# The Docker host's name inside the container (docker-compose.yml: extra_hosts). A NODE_URL on loopback (0,
+# 0.0.0.0, localhost, 127.x, ::1) is the container itself there: the loop tries it first, then the same
+# scheme and port at this name, until the node first answers (loop.py).
+HOST_GATEWAY = "host.docker.internal"
+
+
+def gateway_url(url):
+    """For a node URL on loopback: the same scheme, port and path at HOST_GATEWAY. None for any other host."""
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    if not (host in ("0", "0.0.0.0", "localhost", "::1") or host.startswith("127.")):
+        return None
+    netloc = HOST_GATEWAY + ("" if u.port is None else f":{u.port}")
+    return urllib.parse.urlunsplit((u.scheme, netloc, u.path, u.query, ""))
+
 # Known public endpoints: every host under the main network's public domain (its entrypoint, its
 # archive host and any other), matched by suffix, so that this repository names no node host. This
 # only ever slows the loop down; it is never a default. The repository test that bans public node

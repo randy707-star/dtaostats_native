@@ -133,7 +133,7 @@ def check_file(test, path):
 class Harness:
     """A loop on a fake node in the same process, with a sleep that only records its waits."""
 
-    def __init__(self, test, blocks, env=None, fail=None, out=None):
+    def __init__(self, test, blocks, env=None, fail=None, out=None, transport=None, fallback=None, clock=None):
         self.test = test
         self.dir = tempfile.mkdtemp(prefix="loop-test-")
         test.addCleanup(shutil.rmtree, self.dir, True)
@@ -147,7 +147,9 @@ class Harness:
         base = {"OUT_DIR": self.out, "BIN": WRAPPER, "SIM_CMD": "off", "POLL_SECONDS": "3", "LOG_LEVEL": "DEBUG"}
         self.cfg = config.load({**base, **(env or {})})
         self.waits = []
-        self.loop = loop.Loop(self.cfg, transport=fake_node.InProcessTransport(self.node), sleep=self.waits.append)
+        kw = {} if clock is None else {"clock": clock}
+        self.loop = loop.Loop(self.cfg, transport=transport or fake_node.InProcessTransport(self.node),
+                              sleep=self.waits.append if clock is None else clock.sleep, fallback=fallback, **kw)
         self.capture = Capture()
         loop.log.handlers = [self.capture]
         loop.log.setLevel(logging.DEBUG)
@@ -1213,7 +1215,7 @@ def capture_log():
     return capture
 
 
-SPEC_FIX = "rebuild for the node's release: tools/bump.sh <that release's subtensor commit>"
+SPEC_FIX = loop.SPEC_FIX  # .format(spec=the node's spec)
 
 
 @needs_bin
@@ -1222,7 +1224,7 @@ class SpecChange(unittest.TestCase):
     runs the step and the simulation with NATIVE_NODE_SPEC set to the node's spec."""
 
     def mismatch(self, node, build, since):
-        return {"node_spec": node, "build_spec": build, "since_block": since, "fix": SPEC_FIX}
+        return {"node_spec": node, "build_spec": build, "since_block": since, "fix": SPEC_FIX.format(spec=node)}
 
     def test_the_test_chain_holds_the_new_spec_in_the_upgrade_marker(self):
         seed = golden_seed("golden2")
@@ -1254,12 +1256,10 @@ class SpecChange(unittest.TestCase):
         self.assertNotIn("native_spec_mismatch", meta["native_null_reasons"]["meta"])
         self.assertEqual(meta["native_meter"]["predicted_at"], B + 1)  # the live check goes on across it
         self.assertGreater(len([k for k in h.latest() if k.startswith("sn")]), 0)  # rows, as on any block
-        warns = h.capture.lines("WARN")
-        self.assertEqual(len(warns), 1, warns)
-        self.assertIn(f"the node runs runtime spec {other} from block {B + 2}; this build is spec {ours}. "
-                      "Blocks are still written", warns[0])
-        self.assertIn(f"fix: {SPEC_FIX}", warns[0])
-        self.assertEqual(h.capture.lines("ERROR"), [])
+        self.assertEqual(h.capture.lines("WARN"), [])
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"SPEC_MISMATCH: node spec {other}, build spec {ours} (first block {B + 2}); output continues with the "
+            f"spec {ours} rules; fix: tools/bump.sh <the subtensor commit of spec {other}>, then rebuild"])
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 1)
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
@@ -1267,7 +1267,7 @@ class SpecChange(unittest.TestCase):
         # the same spec on: no second warning, the flag stays, since the first block
         h.at(3)
         self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2))
-        self.assertEqual(len(h.capture.lines("WARN")), 1)
+        self.assertEqual((len(h.capture.lines("ERROR")), len(h.capture.lines("WARN"))), (1, 0))
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 2)
         # the node runs this build's spec again: one INFO line, the flag cleared
         h.at(4)
@@ -1322,12 +1322,14 @@ class SpecChange(unittest.TestCase):
                 self.assertEqual(h.loop.mismatch, {"spec": ours + 1, "since": B + 1})
                 warns = h.capture.lines("WARN")
                 self.assertEqual(len(warns), 2, warns)
-                self.assertIn(f"the node runs runtime spec {ours + 1} from block {B + 1}", warns[0])
+                self.assertIn(f"block {B + 1}: the node's runtime spec {ours + 1} answers the runtime APIs", warns[0])
                 self.assertEqual([x for x in (emission, prune) if x in warns[0]], named)
                 self.assertIn(f"block {B + 1} is skipped: ", warns[1])
                 with open(latest, "rb") as f:
                     self.assertEqual(f.read(), before)  # kept as it was; the health check sees its age
-                self.assertEqual(h.capture.lines("ERROR"), [])
+                errors = h.capture.lines("ERROR")
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith(f"SPEC_MISMATCH: node spec {ours + 1}, build spec {ours} "), errors)
                 self.assertIsNone(h.at(2))
                 self.assertEqual(len(h.capture.lines("WARN")), 3)  # one more skipped block, no second spec line
 
@@ -1359,7 +1361,7 @@ class SpecChange(unittest.TestCase):
         h2 = Harness(self, chain, out=h.out).start()  # a new process on the same output folder
         path = h2.at(2)
         self.assertEqual(os.path.basename(path), f"dtaostats-{B + 2}.json")
-        self.assertEqual(len(h2.capture.lines("WARN")), 1)
+        self.assertEqual((len(h2.capture.lines("ERROR", "SPEC_MISMATCH: ")), len(h2.capture.lines("WARN"))), (1, 0))
         self.assertEqual(h2.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2))
         self.assertEqual(health.check(h2.out)[0], 0)
 
@@ -1373,7 +1375,7 @@ class SpecChange(unittest.TestCase):
         path, _ = h.loop.iterate()
         self.assertEqual(os.path.basename(path), f"dtaostats-{B + 4}.json")
         self.assertEqual(h.block_files(), [f"dtaostats-{B + i}.json" for i in range(5)])
-        self.assertEqual(len(h.capture.lines("WARN")), 1)
+        self.assertEqual((len(h.capture.lines("ERROR", "SPEC_MISMATCH: ")), len(h.capture.lines("WARN"))), (1, 0))
         for i, want in ((1, None), (2, self.mismatch(ours + 1, ours, B + 2)), (4, self.mismatch(ours + 1, ours, B + 2))):
             with open(os.path.join(h.out, "blocks", f"dtaostats-{B + i}.json")) as f:
                 self.assertEqual(json.load(f)["meta"]["native_spec_mismatch"], want, i)
@@ -1391,10 +1393,11 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(os.path.basename(path), f"dtaostats-{B + 1}.json")  # the last file written
         self.assertEqual(h.block_files(), [f"dtaostats-{B}.json", f"dtaostats-{B + 1}.json"])
         warns = h.capture.lines("WARN")
-        self.assertEqual(len(warns), 4, warns)  # the spec line, then blocks B+2, B+3 and the head skipped
+        self.assertEqual(len(warns), 4, warns)  # the API line, then blocks B+2, B+3 and the head skipped
         for api in (seeder.BLOCK_EMISSION_API, seeder.SUBNET_TO_PRUNE_API):
             self.assertIn(api, warns[0])
-        self.assertEqual(h.capture.lines("ERROR"), [])
+        self.assertEqual(len(h.capture.lines("ERROR", "SPEC_MISMATCH: ")), 1)
+        self.assertEqual(len(h.capture.lines("ERROR")), 1)
 
 
 class Health(unittest.TestCase):
@@ -1743,29 +1746,303 @@ class NodeErrors(unittest.TestCase):
         self.assertIsNone(h.at(0))  # the same head: not read again
         self.assertEqual(len(h.node.posts), 6)
 
-    def test_an_unreachable_node_gives_one_line_naming_the_setting_and_a_capped_backoff(self):
-        class Unreachable:
-            def post(self, body):
-                raise seeder.NodeUnreachable("connection refused")
-
-        out = tempfile.mkdtemp(prefix="loop-test-")
-        self.addCleanup(shutil.rmtree, out, True)
-        cfg = config.load({"OUT_DIR": out, "BIN": WRAPPER, "SIM_CMD": "off", "NODE_URL": local_url(9)})
+    def test_an_outage_after_a_served_block_backs_off_to_the_cap_and_never_stops(self):
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2))
+        switch = Switch(fake_node.InProcessTransport(h.node))
+        h.loop.rpc.transport = h.loop.transport = h.loop.primary = switch
         waits = []
 
         def sleep(s):
             waits.append(s)
-            if len(waits) == 9:
-                lp.request_stop()
+            switch.down = True  # the node goes away after the first block
+            if len(waits) == 10:
+                h.loop.request_stop()
 
-        lp = loop.Loop(cfg, transport=Unreachable(), sleep=sleep)
-        capture = capture_log()
-        self.assertEqual(lp.run(), loop.EXIT_STOPPED)
-        self.assertEqual(waits, [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0, 60.0])
-        warns = capture.lines("WARN")
-        self.assertEqual(len(warns), 1)
-        self.assertIn("NODE_URL=" + config.redact(cfg.node_url), warns[0])
-        self.assertEqual(len(capture.lines("INFO", "stopped by a signal")), 1)
+        h.loop.sleep = sleep
+        self.assertEqual(h.loop.run(), loop.EXIT_STOPPED)
+        self.assertEqual(waits, [3.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0, 60.0])
+        self.assertEqual(len(h.capture.lines("WARN", "NODE_UNREACHABLE: ")), 1)
+        self.assertEqual(len(h.capture.lines("WARN")), 1)
+        self.assertEqual(len(h.capture.lines("INFO", "stopped by a signal")), 1)
+
+
+class NoNode:
+    """A transport with no node behind it: every post gets no answer. Counts the posts."""
+
+    def __init__(self):
+        self.posts = 0
+
+    def post(self, body):
+        self.posts += 1
+        raise seeder.NodeUnreachable("connection refused")
+
+
+class Switch:
+    """A transport that gives no answer while `down` is set, and passes each post on otherwise."""
+
+    def __init__(self, inner):
+        self.inner, self.down = inner, False
+
+    def post(self, body):
+        if self.down:
+            raise seeder.NodeUnreachable("connection refused")
+        return self.inner.post(body)
+
+
+class StepClock:
+    """A monotonic clock that only its own sleep moves on; records the waits."""
+
+    def __init__(self):
+        self.t, self.sleeps = 1000.0, []
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t += s
+
+
+def discarded_storage(at):
+    """A FakeNode fail hook: a storage read at a block hash for which at(hash) is true gets the answer of a
+    node that no longer holds that state (a pruned node), in substrate's words."""
+    def fail(n, post):
+        if post and post[0][0] == "state_queryStorageAt" and at(post[0][1][1]):
+            msg = "Client error: UnknownBlock: State already discarded for " + post[0][1][1]
+            return 200, json.dumps({"jsonrpc": "2.0", "id": 0, "error": {"code": 4003, "message": msg}}).encode()
+        return None
+    return fail
+
+
+def other_host_url():
+    """A node URL that is not on loopback (built from parts: no address in this file)."""
+    return "http" + ":" + "//" + "node.invalid:9944"
+
+
+class SetupFaults(unittest.TestCase):
+    """B2 (must f): a fault at start that the run cannot get past = one "ERROR STOP <CODE>: <what>; fix:
+    <how>" line and exit EXIT_SETUP; after the first served block, WARN lines and never a stop."""
+
+    GRACE_WAITS = [1.0, 2.0, 4.0, 8.0, 16.0, 29.0]  # the backoff, cut at 60 s from start
+
+    def test_no_node_at_start_stops_within_the_grace_with_one_line_and_exit_2(self):
+        clock, gateway = StepClock(), NoNode()
+        h = Harness(self, [], env={"NODE_URL": other_host_url()}, transport=NoNode(), fallback=gateway, clock=clock)
+        self.assertIsNone(h.loop.fallback)  # not loopback: no second address
+        self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"STOP NODE_UNREACHABLE: {config.redact(h.cfg.node_url)} gave no answer in 60 s (connection refused); "
+            f"fix: {loop.NODE_FIX}"])
+        self.assertEqual(h.capture.lines("WARN"), [])
+        self.assertEqual(clock.sleeps, self.GRACE_WAITS)
+        self.assertEqual((h.loop.primary.posts, gateway.posts), (7, 0))
+        self.assertFalse(os.path.exists(os.path.join(h.out, "dtaostats.json")))
+
+    def test_a_loopback_url_that_answers_is_used_and_the_docker_host_is_never_asked(self):
+        gateway = NoNode()
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), env={"NODE_URL": local_url(9944)},
+                    fallback=gateway).start()
+        self.assertIsNotNone(h.loop.fallback)
+        h.at(0)
+        h.at(1)
+        self.assertTrue(h.loop.served)  # the seeds were read (the step needs no node)
+        self.assertEqual(gateway.posts, 0)
+        self.assertEqual(h.capture.lines("INFO", "the node answers at"), [
+            f"the node answers at {config.redact(h.cfg.node_url)}; that address is used from now on"])
+
+    def test_a_silent_loopback_url_falls_back_to_the_docker_host_with_one_info_line(self):
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), env={"NODE_URL": local_url(9944)},
+                    transport=NoNode())
+        h.loop.fallback = fake_node.InProcessTransport(h.node)
+        h.start()
+        h.at(0)
+        h.at(1)  # stays on the address that answered
+        self.assertTrue(h.loop.served)
+        gw = config.redact(config.gateway_url(h.cfg.node_url))
+        self.assertEqual(urllib.parse.urlsplit(gw).hostname, "host.docker.internal")
+        self.assertEqual(urllib.parse.urlsplit(gw).port, 9944)
+        self.assertEqual(h.capture.lines("INFO", "the node answers at"),
+                         [f"the node answers at {gw}; that address is used from now on"])
+        self.assertEqual((h.loop.endpoint, h.loop.primary.posts), (gw, 1))
+        self.assertEqual([m for _, m in h.capture.records if "NODE_UNREACHABLE" in m or "STOP" in m], [])
+
+    def test_a_silent_loopback_url_and_a_silent_docker_host_stop_with_one_line_naming_both(self):
+        clock, gateway = StepClock(), NoNode()
+        h = Harness(self, [], env={"NODE_URL": local_url(9944)}, transport=NoNode(), fallback=gateway, clock=clock)
+        self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        url, gw = config.redact(h.cfg.node_url), config.redact(config.gateway_url(h.cfg.node_url))
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"STOP NODE_UNREACHABLE: {url} and {gw} do not answer in 60 s (connection refused; {gw}: connection "
+            "refused); fix: the node must listen beyond 127.0.0.1 (subtensor --rpc-external) and the firewall must "
+            "let the docker bridge reach port 9944"])
+        self.assertEqual(clock.sleeps, self.GRACE_WAITS)
+        self.assertEqual((h.loop.primary.posts, gateway.posts), (7, 7))
+
+    def test_every_loopback_form_has_the_docker_host_form_and_no_other_host_has_one(self):
+        for given in ("0:9944", "0.0.0.0:9944", "localhost:9955", local_url(9944), "ws" + ":" + "//" + "[::1]:9944"):
+            with self.subTest(given=given):
+                u = urllib.parse.urlsplit(config.gateway_url(config.load({"NODE_URL": given}).node_url))
+                self.assertEqual((u.hostname, u.port), ("host.docker.internal", int(given.rsplit(":", 1)[1])))
+        self.assertIsNone(config.gateway_url(config.load({"NODE_URL": other_host_url()}).node_url))
+        self.assertIsNone(config.gateway_url(config.DEFAULT_NODE_URL))
+
+    def test_an_outage_after_a_served_block_gives_one_warn_one_info_on_return_and_no_exit(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        h = Harness(self, fake_node.chain_from_seed(seed, 3))
+        url = config.redact(h.cfg.node_url)
+        switch = Switch(fake_node.InProcessTransport(h.node))
+        h.loop.rpc.transport = h.loop.transport = h.loop.primary = switch
+        h.start()
+        with mock.patch.object(h.loop, "_mark_stale") as stale:  # the file side: the needs_bin test below
+            h.at(0)
+            self.assertEqual((h.loop.served, h.loop.last_block), (True, B))
+            switch.down = True
+            for _ in range(3):
+                self.assertIsNone(h.at(1))
+            self.assertEqual(h.capture.lines("WARN", "NODE_UNREACHABLE"), [
+                f"NODE_UNREACHABLE: {url} lost after block {B} (connection refused); retrying with a backoff of at "
+                "most 60 s"])
+            self.assertEqual(stale.call_args_list, [
+                mock.call(f"the node at {url} gives no usable answer after block {B}", loop.NODE_FIX)])
+            self.assertEqual(h.loop.backoff, 4.0)
+            switch.down = False
+            h.at(1)
+            back = h.capture.lines("INFO", "NODE_BACK")
+            self.assertEqual(len(back), 1, back)
+            self.assertTrue(back[0].startswith(f"NODE_BACK at block {B + 1} (lost after block {B}, for "), back)
+            h.at(2)
+        self.assertEqual((len(h.capture.lines("WARN", "NODE_UNREACHABLE")), len(h.capture.lines("INFO", "NODE_BACK"))),
+                         (1, 1))
+        self.assertEqual((h.capture.lines("ERROR"), h.loop.last_block, stale.call_count), ([], B + 2, 1))
+
+    @needs_bin
+    def test_a_lost_node_marks_the_latest_file_stale_and_the_next_block_clears_it(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        h = Harness(self, fake_node.chain_from_seed(seed, 2))
+        switch = Switch(fake_node.InProcessTransport(h.node))
+        h.loop.rpc.transport = h.loop.transport = h.loop.primary = switch
+        h.start()
+        self.assertIsNotNone(h.at(0))
+        switch.down = True
+        self.assertIsNone(h.at(1))
+        meta = h.latest()["meta"]
+        self.assertEqual((meta["stale"], meta["stale_since"], meta["stale_fix"]), (True, B + 1, loop.NODE_FIX))
+        self.assertEqual(health.check(h.out)[0], 1)
+        switch.down = False
+        self.assertIsNotNone(h.at(1))
+        self.assertFalse(h.latest()["meta"]["stale"])
+        self.assertEqual(health.check(h.out)[0], 0)
+        self.assertEqual((len(h.capture.lines("WARN")), h.capture.lines("ERROR")), (1, []))
+        self.assertEqual(len(h.capture.lines("INFO", "NODE_BACK")), 1)
+
+    def test_a_first_block_the_node_does_not_serve_stops_with_one_line_and_exit_2(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        h = Harness(self, fake_node.chain_from_seed(seed, 2), fail=discarded_storage(lambda at: True))
+        self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        errors = h.capture.lines("ERROR")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(
+            f"STOP MISSING_BLOCK: block {B} is not served by {config.redact(h.cfg.node_url)} (RPC error on "
+            "state_queryStorageAt: code 4003 Client error: UnknownBlock: State already discarded for "), errors[0])
+        self.assertTrue(errors[0].endswith(f"); fix: {loop.MISSING_FIX}"), errors[0])
+        self.assertEqual((h.waits, h.capture.lines("WARN")), ([1.0, 2.0], []))
+        self.assertFalse(os.path.exists(os.path.join(h.out, "dtaostats.json")))
+
+    def test_a_block_the_node_no_longer_serves_later_is_one_warn_a_skip_and_a_count(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        chain = fake_node.chain_from_seed(seed, 3)
+        gone = chain[1]["hash"]
+        h = Harness(self, chain, fail=discarded_storage(lambda at: at == gone)).start()
+        h.at(0)
+        self.assertTrue(h.loop.served)
+        self.assertIsNone(h.at(1))
+        warns = h.capture.lines("WARN", "MISSING_BLOCK")
+        self.assertEqual(len(warns), 1, warns)
+        self.assertTrue(warns[0].startswith(
+            f"MISSING_BLOCK: block {B + 1} skipped after 3 tries (RPC error on state_queryStorageAt: "), warns[0])
+        self.assertTrue(warns[0].endswith("; 1 skipped since start"), warns[0])
+        self.assertEqual(h.waits[-2:], [1.0, 2.0])
+        self.assertEqual((h.loop.missing_skipped, h.capture.lines("ERROR"), h.capture.lines("WARN", "try ")), (1, [], []))
+        h.at(2)  # the run goes on: the next block's seed is read
+        self.assertEqual((h.loop.last_block, h.loop.missing_skipped), (B + 2, 1))
+        self.assertTrue([p for p in h.node.posts if p[0][0] == "state_queryStorageAt" and p[0][1][1] == chain[2]["hash"]])
+
+    @needs_bin
+    def test_a_block_the_node_no_longer_serves_is_left_out_of_the_files(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        chain = fake_node.chain_from_seed(seed, 3)
+        gone = chain[1]["hash"]
+        h = Harness(self, chain, fail=discarded_storage(lambda at: at == gone)).start()
+        self.assertIsNotNone(h.at(0))
+        self.assertIsNone(h.at(1))
+        self.assertIsNotNone(h.at(2))
+        self.assertEqual(h.block_files(), [f"dtaostats-{B}.json", f"dtaostats-{B + 2}.json"])
+        self.assertEqual((len(h.capture.lines("WARN", "MISSING_BLOCK: ")), len(h.capture.lines("WARN"))), (1, 1))
+        self.assertEqual(h.capture.lines("ERROR"), [])
+
+    @needs_bin
+    def test_a_good_node_gives_no_error_and_no_warning_line(self):
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 3)).start()
+        for i in range(3):
+            self.assertIsNotNone(h.at(i))
+        self.assertEqual((h.capture.lines("ERROR"), h.capture.lines("WARN")), ([], []))
+
+    def test_an_out_dir_that_cannot_be_made_stops_at_start_before_any_node_call(self):
+        d = tempfile.mkdtemp(prefix="loop-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        blocker = os.path.join(d, "a-file")
+        with open(blocker, "w") as f:
+            f.write("x")
+        out = os.path.join(blocker, "out")
+        h = Harness(self, [], out=out, transport=NoNode())
+        self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        errors = h.capture.lines("ERROR")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(f"STOP DATA_NOT_WRITABLE: {out} cannot be written by uid "), errors[0])
+        self.assertTrue(errors[0].endswith(f"; fix: {loop.DATA_FIX}"), errors[0])
+        self.assertEqual(h.loop.primary.posts, 0)
+
+    def test_an_out_dir_that_takes_no_new_file_stops_at_start(self):
+        h = Harness(self, [], transport=NoNode())
+        with mock.patch.object(loop.tempfile, "mkstemp", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        errors = h.capture.lines("ERROR")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith(f"STOP DATA_NOT_WRITABLE: {h.out} cannot be written by uid "), errors[0])
+        self.assertIn(" (Permission denied); fix: ", errors[0])
+        self.assertEqual(h.loop.primary.posts, 0)
+
+    def test_spec_mismatch_is_one_error_line_per_new_node_spec_and_never_a_stop(self):
+        h = Harness(self, [])
+        h.loop.spec = 497
+        flags = []
+        for theirs, block in ((498, 10), (498, 11), (499, 12)):
+            h.loop._check_spec({"block": block, "spec_version": theirs}, flags)
+        line = ("SPEC_MISMATCH: node spec {n}, build spec 497 (first block {b}); output continues with the spec 497 "
+                "rules; fix: tools/bump.sh <the subtensor commit of spec {n}>, then rebuild")
+        self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, b=10), line.format(n=499, b=12)])
+        self.assertEqual(h.loop._mismatch_meta(), {"node_spec": 499, "build_spec": 497, "since_block": 12,
+                                                   "fix": "tools/bump.sh <the subtensor commit of spec 499>, then rebuild"})
+        h.loop._check_spec({"block": 13, "spec_version": 497}, flags)
+        self.assertEqual(flags, ["spec_mismatch"] * 3)
+        self.assertEqual((h.capture.lines("WARN"), len(h.capture.lines("INFO", "again, this build's"))), ([], 1))
+        self.assertIsNone(h.loop._mismatch_meta())
+
+    def test_the_nodes_words_for_a_block_it_does_not_serve_are_block_missing_and_no_others(self):
+        for text, missing in (("RPC error on chain_getHeader: code -32000 Unknown block", True),
+                              ("code 4003 Client error: UnknownBlock: State already discarded for 0x12", True),
+                              ("code 4003 Client error: Header was not found in the database", True),
+                              ("code -32601 Method not found", False), ("the runtime has no such API", False),
+                              ("code -32602 Invalid params", False), ("HTTP 500 on chain_getHeader", False)):
+            with self.subTest(text=text):
+                e = seeder.rpc_error(text)
+                self.assertIsInstance(e, seeder.NodeError)
+                self.assertEqual(isinstance(e, seeder.BlockMissing), missing)
 
 
 @needs_bin
