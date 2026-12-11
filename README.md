@@ -884,7 +884,7 @@ binary into a Python image. Both base images are pinned by digest. The loop and 
 only the Python standard library; the image adds to the Python base image only the user
 `dtaostats` (uid 1000, gid 1000), the binary and the loop's own files.
 
-vendor/safe-bigmath = upstream c37eadb + 1 exact speed patch + a test-only check block (bit-identical by test); MIT as declared upstream, see vendor/safe-bigmath/VENDORED.md
+vendor/safe-bigmath = upstream c37eadb + 2 exact speed patches + a test-only check block (bit-identical by test); MIT as declared upstream, see vendor/safe-bigmath/VENDORED.md
 
 ## Known limits
 

@@ -351,20 +351,28 @@ impl SafeInt {
 
         // Compute ln(base_num) - ln(base_den) using normalized mantissas near 1.0 for better
         // convergence, regardless of how small or large the ratio is.
-        let ln_num = ln_biguint(
+        // worker3 SPEED PROTOTYPE (sbm2): internal_scale = 2^internal_precision, guard_factor = 2^guard_bits and
+        // target_scale = 2^requested_precision, so every division by them is an exact shift (same integers).
+        let sb = internal_precision as usize;
+        let gb = guard_bits as usize;
+        let ln_num = ln_biguint_p2(
             &base_num,
             internal_precision,
             &internal_scale_uint,
             &internal_scale,
+            sb,
+            gb,
             &guard_factor,
             &ln_two,
             max_iters,
         );
-        let ln_den = ln_biguint(
+        let ln_den = ln_biguint_p2(
             &base_den,
             internal_precision,
             &internal_scale_uint,
             &internal_scale,
+            sb,
+            gb,
             &guard_factor,
             &ln_two,
             max_iters,
@@ -373,10 +381,13 @@ impl SafeInt {
 
         let ln_scaled = (ln_base * BigInt::from_biguint(Sign::Plus, exp_num))
             .div_floor(&BigInt::from_biguint(Sign::Plus, exp_den));
-        let exp_fp = exp_fixed(&ln_scaled, &internal_scale, &guard_factor, max_iters);
-        let exp_requested = round_to_precision(&exp_fp, &guard_factor);
-        let result =
-            (exp_requested * BigInt::from_biguint(Sign::Plus, scale_abs)).div_floor(&target_scale);
+        let exp_fp = exp_fixed_p2(&ln_scaled, &internal_scale, sb, gb, &guard_factor, max_iters);
+        let exp_requested = round_p2(&exp_fp, gb);
+        let _ = &target_scale;
+        let result = shr_floor(
+            &(exp_requested * BigInt::from_biguint(Sign::Plus, scale_abs)),
+            requested_precision as usize,
+        );
 
         Some(SafeInt(result))
     }
@@ -664,6 +675,135 @@ fn ln_two_memo(
     max_iters: usize,
 ) -> BigInt {
     ln_two_direct(internal_scale, guard_factor, max_iters)
+}
+
+// worker3 SPEED PROTOTYPE (sbm2): power-of-two forms of the series, the same integers as the originals below.
+// shr_floor(a, k) = a.div_floor(2^k); round_p2(v, k) = round_to_precision(v, 2^k) (truncate toward zero, then
+// one away from zero when the remainder is at least half); floor(a / (2^k * n)) = floor(floor(a / 2^k) / n).
+fn shr_floor(a: &BigInt, bits: usize) -> BigInt {
+    if !a.is_negative() {
+        BigInt::from_biguint(Sign::Plus, a.magnitude() >> bits)
+    } else {
+        let q = (a.magnitude() - BigUint::one()) >> bits;
+        -BigInt::from_biguint(Sign::Plus, q + BigUint::one())
+    }
+}
+
+fn round_p2(value: &BigInt, bits: usize) -> BigInt {
+    let t = value.magnitude() >> (bits - 1);
+    let up = t.is_odd();
+    let mut q = t >> 1usize;
+    if up {
+        q += BigUint::one();
+    }
+    let sign = if value.is_negative() { Sign::Minus } else { Sign::Plus };
+    BigInt::from_biguint(sign, q)
+}
+
+fn ln1p_fixed_p2(
+    x_fp: &BigInt,
+    scale_bits: usize,
+    guard_bits: usize,
+    guard_factor: &BigInt,
+    max_iters: usize,
+) -> BigInt {
+    let mut term = x_fp.clone();
+    let mut result = term.clone();
+    let mut prev_rounded = round_p2(&result, guard_bits);
+    for n in 2..=max_iters {
+        term = shr_floor(&(&term * x_fp), scale_bits);
+        if term.is_zero() {
+            break;
+        }
+
+        let next = term.div_floor(&BigInt::from(n as u32));
+        if next.is_zero() {
+            break;
+        }
+
+        if n % 2 == 0 {
+            result -= &next;
+        } else {
+            result += &next;
+        }
+
+        let rounded = round_p2(&result, guard_bits);
+        if next.abs() < guard_factor.abs() || rounded == prev_rounded {
+            break;
+        }
+        prev_rounded = rounded;
+    }
+
+    result
+}
+
+fn exp_fixed_p2(
+    x_fp: &BigInt,
+    scale: &BigInt,
+    scale_bits: usize,
+    guard_bits: usize,
+    guard_factor: &BigInt,
+    max_iters: usize,
+) -> BigInt {
+    let mut term = scale.clone(); // 1.0 in fixed-point space
+    let mut result = term.clone();
+    let mut prev_rounded = round_p2(&result, guard_bits);
+    for n in 1..=max_iters {
+        term = shr_floor(&(&term * x_fp), scale_bits).div_floor(&BigInt::from(n as u32));
+        if term.is_zero() {
+            break;
+        }
+        result += &term;
+
+        let rounded = round_p2(&result, guard_bits);
+        if term.abs() < guard_factor.abs() || rounded == prev_rounded {
+            break;
+        }
+        prev_rounded = rounded;
+    }
+
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ln_biguint_p2(
+    value: &BigUint,
+    internal_precision: u32,
+    internal_scale_uint: &BigUint,
+    internal_scale: &BigInt,
+    scale_bits: usize,
+    guard_bits: usize,
+    guard_factor: &BigInt,
+    ln_two: &BigInt,
+    max_iters: usize,
+) -> BigInt {
+    debug_assert!(!value.is_zero());
+    if value.is_zero() {
+        return BigInt::zero();
+    }
+
+    let int_prec = internal_precision as usize;
+    let mut shift = value.bits().saturating_sub(1);
+    let mut mantissa = value.clone() << int_prec;
+    mantissa >>= shift;
+
+    let half_scale = internal_scale_uint >> 1;
+    let scale_plus_half = internal_scale_uint + &half_scale;
+    if mantissa >= scale_plus_half {
+        mantissa >>= 1;
+        shift = shift.saturating_add(1);
+    }
+
+    let mantissa_int = BigInt::from_biguint(Sign::Plus, mantissa);
+    let ln_mantissa = ln1p_fixed_p2(
+        &(mantissa_int - internal_scale),
+        scale_bits,
+        guard_bits,
+        guard_factor,
+        max_iters,
+    );
+
+    ln_mantissa + ln_two * BigInt::from(shift)
 }
 
 fn ln1p_fixed(x_fp: &BigInt, scale: &BigInt, guard_factor: &BigInt, max_iters: usize) -> BigInt {
@@ -2459,5 +2599,110 @@ mod must1 {
             }
         }
         std::eprintln!("C1 ln_two memo cases {n} EQUAL");
+    }
+
+    impl Rng {
+        /// a BigInt with a random bit length 0..=max_bits and a random sign
+        fn bigint(&mut self, max_bits: u64) -> BigInt {
+            let b = self.below(max_bits + 1) as usize;
+            let mut words = Vec::new();
+            for _ in 0..b.div_ceil(64) {
+                words.push(self.next());
+            }
+            let mut m = BigUint::zero();
+            for w in words {
+                m = (m << 64usize) + BigUint::from(w);
+            }
+            if b > 0 {
+                m = (m >> (b.div_ceil(64) * 64 - b)) | (BigUint::one() << (b - 1));
+            } else {
+                m = BigUint::zero();
+            }
+            let s = if self.next() & 1 == 1 { Sign::Minus } else { Sign::Plus };
+            BigInt::from_biguint(s, m)
+        }
+    }
+    #[test]
+    fn c2_shr_floor_equals_div_floor_on_both_signs() {
+        let mut r = Rng(0x5eed_c2a);
+        let mut n = 0;
+        for _ in 0..10_000 {
+            let a = r.bigint(2_200);
+            let k = r.below(1_101) as usize;
+            assert_eq!(shr_floor(&a, k), a.div_floor(&(BigInt::one() << k)), "shr_floor({a}, {k})");
+            n += 1;
+        }
+        // exact multiples of 2^k and one off them, both signs: where floor and truncation part
+        for k in [0usize, 1, 2, 24, 63, 64, 65, 280, 1048] {
+            for m in [0i64, 1, 2, 3, 12_345] {
+                for d in [-1i64, 0, 1] {
+                    for s in [1i64, -1] {
+                        let a = (BigInt::from(s * m) << k) + BigInt::from(d);
+                        assert_eq!(shr_floor(&a, k), a.div_floor(&(BigInt::one() << k)), "shr_floor({a}, {k})");
+                        n += 1;
+                    }
+                }
+            }
+        }
+        std::eprintln!("C2 shr_floor cases {n} EQUAL");
+    }
+
+    #[test]
+    fn c2_round_p2_equals_round_to_precision_at_the_half_point() {
+        let mut r = Rng(0x5eed_c2b);
+        let mut n = 0;
+        for bits in (1usize..=70).chain([128, 280, 1048]) {
+            let unit = BigInt::one() << bits;
+            let half = BigInt::one() << (bits - 1);
+            for _ in 0..12 {
+                let q = BigInt::from(r.below(1 << 40));
+                for off in [BigInt::zero(), BigInt::one(), &half - BigInt::one(), half.clone(), &half + BigInt::one(), &unit - BigInt::one()] {
+                    for s in [1i64, -1] {
+                        let v = (&q * &unit + &off) * BigInt::from(s);
+                        assert_eq!(round_p2(&v, bits), round_to_precision(&v, &unit), "round_p2({v}, {bits})");
+                        n += 1;
+                    }
+                }
+            }
+        }
+        for _ in 0..8_000 {
+            let v = r.bigint(1_100);
+            let bits = 1 + r.below(64) as usize;
+            assert_eq!(round_p2(&v, bits), round_to_precision(&v, &(BigInt::one() << bits)), "round_p2({v}, {bits})");
+            n += 1;
+        }
+        std::eprintln!("C2 round_p2 cases {n} EQUAL");
+    }
+
+    #[test]
+    fn c2_series_p2_equal_the_originals() {
+        let mut r = Rng(0x5eed_c2c);
+        let mut n = 0;
+        let gb = 24usize;
+        let guard = BigInt::one() << gb;
+        for &ip in &[56u32, 280, 1048] {
+            let sb = ip as usize;
+            let scale_u = BigUint::one() << sb;
+            let scale = BigInt::one() << sb;
+            let mi = (ip as usize + 128).min(DEFAULT_MAX_ITERS);
+            let ln2 = ln_two_direct(&scale, &guard, mi);
+            for _ in 0..200 {
+                // ln1p on (-1/2, 1/2) as ln_biguint feeds it
+                let x = r.bigint(sb as u64 - 1);
+                assert_eq!(ln1p_fixed_p2(&x, sb, gb, &guard, mi), ln1p_fixed(&x, &scale, &guard, mi), "ln1p {ip} {x}");
+                // exp on |x| up to ~ 2^7 (the chain's ln of a u128 ratio is under 89)
+                let e = r.bigint(sb as u64 + 7);
+                assert_eq!(exp_fixed_p2(&e, &scale, sb, gb, &guard, mi), exp_fixed(&e, &scale, &guard, mi), "exp {ip} {e}");
+                // ln of a u128
+                let v = BigUint::from(r.u128_bits());
+                assert_eq!(
+                    ln_biguint_p2(&v, ip, &scale_u, &scale, sb, gb, &guard, &ln2, mi),
+                    ln_biguint(&v, ip, &scale_u, &scale, &guard, &ln2, mi),
+                    "ln {ip} {v}"
+                );
+                n += 3;
+            }
+        }
+        std::eprintln!("C2 series cases {n} EQUAL");
     }
 }
