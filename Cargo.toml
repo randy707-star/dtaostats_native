@@ -54,6 +54,8 @@ std = []
 [profile.release]
 panic = "unwind"
 debug = false
+lto = "fat"
+codegen-units = 1
 
 # B3 C1: safe-bigmath (pallet-subtensor-swap's big-number math) comes from vendor/safe-bigmath: the crate at
 # the revision subtensor's Cargo.lock takes, plus exact speed patches (see vendor/safe-bigmath/VENDORED.md).
