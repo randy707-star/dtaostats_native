@@ -198,6 +198,7 @@ fn a_seed_of_another_spec_runs_only_when_named() {
     refused_as(&d, &p, &[], "SA09 check failed", None);
     refused_as(&d, &p, &[], &format!("ERROR STOP SPEC_MISMATCH: seed spec {next}, build spec "), None);
     refused_as(&d, &p, &[], &format!("fix: set NATIVE_NODE_SPEC={next} to replay this seed"), None);
+    refused_as(&d, &p, &[], &format!("or tools/bump.sh {next}, then rebuild"), None);
     let run = |value: &str| {
         Command::new(BIN)
             .arg("simulate")
