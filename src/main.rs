@@ -69,8 +69,9 @@ use items::Item;
 use node_subtensor_runtime::{Block, BlockWeights, Runtime, RuntimeEvent, SubtensorModule, System};
 use pallet_subtensor_swap_runtime_api::runtime_decl_for_swap_runtime_api::SwapRuntimeApi;
 use serde_json::{Map, Value, json};
-use sp_consensus_aura::{AURA_ENGINE_ID, Slot, sr25519::AuthorityId as AuraId};
-use sp_core::{H256, sr25519, storage::Storage};
+use sp_consensus_aura::{AURA_ENGINE_ID, Slot};
+use sp_core::{H256, storage::Storage};
+use subtensor_pq_consensus::PqAuthorityId;
 use sp_io::{
     TestExternalities,
     hashing::{blake2_128, blake2_256, sha2_256, twox_128, twox_64},
@@ -492,9 +493,13 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
     if storage.top.contains_key(&aura_key) {
         return Err("Aura Authorities unexpectedly in the seed".into());
     }
-    let aura_val = vec![AuraId::from(sr25519::Public::from_raw(AURA_KEY))].encode();
+    // B3 K1 (spec 500+): written in the runtime's own Aura AuthorityId type (PqAuthorityId, runtime/src/lib.rs:88
+    // at v502). The Legacy variant (codec index 0) holds the raw 32 bytes, and AdminUtils::resolve_authority_account
+    // maps a Legacy id with no AuthorityAccount entry to AccountId32(bytes), so the stand-in still names the author.
+    let aura_ids: Vec<<Runtime as pallet_aura::Config>::AuthorityId> = vec![PqAuthorityId::Legacy(AURA_KEY)];
+    let aura_val = aura_ids.encode();
     say(format!(
-        "HARNESS_WRITE a Aura.Authorities key={} value_len={} value=compact(1)++[7;32] reason=BlockAuthorFromAura needs an authority to name the author",
+        "HARNESS_WRITE a Aura.Authorities key={} value_len={} value=compact(1)++Legacy(0x00)++[7;32] reason=BlockAuthorFromAura needs an authority to name the author",
         tohex(&aura_key),
         aura_val.len()
     ));
@@ -914,7 +919,7 @@ fn cmd_step(seed_path: &str, label: &str, outdir: &str, decls_path: Option<&str>
         "label": label, "seed_sha12": seed.sha12,
         "block": b, "parent": seed.hash, "spec_version": seed.spec,
         "seed_kv_loaded": stats.present, "seed_kv_null": stats.absent,
-        "harness_writes": [{"id": "a", "item": "Aura.Authorities", "value": "[[7;32]]",
+        "harness_writes": [{"id": "a", "item": "Aura.Authorities", "value": "[Legacy([7;32])]",
                             "reason": "BlockAuthorFromAura needs an authority to name the author"}],
         "constructor_side_effects": [":code = empty (TestExternalities::new)"],
         "sa09": {"lru_spec": stats.lru_spec, "lru_name": stats.lru_name, "seed_spec": seed.spec, "runtime_spec": stats.runtime_spec},

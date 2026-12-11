@@ -17,6 +17,8 @@ pallet-commitments = { git = "https://github.com/opentensor/subtensor", rev = "2
 pallet-crowdloan = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
 pallet-drand = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
 subtensor-runtime-common = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
+# B3 K1 (spec 500+): the runtime's Aura AuthorityId is subtensor_pq_consensus::PqAuthorityId (runtime/src/lib.rs:88 at v502).
+subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev = "24df82f16984c684f0380344c27c3715995cb1dd", default-features = false, features = ["std"] }
 frame-support = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
 frame-system = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
 sp-core = { git = "https://github.com/RaoFoundation/polkadot-sdk.git", rev = "cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a", default-features = false, features = ["std"] }
