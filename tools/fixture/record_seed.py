@@ -264,6 +264,9 @@ def main(argv=None):
             for k, v in res[0]["changes"]:
                 kv[k] = v
         out["kv"] = kv
+        # 4b: every DMAP prefix above was paged to a short page (page_all; a failed call stops the run
+        # before this line, and a stopped run writes no kv and no mark): the root-only rule reads this.
+        out["paged_prefixes"] = sorted("0x" + p.hex() for p in paged)
         status = "OK"
     except Stop as e:
         status = f"STOPPED: {e}"

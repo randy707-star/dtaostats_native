@@ -22,6 +22,12 @@ Python program's numbers on all 128 rows of the golden-2 block, and 7 x the day'
   gate_bits         its U64F64 bits, a decimal string.
 The four yields go after alpha_burned_pct, the Python program's place for them. They are null on a
 row whose S0 is 0 or below.
+Root-only subnets (4b, subtensor 502): the file's root_only_last_epoch (true, false or null) says
+whether the subnet's last epoch, as the seed at H stores it, was root-only (ROOT_ONLY_RULE); the chain
+then recycles its whole validator alpha (run_coinbase.rs:970-982), so on a row flagged true a is 0
+and the four yields are 0. Null (the seed does not mark both dividend maps as read in full in its
+paged_prefixes: a seed recorded before 4b, a map missing or cut short) or false: as before. The flag
+itself is not a row key: the output names the flagged subnets only in meta.root_only (root_only below).
 The step computes the values with the runtime's own functions on the state at H and checks them
 against the hook it replays; a value it could not check is null in the file with its reason. Here a
 key that stays null on a row (no file, a bad file, the file's own null, or S0 not above 0) gets that
@@ -46,8 +52,13 @@ _SOURCE = {"tao_emission": "tao_emission_rao", "tao_emission_rao": "tao_emission
 _DIGITS = re.compile(r"(0|[1-9][0-9]{0,19})")
 _SIGNED = re.compile(r"(0|-?[1-9][0-9]{0,39})")
 _BITS = re.compile(r"(0|[1-9][0-9]{0,38})")
+ROOT_ONLY = "root_only_last_epoch"  # the file's flag
+ROOT_ONLY_RULE = ("a subnet is root-only when, at its last epoch as the seed at H stores it, "
+                  "AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) "
+                  "sums above 0; subtensor 502 recycles the whole validator alpha of a root-only epoch "
+                  "(run_coinbase.rs:970-982), so its four observed yields are 0")
 _FILE_KEYS = ("tao_emission_rao", "etao_rao", "validator_pending_rao", "stake_base_rao", "emission_share_bits",
-              "gate_bits")
+              "gate_bits", ROOT_ONLY)
 # null reasons that come from the data, not from a failure: the loop logs no WARN for them
 DATA_NULLS = ("no gate factor", "the staked alpha base S0 is not above 0")
 
@@ -111,6 +122,10 @@ def load(path):
                 got[key] = None if raw is None else parse(raw)
                 if raw is not None and got[key] is None:
                     raise ValueError(f"sn{n} {key} is not a rao count")
+            flag = row.get(ROOT_ONLY)  # absent in a file of a step before 4b: unknown
+            if flag is not None and not isinstance(flag, bool):
+                raise ValueError(f"sn{n} {ROOT_ONLY} is not true, false or null")
+            got[ROOT_ONLY] = flag
             rows[int(n)] = got
     except (KeyError, TypeError, AttributeError, ValueError) as e:
         why = f"the step's emission-terms file is malformed ({e})"
@@ -126,6 +141,12 @@ def yields(a, s0):
     return {key: 100 * 7200 * a * days / s0 for key, days in YIELD_DAYS.items()}
 
 
+def validator_alpha(row):
+    """a of one row of the file: 0 on a row flagged root-only (its validator alpha is recycled, none goes
+    to its stakers), else the file's validator_pending_rao (None when the file gives none)."""
+    return 0 if row.get(ROOT_ONLY) is True else row.get("validator_pending_rao")
+
+
 def observed(row):
     """The KEYS of one row of the file, as the Python program writes them; a key the file does not
     give (or a yield on a row whose S0 is not above 0) is None."""
@@ -136,7 +157,7 @@ def observed(row):
     if etao is not None:
         out["etao"] = {p: etao[p] / RAO for p in ETAO_PARTS}
         out["etao"].update((f"{p}_rao", str(etao[p])) for p in ETAO_PARTS)
-    a, s0 = row.get("validator_pending_rao"), row.get("stake_base_rao")
+    a, s0 = validator_alpha(row), row.get("stake_base_rao")
     out.update(yields(a, s0) if a is not None and s0 is not None and s0 > 0 else dict.fromkeys(YIELDS))
     for key in ("emission_share", "gate"):
         bits = row.get(f"{key}_bits")
@@ -168,7 +189,7 @@ def fill(parts, path):
                 why = missing
             elif key not in YIELDS:
                 why = reasons.get(_SOURCE[key])
-            elif row.get("validator_pending_rao") is None:
+            elif validator_alpha(row) is None:
                 why = reasons.get("validator_pending_rao")
             elif row.get("stake_base_rao") is None:
                 why = reasons.get("stake_base_rao")
@@ -179,6 +200,36 @@ def fill(parts, path):
     for key, where in not_above_0.items():
         out.setdefault(key, "the staked alpha base S0 is not above 0 on these rows: " + "; ".join(where))
     return out
+
+
+def root_only(path, netuids):
+    """meta.root_only from the step's terms file for the rows `netuids`: {"rule", "netuids" (the rows
+    flagged root-only, whose four yields fill sets to 0, ascending), "count", "state", "reason"}, only
+    strings and integers, never null. state is "known" when the file gives the flag, true or false, on
+    every row, else "unknown" with the reason (a seed that does not mark both dividend maps as read in
+    full, such as one recorded before 4b, makes the step write a null flag on every row: today's yields)."""
+    rows, reasons = load(path)
+    flags = {n: rows.get(n, {}).get(ROOT_ONLY) for n in sorted(netuids)}
+    flagged = [n for n, f in flags.items() if f is True]
+    unknown = [n for n, f in flags.items() if f is None]
+    if not flags:
+        state, why = "unknown", "this file has no subnet rows"
+    elif not unknown:
+        state, why = "known", ("the seed at H marks the last epoch's dividend maps as read in full: the flag "
+                               "is read on every row; the subnets in netuids have their four yields at 0")
+    else:
+        state = "unknown"
+        absent = [n for n in unknown if rows and n not in rows]
+        if absent and len(absent) == len(unknown):
+            why = "the step's emission-terms file has no row for these subnets: " + ", ".join(f"sn{n}" for n in absent)
+        else:
+            why = reasons.get(ROOT_ONLY) or "the step's emission-terms file gives no root-only flag and no reason"
+    return {"rule": ROOT_ONLY_RULE, "netuids": flagged, "count": len(flagged), "state": state, "reason": str(why)}
+
+
+def unknown_root_only(reason):
+    """meta.root_only where no terms file is read for the file (a stale or fallback meta)."""
+    return {"rule": ROOT_ONLY_RULE, "netuids": [], "count": 0, "state": "unknown", "reason": reason}
 
 
 def failed_keys(reasons):

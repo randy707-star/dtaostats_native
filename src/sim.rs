@@ -794,6 +794,9 @@ struct Plan {
     s0: BTreeMap<u16, S0>,
     queues: Value,
     queue_flag: Value,
+    /// 4b: the seed marks both dividend maps as read in full (terms::root_only_read_in_full); without
+    /// it the root-only flags of the fast drain are unknown (none flagged).
+    root_only_read: bool,
     paged_notes: Vec<String>,
     /// RootAlphaDividendsPerSubnet at B per subnet: (hotkey, recorded alpha), in key order.
     root_split: BTreeMap<u16, Vec<([u8; 32], u64)>>,
@@ -917,6 +920,7 @@ fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) 
         s0,
         queues,
         queue_flag,
+        root_only_read: crate::terms::root_only_read_in_full(&seed.paged_prefixes),
         paged_notes,
         root_split,
         basket_hot,
@@ -2367,6 +2371,7 @@ mod tests {
             kv: pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
             sha12: "000000000000".into(),
             dir: PathBuf::from("."),
+            paged_prefixes: Vec::new(),
         };
         let check_as = |pairs: &[(&str, Value)], spec: u32, node: Option<u32>| {
             crate::try_seed_storage_as(&seed(pairs, spec), node).map(|(s, st)| (s.top.len(), st.lru_spec))

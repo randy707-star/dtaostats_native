@@ -600,7 +600,9 @@ class Loop:
         document.check_candidate(cand, seed)
         refund_block = document.info_values(info)[0]
         parts, not_started, undefined = document.rows_at_h(seed, refund_block, self.cfg.chosen)
-        terms_nulls = terms.fill(parts, os.path.join(tmpdir, f"s3-terms-b{H}.json"))  # the step's emission terms
+        terms_path = os.path.join(tmpdir, f"s3-terms-b{H}.json")
+        terms_nulls = terms.fill(parts, terms_path)  # the step's emission terms
+        root_only = terms.root_only(terms_path, parts)  # meta.root_only (4b), read after fill
         failed = terms.failed_keys(terms_nulls)
         if failed != self.terms_failed:
             if failed:
@@ -640,7 +642,7 @@ class Loop:
             observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
             top_nulls=document.top_null_reasons(top_keys), row_nulls=document.row_null_reasons(parts),
             choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
-            yield_null=any(r["yield_4wpct"] is None for r in rows.values()))
+            yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only)
         t_render = self.clock()
         doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
         data = document.render(doc)

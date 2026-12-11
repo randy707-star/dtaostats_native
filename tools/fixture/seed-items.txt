@@ -118,3 +118,6 @@ SubtensorModule SubnetIdentitiesV3 MAP Blake2_128Concat NetUid pallets/subtensor
 MevShield CounterForPendingExtrinsics VALUE - - pallets/shield/src/lib.rs:199
 MevShield NextPendingExtrinsicIndex VALUE - - pallets/shield/src/lib.rs:204
 Scheduler Agenda MAP Twox64Concat BlockNext polkadot-sdk/frame/scheduler
+# 4b: the last epoch's dividends per subnet, for the root-only rule (src/terms.rs root_only_last_epoch).
+SubtensorModule AlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1955
+SubtensorModule RootAlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1968

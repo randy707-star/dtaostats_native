@@ -339,6 +339,10 @@ struct Seed {
     kv: Map<String, Value>,
     sha12: String,
     dir: PathBuf,
+    /// 4b: the 0x-hex DMAP prefixes the recorder paged to a short page (the seed key
+    /// paged_prefixes); empty when the seed has no such key (a seed before 4b) or it is not a list
+    /// of strings. The root-only rule needs both dividend maps here (terms::root_only_read_in_full).
+    paged_prefixes: Vec<String>,
 }
 
 fn load_seed(path: &str) -> Seed {
@@ -373,6 +377,10 @@ fn try_load_seed(path: &str) -> Result<Seed, String> {
         kv: seed["kv"].as_object().ok_or("seed kv is not an object")?.clone(),
         sha12: sha,
         dir: Path::new(path).parent().unwrap_or(Path::new(".")).to_path_buf(),
+        paged_prefixes: seed["paged_prefixes"]
+            .as_array()
+            .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<Vec<String>>>())
+            .unwrap_or_default(),
     })
 }
 
@@ -790,7 +798,9 @@ fn cmd_step(seed_path: &str, label: &str, outdir: &str, decls_path: Option<&str>
 
     // The emission terms of B+1 on the seed state, rolled back (terms.rs); the step's hook lines
     // are kept for the guards.
-    let terms_pre = ext.execute_with(|| terms::compute(&seed.hash, u32::try_from(seed.block + 1).expect("u32 block")));
+    let root_only_read = terms::root_only_read_in_full(&seed.paged_prefixes);
+    let terms_pre =
+        ext.execute_with(|| terms::compute(&seed.hash, u32::try_from(seed.block + 1).expect("u32 block"), root_only_read));
     terms::CAPTURE.store(true, Ordering::Relaxed);
     let (b, init, _block_weight, _secs) = step_b1(&mut ext, &seed);
     terms::CAPTURE.store(false, Ordering::Relaxed);

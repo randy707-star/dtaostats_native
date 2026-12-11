@@ -474,7 +474,10 @@ def read_info(rpc, head, decls, hash_of=None, spec=None):
 
 
 def read_seed(rpc, info, decls, endpoint):
-    """The seed at the hash of info, in the recorder's layout. Uses the first pages read_info got."""
+    """The seed at the hash of info, in the recorder's layout. Uses the first pages read_info got.
+    paged_prefixes (4b): the 0x-hex prefixes of the DMAP items, sorted; each was paged to a short page
+    (_pages; a bad page raises and no seed is made), so the seed holds all of its keys. The step reads
+    it: the root-only rule needs both dividend maps listed (src/terms.rs root_only_read_in_full)."""
     t0 = rpc.clock()
     head = info["hash"]
     paged, first = info["first_pages"]
@@ -500,8 +503,9 @@ def read_seed(rpc, info, decls, endpoint):
     c = rpc.counters
     return {"endpoint": endpoint, "agent": AGENT, "block": info["block"], "hash": head,
             "parent": info["parent"], "state_root": info["state_root"], "spec_version": info["spec_version"],
-            "netuids": netuids, "kv": kv, "status": "OK", "calls": c.calls, "bytes_up": c.bytes_up,
-            "bytes_down": c.bytes_down, "seconds": round(rpc.clock() - t0, 1)}
+            "netuids": netuids, "kv": kv, "paged_prefixes": sorted("0x" + p.hex() for p in dmaps),
+            "status": "OK", "calls": c.calls, "bytes_up": c.bytes_up, "bytes_down": c.bytes_down,
+            "seconds": round(rpc.clock() - t0, 1)}
 
 
 def seed_bytes(seed):

@@ -15,7 +15,8 @@ Layout (keys in this order; groups and meta in a fixed order too, so the bytes a
                       and it is not stale; every row carries the same run, or no row does.
   emission_gate_bar ... totals   the Python program's top-level keys at H, in its order (top_at_h)
   next            the global counter of H+1 from the replay: EmissionGateBar (raw bits as a string)
-  meta            how the file was made (build_meta), the choices of the run in meta.choices.
+  meta            how the file was made (build_meta), the choices of the run in meta.choices,
+                  the subnets flagged root-only (4b) in meta.root_only.
 The same bytes go to blocks/dtaostats-<block>.json and to dtaostats.json.
 """
 import csv
@@ -34,6 +35,7 @@ for _p in (_HERE, os.path.join(os.path.dirname(_HERE), "verify")):
         sys.path.insert(0, _p)
 import legacy  # noqa: E402
 import seeder  # noqa: E402
+import terms  # noqa: E402  (meta.root_only, 4b)
 import verify  # noqa: E402  (the decoder of the 13 counters)
 
 SUB = "SubtensorModule"
@@ -571,7 +573,7 @@ def iso_ms(ms):
 def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried, has_rows, not_started_list,
                step_s, binary_sha12, seed_sha12, drained, meter_now, meter_total, observed_nulls=None,
                top_nulls=None, row_nulls=None, choices=None, spec_mismatch=None, lending_active=False,
-               yield_null=True):
+               yield_null=True, root_only=None):
     """meta: the Python program's key names, with this program's value where it has one and null
     where it has none; then keys of its own (the stale keys and the native_ keys). Every null is
     named in native_null_reasons with its reason (or, for yield_4wpct and sim, in model_pending).
@@ -583,7 +585,9 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     lending_active: the Lending pallet's switches or TotalPositions read on at this block; then
     meta.lending_active is true (the forecast leaves out lending trades); off, the key is absent, so
     a file of a chain without lending has no new key. yield_null: whether some row's yield_4wpct is
-    null; model_pending then lists yield_4wpct."""
+    null; model_pending then lists yield_4wpct. root_only = meta.root_only (terms.root_only: the
+    rule, the flagged netuids, their count, the state and its reason; never null); None (no terms
+    file read for this file) writes state "unknown"."""
     chosen = {**legacy.DEFAULT_CHOICES, **(choices or {})}
     sim_block = sim["sim_block"] if carried else None
     pending = {"sell_scenario"}
@@ -624,6 +628,7 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
         "native_step_s": None if step_s is None else round(step_s, 6),
         "native_spec_mismatch": None if spec_mismatch is None else dict(spec_mismatch),
         "forecast": forecast_meta(sim, horizons) if carried else None,
+        "root_only": dict(root_only) if root_only is not None else terms.unknown_root_only(NO_REPLAY),
         "stale": False,
         "stale_fix": None,
         "stale_reason": None,

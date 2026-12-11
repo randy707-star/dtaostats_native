@@ -49,6 +49,12 @@
 //! (subnet_emissions.rs:41) must equal the port's shares before the enable switch, and the block
 //! emission times each final share must give get_subnet_block_emissions' entry exactly
 //! (subnet_emissions.rs:72-73). A failed guard nulls both keys on every row.
+//!
+//! root_only_last_epoch (4b): whether the subnet's last epoch, as the seed state at B stores it, was
+//! root-only, a subnet whose validator alpha subtensor 502 recycles whole (run_coinbase.rs:970-982);
+//! see root_only_last_epoch. Read at B like S0; no hook line to check it against. Null on every row,
+//! with its reason, unless the seed marks both dividend maps as read in full (its paged_prefixes; a
+//! seed recorded before 4b has no mark).
 
 use frame_support::traits::Imbalance as _;
 use node_subtensor_runtime::{Runtime, SubtensorModule, System};
@@ -124,6 +130,8 @@ pub struct Pre {
     pub want_shares_line: String,
     /// Why the share and gate are not there: the port failed, or its emissions are not the hook's.
     pub share_failed: Option<String>,
+    /// root_only_last_epoch at B of every subnet but root (None: a seed recorded before 4b).
+    pub root_only: BTreeMap<u16, Option<bool>>,
 }
 
 /// Line-for-line ports of the private share code of pallets/subtensor/src/coinbase/
@@ -347,12 +355,49 @@ fn stake_base(n: NetUid) -> i128 {
         - owed
 }
 
+/// The null reason of root_only_last_epoch on a seed that does not mark both dividend maps read in full.
+pub const ROOT_ONLY_UNKNOWN: &str = "unknown: the seed does not mark both AlphaDividendsPerSubnet and RootAlphaDividendsPerSubnet as read in full (its paged_prefixes); a seed recorded before 4b has no mark, and a map that is missing or cut short is not marked";
+
+/// The two dividend maps the root-only rule reads.
+const ROOT_ONLY_MAPS: [&str; 2] = ["AlphaDividendsPerSubnet", "RootAlphaDividendsPerSubnet"];
+
+/// Whether the seed's mark (the seed key paged_prefixes: the 0x-hex DMAP prefixes the recorder paged
+/// to a short page) lists both dividend maps. Only then is the rule known: a map that is missing,
+/// half-read or cut short sums to 0 and would set a false root-only flag.
+pub fn root_only_read_in_full(paged_prefixes: &[String]) -> bool {
+    ROOT_ONLY_MAPS
+        .iter()
+        .all(|item| paged_prefixes.iter().any(|p| *p == crate::tohex(&crate::prefix("SubtensorModule", item))))
+}
+
+/// The root-only rule (4b): Some(true) when subnet n's last epoch, as the state stores it, was
+/// root-only. Subtensor 502 recycles the whole validator alpha of a root-only epoch
+/// (run_coinbase.rs:980-981), one with no alpha-stake share in the dividends (total_alpha == 0 &&
+/// total_root != 0, :897). Both dividend maps are cleared and rewritten at every epoch of the subnet
+/// (clear_prefix :749, :793): AlphaDividendsPerSubnet only for a nominator share above 0 (:779),
+/// RootAlphaDividendsPerSubnet for the root claimable (:824); declarations lib.rs:1955, :1968
+/// (Identity NetUid, Blake2_128Concat AccountId, AlphaBalance, ValueQuery). So: root-only when
+/// AlphaDividendsPerSubnet(n, *) sums to 0 and RootAlphaDividendsPerSubnet(n, *) sums above 0.
+/// None on every subnet unless read_in_full: the seed marks both maps as read to the end
+/// (root_only_read_in_full); a seed before 4b has no mark. A stated miss: a root-earned child take
+/// is merged into the alpha dividend (:880, :888), so a root-only subnet with one reads Some(false).
+/// No neuron model.
+pub fn root_only_last_epoch(n: NetUid, read_in_full: bool) -> Option<bool> {
+    if !read_in_full {
+        return None;
+    }
+    let alpha: u128 = st::AlphaDividendsPerSubnet::<Runtime>::iter_prefix_values(n).map(|a| u128::from(u64::from(a))).sum();
+    let root: u128 = st::RootAlphaDividendsPerSubnet::<Runtime>::iter_prefix_values(n).map(|a| u128::from(u64::from(a))).sum();
+    Some(alpha == 0 && root > 0)
+}
+
 fn panic_text(e: &(dyn std::any::Any + Send)) -> String {
     e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
 }
 
 /// Run inside the seed's externalities, before the step: the terms of block b1, rolled back.
-pub fn compute(seed_hash: &str, b1: u32) -> Pre {
+/// root_only_read: the seed marks both dividend maps read in full (root_only_read_in_full).
+pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
     let t = Instant::now();
     let parent = H256::from_slice(&hex::decode(seed_hash.trim_start_matches("0x")).expect("seed hash hex"));
     let digest = Digest { logs: vec![DigestItem::PreRuntime(AURA_ENGINE_ID, Slot::from(u64::from(b1)).encode())] };
@@ -364,6 +409,7 @@ pub fn compute(seed_hash: &str, b1: u32) -> Pre {
         let all: Vec<NetUid> =
             SubtensorModule::get_all_subnet_netuids().into_iter().filter(|n| *n != NetUid::ROOT).collect();
         let base_rao: BTreeMap<u16, i128> = all.iter().map(|n| (u16::from(*n), stake_base(*n))).collect();
+        let root_only: BTreeMap<u16, Option<bool>> = all.iter().map(|n| (u16::from(*n), root_only_last_epoch(*n, root_only_read))).collect();
         let pv_before: BTreeMap<u16, u64> =
             all.iter().map(|n| (u16::from(*n), u64::from(st::PendingValidatorEmission::<Runtime>::get(*n)))).collect();
         System::initialize(&b1, &parent, &digest);
@@ -416,6 +462,7 @@ pub fn compute(seed_hash: &str, b1: u32) -> Pre {
             );
         }
         pre.base_rao = base_rao;
+        pre.root_only = root_only;
         match ported {
             Ok((logged, fin, gates)) => {
                 pre.want_shares_line = format!("{SHARES_LINE}{logged:?}");
@@ -583,6 +630,7 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
     let mut per = Map::new();
     let rao = |v: u64| json!(v.to_string());
     let mut no_base = Vec::new();
+    let mut no_flag = Vec::new();
     for &n in netuids.iter().filter(|&&n| n != 0) {
         let in_emit = pre.emit.contains(&n);
         let tao = pre.tao_rao.get(&n).copied().unwrap_or(0);
@@ -599,6 +647,11 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
             no_gate.push(if in_emit { format!("sn{n} share 0 before the gate") } else { format!("sn{n} not in the emit set") });
         }
         let ok_share = swhole.is_none();
+        // read at B like S0: no hook line checks it, so no guard nulls it
+        let root_only = pre.root_only.get(&n).copied().flatten();
+        if root_only.is_none() {
+            no_flag.push(n);
+        }
         per.insert(
             n.to_string(),
             json!({
@@ -609,6 +662,7 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
                 "stake_base_rao": base.map_or(Value::Null, |s| json!(s.to_string())),
                 "emission_share_bits": if ok_share { json!(pre.share_bits.get(&n).copied().unwrap_or(0).to_string()) } else { Value::Null },
                 "gate_bits": match gate { Some(g) if ok_share => json!(g.to_string()), _ => Value::Null },
+                "root_only_last_epoch": root_only.map_or(Value::Null, |f| json!(f)),
             }),
         );
     }
@@ -639,6 +693,17 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
             format!("the seed state at B has no such subnet for S0: {}", rows.join(", "))
         });
         reasons.insert("stake_base_rao".into(), json!(why));
+    }
+    if !no_flag.is_empty() {
+        let why = pre.failed.clone().unwrap_or_else(|| {
+            if pre.root_only.values().any(Option::is_none) {
+                ROOT_ONLY_UNKNOWN.to_string()
+            } else {
+                let rows: Vec<String> = no_flag.iter().map(|n| format!("sn{n}")).collect();
+                format!("the seed state at B has no such subnet for the root-only rule: {}", rows.join(", "))
+            }
+        });
+        reasons.insert("root_only_last_epoch".into(), json!(why));
     }
     if let Some(why) = &whole {
         reasons.insert("tao_emission_rao".into(), json!(why));
@@ -676,6 +741,7 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
             "stake_base_rao": "S0 at B: SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - PendingOwnerCut - PendingServerEmission - PendingGammaEmission - PendingValidatorEmission - PendingRootAlphaDivs - the summed UnconvertedGammaEmission of the subnet; can be 0 or below",
             "emission_share_bits": "the share after the gate and the enable switch, U64F64 bits, from a line-for-line port of the private share code (subnet_emissions.rs:354-361, :513-538, :366-394, :415-457, :470-509, :181-194, :43-71) run on the state at B+1 before get_subnet_block_emissions; 0 outside the emit set",
             "gate_bits": "the Hill gate factor 1 / (1 + safe_pow(theta / share, h)) of a subnet whose share before the gate is above 0, U64F64 bits, from the same port (subnet_emissions.rs:482-492); null where the hook computes none",
+            "root_only_last_epoch": "the root-only rule at B (subtensor 502 recycles the whole validator alpha of a root-only epoch, run_coinbase.rs:970-982): true when AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) sums above 0, the last epoch's maps (run_coinbase.rs:749-824); null on every row unless the seed marks both maps read in full (paged_prefixes; a seed recorded before 4b has no mark)",
         },
         "block_emission_rao": if pre.failed.is_none() { rao(pre.emission_rao) } else { Value::Null },
         "emit_set": pre.emit,
@@ -740,6 +806,7 @@ mod tests {
             want_shares_line: SHARES_OK.to_string(),
             share_bits: [(1, 6u128 << 60), (2, 10u128 << 60)].into(),
             gate_bits: [(1, 1u128 << 63), (2, 3u128 << 62)].into(),
+            root_only: [(1, Some(false)), (2, Some(true)), (3, Some(false))].into(),
             ..Pre::default()
         }
     }
@@ -984,6 +1051,79 @@ mod tests {
         assert!(d["per_netuid"]["2"]["validator_pending_rao"].is_null());
     }
 
+    #[test]
+    fn root_only_is_known_only_with_both_maps_marked_then_an_empty_alpha_map_and_a_root_sum_above_0() {
+        let n = |x: u16| NetUid::from(x);
+        let a = |x: u64| AlphaBalance::from(x);
+        let hk = |b: u8| sp_runtime::AccountId32::new([b; 32]);
+        let pfx = |item: &str| crate::tohex(&crate::prefix("SubtensorModule", item));
+        let (alpha_pfx, root_pfx) = (pfx("AlphaDividendsPerSubnet"), pfx("RootAlphaDividendsPerSubnet"));
+        // the mark: both prefixes, in any order and among others; one of them alone, or none, is not enough
+        assert!(root_only_read_in_full(&[root_pfx.clone(), pfx("UnconvertedGammaEmission"), alpha_pfx.clone()]));
+        assert!(!root_only_read_in_full(&[root_pfx.clone()]));
+        assert!(!root_only_read_in_full(&[alpha_pfx.clone(), pfx("UnconvertedGammaEmission")]));
+        let no_mark: Vec<String> = Vec::new();
+        assert!(!root_only_read_in_full(&no_mark));
+        assert!(!root_only_read_in_full(&[alpha_pfx.to_uppercase(), root_pfx.clone()])); // the seeder's form only
+        sp_io::TestExternalities::default().execute_with(|| {
+            // both maps read in full and empty: known, nothing root-only
+            assert_eq!((root_only_last_epoch(n(1), true), root_only_last_epoch(n(2), true)), (Some(false), Some(false)));
+            // sn1: root dividends only, its alpha map empty: root-only; sn2 holds neither: not root-only
+            st::RootAlphaDividendsPerSubnet::<Runtime>::insert(n(1), hk(1), a(5));
+            st::RootAlphaDividendsPerSubnet::<Runtime>::insert(n(1), hk(2), a(7));
+            assert_eq!((root_only_last_epoch(n(1), true), root_only_last_epoch(n(2), true)), (Some(true), Some(false)));
+            // without the mark (a seed before 4b, or a map missing or cut short): unknown, whatever is stored
+            assert_eq!((root_only_last_epoch(n(1), false), root_only_last_epoch(n(2), false)), (None, None));
+            // one alpha entry on sn1: not root-only; an alpha entry of sn3 does not move sn1 or sn2
+            st::AlphaDividendsPerSubnet::<Runtime>::insert(n(3), hk(3), a(1));
+            assert_eq!((root_only_last_epoch(n(1), true), root_only_last_epoch(n(2), true)), (Some(true), Some(false)));
+            assert_eq!(root_only_last_epoch(n(3), true), Some(false)); // alpha only, root sum 0
+            st::AlphaDividendsPerSubnet::<Runtime>::insert(n(1), hk(4), a(1));
+            assert_eq!(root_only_last_epoch(n(1), true), Some(false));
+        });
+        sp_io::TestExternalities::default().execute_with(|| {
+            // only the root map is there, and only it is marked (the r1 false flag): unknown on every subnet
+            st::RootAlphaDividendsPerSubnet::<Runtime>::insert(n(1), hk(1), a(5));
+            let read = root_only_read_in_full(&[root_pfx.clone()]);
+            assert_eq!((root_only_last_epoch(n(1), read), root_only_last_epoch(n(2), read)), (None, None));
+        });
+    }
+
+    #[test]
+    fn the_root_only_flag_is_carried_as_read_at_b_and_null_with_its_reason_on_a_seed_before_4b() {
+        let pre = sample();
+        let mut lines: Vec<&str> = pre.want_lines.iter().map(|(_, l)| l.as_str()).collect();
+        lines.extend(PVA_OK);
+        lines.extend(PARTS_OK);
+        lines.push(SHARES_OK);
+        let aoe = [(1, 1000), (2, 1000)];
+        let d = doc_of(&pre, &lines, &aoe);
+        assert_eq!(d["null_reasons"], json!({"gate_bits": GATE_SN3}));
+        let flag = |d: &Value, k: &str| d["per_netuid"][k]["root_only_last_epoch"].clone();
+        assert_eq!((flag(&d, "1"), flag(&d, "2"), flag(&d, "3")), (json!(false), json!(true), json!(false)));
+        // a hook line that differs nulls the values, not the flag: it is read at B, like S0
+        let d = doc_of(&pre, &[lines[0], lines[1], "Subnet emissions: {1: 301, 2: 200}"], &aoe);
+        assert!(d["per_netuid"]["2"]["tao_emission_rao"].is_null());
+        assert_eq!(flag(&d, "2"), json!(true));
+        assert!(d["null_reasons"].get("root_only_last_epoch").is_none());
+        // a seed recorded before 4b: null on every row with one reason; every other value as it was
+        let before = Pre { root_only: [(1, None), (2, None), (3, None)].into(), ..sample() };
+        let d = doc_of(&before, &lines, &aoe);
+        assert!(["1", "2", "3"].iter().all(|k| flag(&d, *k).is_null()));
+        assert_eq!(d["null_reasons"], json!({"gate_bits": GATE_SN3, "root_only_last_epoch": ROOT_ONLY_UNKNOWN}));
+        assert_eq!(d["per_netuid"]["1"]["validator_pending_rao"], "354");
+        // a subnet the state at B does not have: named
+        let short = Pre { root_only: [(1, Some(false)), (2, Some(true))].into(), ..sample() };
+        let d = doc_of(&short, &lines, &aoe);
+        assert!(flag(&d, "3").is_null());
+        assert_eq!(d["null_reasons"]["root_only_last_epoch"], "the seed state at B has no such subnet for the root-only rule: sn3");
+        // the terms computation panicked: that reason
+        let failed = Pre { failed: Some("the terms computation panicked: x".into()), root_only: BTreeMap::new(), ..sample() };
+        let d = doc_of(&failed, &lines, &aoe);
+        assert!(["1", "2", "3"].iter().all(|k| flag(&d, *k).is_null()));
+        assert_eq!(d["null_reasons"]["root_only_last_epoch"], "the terms computation panicked: x");
+    }
+
     /// The captured lines are one store for the whole process: one doc_of at a time.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -1010,7 +1150,8 @@ mod tests {
         // Outside the emit set: the hook gives nothing.
         assert_eq!(d["per_netuid"]["3"], json!({"in_emit_set": false, "tao_emission_rao": "0",
             "etao_rao": {"burn": "0", "recycle": "0", "owner": "0", "validator": "0", "miner": "0", "gamma": "0"},
-            "validator_pending_rao": "0", "stake_base_rao": "0", "emission_share_bits": "0", "gate_bits": null}));
+            "validator_pending_rao": "0", "stake_base_rao": "0", "emission_share_bits": "0", "gate_bits": null,
+            "root_only_last_epoch": false}));
         assert!(d["per_netuid"].get("0").is_none());
 
         // One subnet's alpha_out off: only its etao is null, with the reason naming it.

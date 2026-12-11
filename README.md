@@ -501,6 +501,18 @@ Definitions that differ between teams, and this program's choice:
   neuron state (no keys, weights or last-update blocks) and nothing in this program writes any. Its
   yield counts the validator share that the runtime drains each epoch; it does not model validators
   going inactive.
+- **Root-only subnets** (4b). Subtensor 502 recycles the whole validator alpha of a subnet whose
+  epoch is root-only (`coinbase/run_coinbase.rs` lines 970-982 at v502). The rule: a netuid is
+  root-only when, at its last epoch as the seed stores it, `AlphaDividendsPerSubnet(netuid, *)` sums
+  to 0 and `RootAlphaDividendsPerSubnet(netuid, *)` sums above 0; its four observed yields are 0, the
+  fast engine recycles its validator alpha at each drain (the exact engine does not), and
+  `meta.root_only` lists it. The miss: a root-earned child take is merged into the alpha dividend
+  (lines 880, 888), so a root-only subnet with one reads not root-only and its yield stays too high.
+  The assumption: the last epoch's state holds over the forecast. The rule is read only when the
+  seed marks both maps as read in full (its `paged_prefixes`, written by the seeder and the recorder
+  after paging each map to a short page). A seed recorded before 4b has no mark, and a map that is
+  missing or cut short is not marked: `meta.root_only.state` is then `unknown` and the numbers are as
+  before.
 
 Legacy columns. At the Python program's default settings (`ROOT_SELL=all`, `MINER_SELL=all`) its
 price-drop columns and its net yield use its `root` scenario, and `yield_4wpct` and its estimated

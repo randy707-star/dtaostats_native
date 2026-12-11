@@ -377,11 +377,12 @@ def items(path):
 
 class Seeder(unittest.TestCase):
     def test_the_decls_copies_keep_the_recorder_items(self):
-        # decls-counters.txt is a byte copy; decls.txt has five comments rewritten in plain words.
+        # decls-counters.txt is a byte copy; decls.txt has five comments rewritten in plain words and, after the
+        # golden-2 fixture's items, items of its own: the last two are the dividend maps of 4b.
         self.assertEqual(sha12_of(seeder.COUNTER_DECLS), "f2aef9779f5e")
-        self.assertEqual(sha12_of(seeder.DECLS), "404805df7eae")
+        self.assertEqual(sha12_of(seeder.DECLS), "9c45a8e0f3a0")
         ours, fixture = items(seeder.DECLS), items(os.path.join(FIX, "golden2", "decls.txt"))
-        self.assertEqual(len(ours), 113)
+        self.assertEqual(len(ours), 115)
         self.assertEqual(ours[:len(fixture)], fixture)
         self.assertEqual(items(seeder.COUNTER_DECLS)[:20], items(os.path.join(FIX, "golden2", "decls-counters.txt")))
 
@@ -404,9 +405,9 @@ class Seeder(unittest.TestCase):
         self.assertEqual(extra, {"0x" + k.hex() for k in extra_exact})
         self.assertTrue(all(rebuilt["kv"][k] is None for k in extra))
         c = rpc.counters
-        # 6 info reads + 3 key pages, then 24 storage reads; and since K2 the info post's one request for the
-        # 4 Lending items (33 before it)
-        self.assertEqual((c.calls, c.requests), (3, 34))
+        # 6 info reads + 5 key pages (4b: the two dividend maps, empty here) + K2's one request for the 4
+        # Lending items, then 24 storage reads (33 before K2 and 4b, 34 with K2 alone, 35 with 4b alone)
+        self.assertEqual((c.calls, c.requests), (3, 36))
         for post in node.posts[1:]:  # every read after the head read names the head hash
             for method, params in post:
                 self.assertIn(head, params, method)
@@ -1184,6 +1185,187 @@ class TermsFailure(unittest.TestCase):
                         warns[1])
         self.assertEqual(h.capture.lines("INFO", "emission terms"),
                          [f"block {B + 2}: the step's emission terms are whole again"])
+
+
+def null_paths(value, path="$"):
+    """The JSON path of every null in value, in document order."""
+    if value is None:
+        return [path]
+    if isinstance(value, dict):
+        return [p for k, v in value.items() for p in null_paths(v, f"{path}.{k}")]
+    if isinstance(value, list):
+        return [p for i, v in enumerate(value) for p in null_paths(v, f"{path}[{i}]")]
+    return []
+
+
+@needs_bin
+class RootOnly(unittest.TestCase):
+    """4b: the root-only flag reaches the output JSON only as meta.root_only, which holds no null, for golden-2
+    as the loop reads it (both dividend maps paged to the end and empty: known, none flagged) and for a
+    flagged seed (the step's terms file as a seed that holds both dividend maps makes it: one row true, every
+    other row false). Block B + 1 of golden-2 with the fake simulation carried, as Simulation runs it. The
+    seeds with the maps themselves: RootOnlySeeds."""
+
+    def block_with_sim(self, change=None):
+        set_env(self, FAKE_SIM_SLEEP="0.05")
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), env={"SIM_CMD": SIM_CMD}).start()
+        h.at(0)
+        self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished"))
+        real_fill = terms.fill
+
+        def fill(parts, path):
+            if change is not None:
+                change(parts, path)
+            return real_fill(parts, path)
+
+        with mock.patch.object(terms, "fill", fill):
+            self.assertIsNotNone(h.at(1))  # written and checked: the schema, a reason for every null (check_file)
+        doc = h.latest()
+        self.assertEqual(doc["meta"]["block"], GOLDEN["golden2"] + 1)
+        self.assertTrue(all("sim" in v for k, v in doc.items() if k.startswith("sn")))  # the simulation is carried
+        return doc
+
+    def test_meta_root_only_holds_no_null_and_a_flagged_seed_adds_no_null_to_the_output(self):
+        flagged = []
+
+        def flag(parts, path):  # what the step writes on a seed that holds both dividend maps
+            doc = read_json(path)
+            flagged.append(min(parts))
+            for k, row in doc["per_netuid"].items():
+                row[terms.ROOT_ONLY] = int(k) == flagged[0]
+            doc["null_reasons"].pop(terms.ROOT_ONLY, None)
+            with open(path, "w") as f:
+                json.dump(doc, f)
+
+        before, after = self.block_with_sim(), self.block_with_sim(flag)
+        n = flagged[0]
+        ro = before["meta"]["root_only"]  # both maps paged to the end, both empty: known, none flagged
+        self.assertEqual((ro["rule"], ro["netuids"], ro["count"], ro["state"]), (terms.ROOT_ONLY_RULE, [], 0, "known"))
+        ro = after["meta"]["root_only"]  # the flagged seed: known, the one row
+        self.assertEqual((ro["netuids"], ro["count"], ro["state"]), ([n], 1, "known"))
+        for doc in (before, after):
+            self.assertEqual(null_paths(doc["meta"]["root_only"]), [])  # never null
+            self.assertEqual(sorted(doc["meta"]["root_only"]), ["count", "netuids", "reason", "rule", "state"])
+            rows = [v for k, v in doc.items() if k.startswith("sn")]
+            self.assertFalse([r for r in rows if terms.ROOT_ONLY in r or terms.ROOT_ONLY in r["observed"]])
+        # 4b adds no null anywhere: the flagged file's nulls are the pre-4b file's, path for path
+        self.assertEqual(null_paths(after), null_paths(before))
+        # the flagged row's four yields are 0, every other value of every row as before
+        rows_b = {k: v for k, v in before.items() if k.startswith("sn")}
+        rows_a = {k: v for k, v in after.items() if k.startswith("sn")}
+        self.assertEqual(list(rows_a), list(rows_b))
+        self.assertTrue(all(isinstance(rows_b[f"sn{n}"]["observed"][k], float) for k in terms.YIELDS))
+        for k, row in rows_a.items():
+            want = json.loads(json.dumps(rows_b[k]))
+            if k == f"sn{n}":
+                want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
+            self.assertEqual(row, want, k)
+
+
+ALPHA_DIVS = "0x" + seeder.prefix("SubtensorModule", "AlphaDividendsPerSubnet").hex()
+ROOT_DIVS = "0x" + seeder.prefix("SubtensorModule", "RootAlphaDividendsPerSubnet").hex()
+
+
+def dividend_key(prefix_hex, netuid, hotkey):
+    """A key of AlphaDividendsPerSubnet or RootAlphaDividendsPerSubnet (Identity NetUid, Blake2_128Concat
+    hotkey; lib.rs:1955, :1968), built with the seeder's own hashers."""
+    return prefix_hex + (seeder.hashed("Identity", netuid.to_bytes(2, "little"))
+                         + seeder.hashed("Blake2_128Concat", hotkey)).hex()
+
+
+def reading(change):
+    """seeder.read_seed patched: the seed it read, then changed in place by change(seed)."""
+    real = seeder.read_seed
+
+    def read_seed(*args, **kwargs):
+        seed = real(*args, **kwargs)
+        change(seed)
+        return seed
+
+    return mock.patch.object(seeder, "read_seed", read_seed)
+
+
+@needs_bin
+class RootOnlySeeds(unittest.TestCase):
+    """4b on seeds that hold the dividend maps (cm 18:06Z): golden-2's block with the maps added (sn n:
+    root dividends only, so root-only; sn m: both, so not; sn p: alpha dividends only), read by the loop's
+    own seeder from the fake node, replayed by the binary. KNOWN only when the seed marks both maps as read
+    to the end (paged_prefixes); a map missing or cut short is UNKNOWN, the rows as before 4b."""
+
+    def first_file(self, seed, change=None):
+        h = Harness(self, [fake_node.block_from_seed(seed)]).start()
+        if change is None:
+            return read_json(h.at(0))
+        with reading(change):
+            return read_json(h.at(0))  # written and checked (check_file: the schema, a reason for every null)
+
+    @staticmethod
+    def rows(doc):
+        return {k: v for k, v in doc.items() if k.startswith("sn")}
+
+    def test_known_only_with_both_maps_read_to_the_end(self):
+        def no_mark(seed):  # the same block as a seed recorded before 4b
+            del seed["paged_prefixes"]
+
+        before = self.first_file(golden_seed("golden2"), no_mark)
+        rows0 = self.rows(before)
+        ro0 = before["meta"]["root_only"]
+        self.assertEqual((ro0["rule"], ro0["netuids"], ro0["count"], ro0["state"]), (terms.ROOT_ONLY_RULE, [], 0, "unknown"))
+        self.assertTrue(ro0["reason"].startswith("unknown: the seed does not mark both"), ro0["reason"])
+        # three started subnets whose four yields are numbers above 0 before 4b
+        live = [int(k[2:]) for k, r in rows0.items()
+                if all(isinstance(r.get("observed", {}).get(y), float) and r["observed"][y] > 0 for y in terms.YIELDS)]
+        n, m, p = sorted(live)[:3]
+        seed = golden_seed("golden2")
+        rao = lambda v: "0x" + v.to_bytes(8, "little").hex()  # noqa: E731  (AlphaBalance: a SCALE u64)
+        for i in range(3):
+            seed["kv"][dividend_key(ROOT_DIVS, n, bytes([10 + i]) * 32)] = rao(10**9 * (i + 1))
+            seed["kv"][dividend_key(ROOT_DIVS, m, bytes([20 + i]) * 32)] = rao(10**9)
+            seed["kv"][dividend_key(ALPHA_DIVS, m, bytes([30 + i]) * 32)] = rao(10**8)
+            seed["kv"][dividend_key(ALPHA_DIVS, p, bytes([40 + i]) * 32)] = rao(10**8)
+        alpha_m = {dividend_key(ALPHA_DIVS, m, bytes([30 + i]) * 32) for i in range(3)}
+
+        # a. both maps, both marked: KNOWN; only sn n's four yields go to 0, every other byte of every row as before
+        marks = []
+        known = self.first_file(seed, lambda s: marks.append(list(s["paged_prefixes"])))
+        self.assertIn(ALPHA_DIVS, marks[0])
+        self.assertIn(ROOT_DIVS, marks[0])  # the loop's seeder paged both to a short page and marked them
+        ro = known["meta"]["root_only"]
+        self.assertEqual((ro["netuids"], ro["count"], ro["state"]), ([n], 1, "known"))
+        self.assertEqual(list(self.rows(known)), list(rows0))
+        for k, row in self.rows(known).items():
+            want = json.loads(json.dumps(rows0[k]))
+            if k == f"sn{n}":
+                want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
+            self.assertEqual(json.dumps(row), json.dumps(want), k)
+
+        # b. the alpha map missing (its keys and its mark gone); c. the alpha map cut short (sn m's alpha keys
+        # gone, so a sum would read sn m root-only too; its mark gone): UNKNOWN, every row byte-equal to before
+        def alpha_missing(s):
+            for k in [k for k in s["kv"] if k.startswith(ALPHA_DIVS)]:
+                del s["kv"][k]
+            s["paged_prefixes"].remove(ALPHA_DIVS)
+
+        def alpha_cut(s):
+            for k in alpha_m:
+                del s["kv"][k]
+            s["paged_prefixes"].remove(ALPHA_DIVS)
+            self.assertTrue(any(k.startswith(ALPHA_DIVS) for k in s["kv"]))  # sn p's keys are still there
+
+        # the meta keys that may differ from the pre-4b file of the same block: the seed's bytes (it holds the
+        # dividend keys) and what reading them cost, and the timings
+        may_differ = {"native_seed_sha12", "calls", "requests", "bytes_up", "bytes_down", "http_seconds",
+                      "wall_seconds", "native_step_s"}
+        for name, change in (("alpha map missing", alpha_missing), ("alpha map cut short", alpha_cut)):
+            with self.subTest(name):
+                doc = self.first_file(json.loads(json.dumps(seed)), change)
+                self.assertEqual(doc["meta"]["root_only"], ro0)
+                self.assertEqual(json.dumps(self.rows(doc)), json.dumps(rows0))
+                self.assertEqual({k: v for k, v in doc.items() if k not in ("time", "meta")},
+                                 {k: v for k, v in before.items() if k not in ("time", "meta")})
+                differ = sorted(k for k in doc["meta"] if doc["meta"][k] != before["meta"].get(k))
+                self.assertIn("native_seed_sha12", differ)
+                self.assertEqual([k for k in differ if k not in may_differ], [], differ)
 
 
 @needs_bin

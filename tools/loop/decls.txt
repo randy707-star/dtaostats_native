@@ -111,3 +111,5 @@ SubtensorModule SubnetIdentitiesV3 MAP Blake2_128Concat NetUid pallets/subtensor
 MevShield CounterForPendingExtrinsics VALUE - - pallets/shield/src/lib.rs:199 (pending shielded transactions)
 MevShield NextPendingExtrinsicIndex VALUE - - pallets/shield/src/lib.rs:204 (pending shielded transactions)
 Scheduler Agenda MAP Twox64Concat BlockNext polkadot-sdk/frame/scheduler (the agenda due at B+1)
+SubtensorModule AlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1955 (the last epoch's dividends: the root-only rule, 4b)
+SubtensorModule RootAlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1968 (the last epoch's dividends: the root-only rule, 4b)

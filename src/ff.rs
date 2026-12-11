@@ -20,7 +20,8 @@
 //!    is drained once, at the LAST of them (e), on all that is pending up to e: the blocks up to e
 //!    accrue first, the drain runs at e, then the rest of the step accrues. The drain is the exact
 //!    engine's drain with its corrections: the validator pending is drained into nobody (it stays
-//!    outstanding) and recorded for the yield; the miner share withheld by MinerBurned is recycled
+//!    outstanding) and recorded for the yield, except on a root-only subnet (4b, below), where it
+//!    is recycled and 0 is recorded; the miner share withheld by MinerBurned is recycled
 //!    or burned and MinerBurned is written from it; root's alpha is sold (root, root-miner) or held
 //!    (none); in root-miner the miners' held alpha is sold after root's sale; the owner cut is paid
 //!    out (it stays outstanding); the pending gamma alpha is converted as mint_gamma_emission
@@ -36,6 +37,16 @@
 //! floor, purchase ceiling and fee settlement, the hook's other per-block work (registration
 //! prices, the basket flush, the root maps), which moves no forecast value, and the epoch
 //! consensus: a subnet on Null consensus is drained by the same rule as a Yuma subnet.
+//!
+//! Root-only subnets (4b, subtensor 502): a subnet whose last epoch, as the seed stores it, was
+//! root-only (terms::root_only_last_epoch) has its validator pending recycled at each drain, as the
+//! chain's distribute_emission recycles a root-only epoch's validator alpha (run_coinbase.rs:980-981).
+//! The flags are read once from the seed state before the first step: ff runs no distribute fn, so
+//! the two dividend maps the rule reads do not change. The last epoch is assumed to hold over the
+//! forecast. Unless the seed marks both maps as read in full (paged_prefixes; a seed recorded
+//! before 4b has no mark, a missing or cut-short map is not marked), no subnet is flagged and every
+//! drain is as before.
+//! The exact engine does not apply this.
 
 use super::*;
 use pallet_subtensor::subnets::emission_weights::EmissionIndex;
@@ -43,6 +54,17 @@ use subtensor_runtime_common::TaoBalance;
 
 fn to_u64(x: U96F32) -> u64 {
     x.saturating_to_num::<u64>()
+}
+
+/// What the drain of subnet d records for the yield from its validator pending v: v; or, on a
+/// root-only subnet, 0 after recycling v as the chain's distribute_emission does for a root-only
+/// epoch (recycle_subnet_alpha, run_coinbase.rs:980-981: SubnetAlphaOut falls by v, alpha.rs:39-49).
+fn validator_drained(d: NetUid, v: u64, root_only: bool) -> u64 {
+    if !root_only {
+        return v;
+    }
+    SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(v));
+    0
 }
 
 /// v += x, saturating, as the chain's storage mutations add.
@@ -83,6 +105,12 @@ struct Fast {
     miner_withheld_rao: u128,
     server_held_rao: u128,
     root_held_rao: u128,
+    /// The root-only rule could be read: the seed marks both dividend maps as read in full.
+    root_only_known: bool,
+    /// The subnets flagged root-only at the start, ascending.
+    root_only_subnets: Vec<u16>,
+    root_only_drains: u64,
+    root_only_recycled_rao: u128,
     /// The gamma shares at the start: (subnet, target, share).
     gamma_pairs: Vec<(u16, u16, u64)>,
     errors: Vec<String>,
@@ -178,9 +206,16 @@ impl FastRun<'_> {
         let take = alpha_u64;
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(e).unwrap_or(u32::MAX));
 
-        // Validator: drained into nobody; it stays outstanding. Recorded for the yield.
+        // Validator: drained into nobody; it stays outstanding. Recorded for the yield. A root-only
+        // subnet (4b) recycles it instead (run_coinbase.rs:981) and records 0.
         let v = take(PendingValidatorEmission::<Runtime>::take(d));
-        self.drains_v.push(DrainRow { block: u32::try_from(e).unwrap_or(u32::MAX), netuid: n, drained_rao: v });
+        let root_only = self.f.root_only_subnets.contains(&n);
+        if root_only {
+            self.f.root_only_drains += 1;
+            self.f.root_only_recycled_rao += u128::from(v);
+        }
+        let drained = validator_drained(d, v, root_only);
+        self.drains_v.push(DrainRow { block: u32::try_from(e).unwrap_or(u32::MAX), netuid: n, drained_rao: drained });
 
         // Server: the withheld share recycled or burned, MinerBurned written from it.
         let bucket = take(PendingServerEmission::<Runtime>::take(d));
@@ -478,6 +513,10 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
             "miner_alpha_withheld": f.miner_withheld_rao.to_string(),
             "server_alpha_held": f.server_held_rao.to_string(),
             "root_alpha_held": f.root_held_rao.to_string(),
+            "root_only_state": if f.root_only_known { "known" } else { "unknown" },
+            "root_only_subnets": f.root_only_subnets,
+            "root_only_drains": f.root_only_drains,
+            "root_only_alpha_recycled": f.root_only_recycled_rao.to_string(),
             "left_out": [
                 "the per-block cap on epochs: a deferred epoch is drained at its scheduled block",
                 "in the gamma conversion: the sale floor, the purchase ceiling and the author fee settlement",
@@ -523,6 +562,11 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     let t_loop = Instant::now();
     let mut written = Vec::new();
     ext.execute_with(|| {
+        // The root-only flags (4b), once from the seed state: no step changes the maps they read.
+        let flags: Vec<(u16, Option<bool>)> =
+            non_root.iter().map(|&n| (n, crate::terms::root_only_last_epoch(NetUid::from(n), p.root_only_read))).collect();
+        r.f.root_only_known = flags.iter().all(|(_, f)| f.is_some());
+        r.f.root_only_subnets = flags.iter().filter(|(_, f)| *f == Some(true)).map(|(n, _)| *n).collect();
         for &n in non_root {
             if let Some(e) = SubtensorModule::get_next_epoch_start_block(NetUid::from(n)) {
                 r.next_epoch.insert(n, e.max(b0 + 1));
@@ -582,4 +626,27 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
         crate::sha12(&body)
     );
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_root_only_subnet_recycles_its_validator_alpha_and_drains_0() {
+        use pallet_subtensor::SubnetAlphaOut;
+        sp_io::TestExternalities::default().execute_with(|| {
+            let d = NetUid::from(7);
+            SubnetAlphaOut::<Runtime>::insert(d, AlphaBalance::from(10_000u64));
+            // unflagged: as before, v recorded for the yield, SubnetAlphaOut as it was
+            assert_eq!(validator_drained(d, 300, false), 300);
+            assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 10_000);
+            // flagged: 0 recorded, SubnetAlphaOut falls by v
+            assert_eq!(validator_drained(d, 300, true), 0);
+            assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 9_700);
+            // flagged with nothing pending: nothing moves
+            assert_eq!(validator_drained(d, 0, true), 0);
+            assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 9_700);
+        });
+    }
 }

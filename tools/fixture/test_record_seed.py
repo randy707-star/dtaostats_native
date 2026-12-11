@@ -60,6 +60,19 @@ def fake_node(netuids=(0, 1, 2), block=100):
     return call
 
 
+def cut_short(item):
+    """fake_node, but the DMAP `item` has a full first page (1000 keys) and then no answer: page_all
+    must stop the run, as a node that fails mid-map would."""
+    base, pfx = fake_node(), "0x" + rs.prefix("SubtensorModule", item).hex()
+
+    def call(self, method, params):
+        if method == "state_getKeysPaged" and params[0] == pfx:
+            self.calls += 1
+            return [pfx + i.to_bytes(4, "big").hex() for i in range(1000)] if params[2] is None else None
+        return base(self, method, params)
+    return call
+
+
 class Hashing(unittest.TestCase):
     def test_xxh64_vectors(self):
         self.assertEqual(rs.xxh64(b"", 0), 0xEF46DB3751D8E999)
@@ -82,7 +95,7 @@ class Hashing(unittest.TestCase):
 
 class Items(unittest.TestCase):
     def test_items_files(self):
-        for name, n in (("seed-items.txt", 113), ("counter-items.txt", 26)):
+        for name, n in (("seed-items.txt", 115), ("counter-items.txt", 26)):
             items = rs.read_items(os.path.join(HERE, name))
             self.assertEqual(len(items), n, name)
             for pallet, item, kind, hasher, keytype in items:
@@ -144,6 +157,32 @@ class Recording(unittest.TestCase):
         rec = json.loads(data)
         self.assertEqual(rec["endpoint"], "http://node.invalid:9/")
         self.assertEqual(len(rec["kv"]), meta["keys"])
+
+    def test_paged_prefixes_marks_only_a_run_that_paged_every_dmap_to_a_short_page(self):
+        """4b: the root-only rule reads the dividend maps only when the seed lists both in paged_prefixes."""
+        items = os.path.join(HERE, "seed-items.txt")
+        _, paged = rs.build_keys(rs.read_items(items), [0], [])
+        dmaps = sorted("0x" + p.hex() for p in paged)
+        divs = ["0x" + rs.prefix("SubtensorModule", item).hex()
+                for item in ("AlphaDividendsPerSubnet", "RootAlphaDividendsPerSubnet")]
+        self.assertEqual([d for d in divs if d not in dmaps], [])
+        argv = ["--items", items, "--no-accounts", "--url", URL, "--out"]
+        with mock.patch.object(rs.Rpc, "call", fake_node()):
+            rc, _ = self.run_main(argv + [self.out])
+        self.assertEqual(rc, 0)
+        with open(self.out) as f:
+            rec = json.load(f)
+        self.assertEqual((rec["status"], rec["paged_prefixes"]), ("OK", dmaps))
+        # the root dividend map cut short (a full page, then no answer): stopped, no kv and no mark
+        cut = os.path.join(self.dir, "cut.json")
+        with mock.patch.object(rs.Rpc, "call", cut_short("RootAlphaDividendsPerSubnet")):
+            rc, text = self.run_main(argv + [cut])
+        self.assertEqual(rc, 1)
+        self.assertIn("STOPPED: no answer for keys", text)
+        with open(cut) as f:
+            rec = json.load(f)
+        self.assertTrue(rec["status"].startswith("STOPPED: no answer for keys"), rec["status"])
+        self.assertEqual([k for k in ("kv", "paged_prefixes") if k in rec], [])
 
     def test_stop_on_429_without_retry(self):
         err = urllib.error.HTTPError(URL, 429, "Too Many Requests", {}, None)

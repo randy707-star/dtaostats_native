@@ -170,6 +170,69 @@ class Reader(unittest.TestCase):
         self.assertEqual(why["etao"], doc["null_reasons"]["etao_rao"])
         self.assertEqual(why["tao_emission"], "the step's emission-terms file has no row for this subnet")  # sn3
 
+    def test_a_root_only_row_has_its_four_yields_at_0_and_a_null_flag_is_todays_row(self):
+        today = rows(1, 2)
+        self.assertEqual(terms.fill(today, write(self.dir, GOOD)), {})  # GOOD has no flag: a step before 4b
+        for flag in (None, False):
+            with self.subTest(flag=flag):
+                doc = json.loads(json.dumps(GOOD))
+                for row in doc["per_netuid"].values():
+                    row[terms.ROOT_ONLY] = flag
+                parts = rows(1, 2)
+                self.assertEqual(terms.fill(parts, write(self.dir, doc)), {})
+                self.assertEqual(json.dumps(parts), json.dumps(today))  # today's rows exactly, in today's order
+        doc = json.loads(json.dumps(GOOD))
+        doc["per_netuid"]["1"][terms.ROOT_ONLY] = True
+        doc["per_netuid"]["2"][terms.ROOT_ONLY] = False
+        parts = rows(1, 2)
+        self.assertEqual(terms.fill(parts, write(self.dir, doc)), {})
+        self.assertEqual([parts[1]["observed"][k] for k in terms.YIELDS], [0.0] * 4)  # today 100, 700, 2800, 36525
+        want = json.loads(json.dumps(today[1]))
+        want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
+        self.assertEqual(json.dumps(parts[1]), json.dumps(want))  # every other key as today, in its place
+        self.assertEqual(json.dumps(parts[2]), json.dumps(today[2]))
+        # flagged with a null a (its guard failed): a is 0 all the same, so no null and no reason
+        doc["per_netuid"]["1"]["validator_pending_rao"] = None
+        doc["null_reasons"] = {"validator_pending_rao": "guard: a failed"}
+        parts = rows(1, 2)
+        self.assertEqual(terms.fill(parts, write(self.dir, doc)), {})
+        self.assertEqual([parts[1]["observed"][k] for k in terms.YIELDS], [0.0] * 4)
+        # a flag that is not true, false or null: a malformed file, no value
+        doc["per_netuid"]["1"][terms.ROOT_ONLY] = "true"
+        parts = rows(1, 2)
+        self.assertEqual(sorted(terms.fill(parts, write(self.dir, doc))), sorted(terms.KEYS))
+
+    def test_meta_root_only_names_the_flagged_rows_and_says_unknown_with_a_reason_otherwise(self):
+        def never_null(got):
+            self.assertEqual(sorted(got), ["count", "netuids", "reason", "rule", "state"])
+            self.assertTrue(all(isinstance(got[k], str) for k in ("rule", "state", "reason")), got)
+            self.assertTrue(isinstance(got["count"], int) and all(isinstance(n, int) for n in got["netuids"]), got)
+            return got
+
+        doc = json.loads(json.dumps(GOOD))
+        doc["per_netuid"]["1"][terms.ROOT_ONLY] = True
+        doc["per_netuid"]["2"][terms.ROOT_ONLY] = False
+        path = write(self.dir, doc)
+        got = never_null(terms.root_only(path, [2, 1]))
+        self.assertEqual((got["rule"], got["netuids"], got["count"], got["state"]), (terms.ROOT_ONLY_RULE, [1], 1, "known"))
+        # a row the file does not have: unknown, named; the flagged row still listed (its yields are 0)
+        got = never_null(terms.root_only(path, [1, 2, 3]))
+        self.assertEqual((got["netuids"], got["count"], got["state"]), ([1], 1, "unknown"))
+        self.assertEqual(got["reason"], "the step's emission-terms file has no row for these subnets: sn3")
+        # a seed without the mark (one recorded before 4b): the step's null flag on every row, with its reason
+        why = "unknown: the seed does not mark both dividend maps as read in full"
+        for row in doc["per_netuid"].values():
+            row[terms.ROOT_ONLY] = None
+        doc["null_reasons"] = {terms.ROOT_ONLY: why}
+        got = never_null(terms.root_only(write(self.dir, doc), [1, 2]))
+        self.assertEqual(got, {"rule": terms.ROOT_ONLY_RULE, "netuids": [], "count": 0, "state": "unknown", "reason": why})
+        # a step before 4b (no flag key) and no file: unknown, with a reason
+        got = never_null(terms.root_only(write(self.dir, GOOD), [1, 2]))
+        self.assertEqual((got["state"], got["reason"]), ("unknown", "the step's emission-terms file gives no root-only flag and no reason"))
+        got = never_null(terms.root_only(os.path.join(self.dir, "none.json"), [1]))
+        self.assertEqual(got["state"], "unknown")
+        self.assertTrue(got["reason"].startswith("the step wrote no emission-terms file"), got["reason"])
+
     def test_only_a_failure_counts_for_the_loops_warning(self):
         why = {"gate": "no gate factor on these rows: sn3 not in the emit set",
                "yield_per_day": "the staked alpha base S0 is not above 0 on these rows: sn2 S0 0",
@@ -224,9 +287,13 @@ class Step(unittest.TestCase):
                 pva = doc["guards"]["pending_validator_alpha"]
                 self.assertEqual((pva["checked"], pva["equal"], pva["differ"]), (k, k, []))
                 self.assertEqual(doc["guards"]["emission_shares"], {"hook_line": "equal", "emissions": "equal"})
-                # the only nulls: the gate of a row the hook gates no subnet
-                self.assertEqual(list(doc["null_reasons"]), ["gate_bits"])
+                # the only nulls: the gate of a row the hook gates no subnet, and the root-only flag on every
+                # row (4b): the golden seeds were recorded before 4b and have no paged_prefixes mark
+                self.assertEqual(list(doc["null_reasons"]), ["gate_bits", "root_only_last_epoch"])
                 self.assertTrue(doc["null_reasons"]["gate_bits"].startswith("no gate factor on these rows: "))
+                self.assertTrue(doc["null_reasons"]["root_only_last_epoch"].startswith(
+                    "unknown: the seed does not mark both AlphaDividendsPerSubnet and RootAlphaDividendsPerSubnet as read in full"))
+                self.assertTrue(all(r["root_only_last_epoch"] is None for r in doc["per_netuid"].values()))
                 gated = [n for n, r in doc["per_netuid"].items() if r["gate_bits"] is not None]
                 self.assertTrue(all(int(n) in doc["emit_set"] for n in gated))
                 self.assertTrue(all(r["emission_share_bits"] is not None for r in doc["per_netuid"].values()))
