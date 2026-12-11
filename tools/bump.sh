@@ -23,10 +23,16 @@
 #   c  Rewrite our Cargo.toml (tools/bump/manifest.py): every subtensor rev becomes the new commit,
 #      the polkadot-sdk fork URL and rev follow subtensor's own, and the [patch] tables are
 #      regenerated from subtensor's. Which patch entries our graph uses comes from a trial: a
-#      manifest with all of them, resolved by cargo against subtensor's Cargo.lock.
+#      manifest with all of them, resolved by cargo against subtensor's Cargo.lock. A dependency
+#      on subtensor's repo that names one of subtensor's own forks (a "-subtensor" version in its
+#      Cargo.lock, e.g. pallet-multisig 41.0.0-subtensor) is pinned to that version (FORK_PIN);
+#      a fork pin whose fork is gone is left out (INFO FORK_PIN_DROPPED).
 #   d  Regenerate Cargo.lock: start from subtensor's own Cargo.lock and let cargo prune it to our
 #      graph (cargo fetch in the pinned rust image), so every crate we share with subtensor stays
-#      at subtensor's version.
+#      at subtensor's version. Then the fork check: each package that uses one of subtensor's
+#      forks in subtensor's lock must use that fork version in ours, else one line
+#      "ERROR STOP BUMP_FORK_PIN <name>: pin <name> to the fork version in Cargo.toml, then rerun
+#      tools/bump.sh" and the bump stops.
 #   e  Build (cargo build --release --locked) and print the binary's runtime version. A version
 #      that is not the spec_version of the runtime source at the new commit stops the bump, and so
 #      does a `version` subcommand that fails or prints no spec_version. A binary whose usage
@@ -321,14 +327,16 @@ done_step "${DECLS_SUMMARY#DECLS_SUMMARY }; re-derived files byte-equal to ours:
 
 # ---- c: our Cargo.toml -------------------------------------------------------------------------
 STEP=c
-py "$HERE/manifest.py" trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" --sha "$SHA" \
+py "$HERE/manifest.py" trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
+  --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --out "$WD/trial/Cargo.toml" > "$WD/trial-manifest.log" 2>&1 || stop "the trial manifest could not be written: $(last "$WD/trial-manifest.log")"
 printf 'fn main() {}\n' > "$WD/trial/src/main.rs"
 cp "$WD/subtensor-Cargo.lock" "$WD/trial/Cargo.lock"
 container trial "target/bump/${SHA:0:12}/trial" cargo fetch > "$WD/trial-fetch.log" 2>&1 \
   || stop "the trial resolve failed, see $WD/trial-fetch.log: $(why "$WD/trial-fetch.log" 'error')"
 WAITS="$WAITS c=$(waited "$WD/trial-fetch.log")"
-py "$HERE/manifest.py" final --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" --sha "$SHA" \
+py "$HERE/manifest.py" final --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
+  --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --unused-from "$WD/trial/Cargo.lock" --out "$WD/Cargo.toml.new" > "$WD/manifest.log" 2>&1 \
   || stop "the new Cargo.toml could not be written: $(last "$WD/manifest.log")"
 grep -v '^DEP ' "$WD/manifest.log"
@@ -345,11 +353,21 @@ container lock . cargo fetch > "$WD/lock-fetch.log" 2>&1 \
 WAITS="$WAITS d=$(waited "$WD/lock-fetch.log")"
 py "$HERE/manifest.py" unused Cargo.lock > "$WD/lock-unused.log" 2>&1 \
   || stop "the new Cargo.lock still lists unused patch entries: $(grep -c '^UNUSED ' "$WD/lock-unused.log") (see $WD/lock-unused.log)"
+# B3 fork pin (cm 16:10Z): each package that depends on one of subtensor's "-subtensor" forks in subtensor's
+# Cargo.lock must depend on that fork version in ours too; a miss (cargo took another version of the name) stops
+# here with one "ERROR STOP BUMP_FORK_PIN <name>: ..." line per name, before any build.
+py "$HERE/manifest.py" forkcheck --upstream-lock "$WD/subtensor-Cargo.lock" Cargo.lock > "$WD/forkcheck.log" 2>&1; frc=$?
+if [ "$frc" != 0 ]; then
+  grep -E '^(FORKCHECK MISS|ERROR STOP BUMP_FORK_PIN) ' "$WD/forkcheck.log"
+  [ "$frc" = 1 ] || stop "the fork check could not finish (exit $frc): $(last "$WD/forkcheck.log")"
+  stop "cargo took another version than subtensor's fork of: $(grep '^ERROR STOP BUMP_FORK_PIN ' "$WD/forkcheck.log" | cut -d' ' -f4 | tr -d ':' | tr '\n' ' ' | sed 's/ $//') (see $WD/forkcheck.log)"
+fi
+FORKCHECK=$(head -n 1 "$WD/forkcheck.log")
 py "$HERE/manifest.py" lockdiff "$WD/before/Cargo.lock" Cargo.lock > "$WD/lockdiff.log" 2>&1 \
   || stop "cannot compare the old and new Cargo.lock: $(last "$WD/lockdiff.log")"
 LOCKDIFF=$(head -n 1 "$WD/lockdiff.log")
 cat "$WD/lockdiff.log"
-done_step "Cargo.lock $(sha12 "$WD/before/Cargo.lock") -> $(sha12 Cargo.lock) ($LOCKDIFF; $(waited "$WD/lock-fetch.log"))"
+done_step "Cargo.lock $(sha12 "$WD/before/Cargo.lock") -> $(sha12 Cargo.lock) ($LOCKDIFF; $FORKCHECK; $(waited "$WD/lock-fetch.log"))"
 
 # ---- e: build ------------------------------------------------------------------------------------
 STEP=e

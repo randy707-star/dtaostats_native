@@ -2,7 +2,9 @@
 
   - manifest.py rewrites a synthetic Cargo.toml against a synthetic subtensor Cargo.toml with other
     revisions and other [patch] tables, and gives the expected file byte for byte; a bad input
-    stops it with one line;
+    stops it with one line; it pins subtensor's own "-subtensor" forks at the new revision (a moved
+    fork version, no fork, two fork versions), run 3's v502 inputs (tests/fixtures/bump-v502, trimmed)
+    give run 3's bumped Cargo.toml byte for byte, and forkcheck names a fork our lock does not use;
   - decls.py re-derives the storage decls from a synthetic source tree, names an item whose
     hasher changed, lists the items it cannot re-derive as UNCHECKED, and tells an input error
     (exit 2) from a changed item (exit 1);
@@ -158,6 +160,33 @@ EXPECTED = textwrap.dedent(f"""\
     """)
 
 
+# B3 fork pin (cm 16:10Z): subtensor's own fork of pallet-multisig, a "-subtensor" version of its workspace.
+FX502 = os.path.join(REPO, "tests", "fixtures", "bump-v502")
+V502 = "5bc718c48d93444b17787504affebda7999fd53a"
+UP_FORK = UPSTREAM.replace("[workspace.dependencies]\n", "[workspace.dependencies]\n"
+                           'pallet-multisig = { path = "pallets/multisig", default-features = false }\n')
+
+
+def ours_fork(version='version = "=41.0.0-subtensor", '):
+    """OURS with a dependency on subtensor's pallet-multisig, its version key as given."""
+    line = f'pallet-multisig = {{ git = "{ST}", rev = "{OLD}", {version}default-features = false }}\n'
+    return OURS.replace("hex = ", line + "hex = ", 1)
+
+
+def fork_lock(*packages):
+    """A Cargo.lock of packages (name, version, source or None, [dependency entries])."""
+    out = "version = 4\n"
+    for name, version, source, deps in packages:
+        out += f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+        out += f'source = "{source}"\n' if source else ""
+        out += "dependencies = [\n" + "".join(f' "{d}",\n' for d in deps) + "]\n" if deps else ""
+    return out
+
+
+# subtensor's Cargo.lock with the fork beside the vendored crate of the same name (both path crates)
+UP_LOCK_FORK = fork_lock(("node-subtensor-runtime", "1.0.0", None, ["pallet-multisig 41.0.0-subtensor"]),
+                         ("pallet-multisig", "41.0.0", None, []), ("pallet-multisig", "41.0.0-subtensor", None, []))
+
 
 def default_signals():
     """preexec_fn of the interrupt tests: SIGINT and SIGQUIT back to their defaults in the bump's
@@ -173,6 +202,7 @@ class ManifestRewrite(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         write(os.path.join(self.tmp, "ours.toml"), OURS)
         write(os.path.join(self.tmp, "up.toml"), UPSTREAM)
+        write(os.path.join(self.tmp, "up.lock"), unused_lock([]))  # subtensor's Cargo.lock: no fork
         for path, version in VENDOR.items():
             write(os.path.join(self.tmp, "vendor", path, "Cargo.toml"),
                   f'[package]\nname = "x"\nversion = "{version}"\n')
@@ -182,6 +212,7 @@ class ManifestRewrite(unittest.TestCase):
 
     def common(self, out):
         return ["--ours", os.path.join(self.tmp, "ours.toml"), "--upstream", os.path.join(self.tmp, "up.toml"),
+                "--upstream-lock", os.path.join(self.tmp, "up.lock"),
                 "--sha", NEW, "--vendor", os.path.join(self.tmp, "vendor"), "--out", os.path.join(self.tmp, out)]
 
     def read(self, name):
@@ -233,6 +264,115 @@ class ManifestRewrite(unittest.TestCase):
         self.assertIn("MANIFEST STOP our dependency node-subtensor-runtime is not a crate of subtensor's "
                       "workspace", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "trial.toml")))
+
+    def fork_trial(self, ours, lock):
+        """trial on UP_FORK with our manifest `ours` and subtensor's Cargo.lock `lock`: (result, our new
+        pallet-multisig line or None)."""
+        write(os.path.join(self.tmp, "ours.toml"), ours)
+        write(os.path.join(self.tmp, "up.toml"), UP_FORK)
+        write(os.path.join(self.tmp, "up.lock"), lock)
+        r = self.manifest("trial", *self.common("trial.toml"))
+        if r.returncode != 0:
+            return r, None
+        lines = [ln for ln in self.read("trial.toml").splitlines() if ln.startswith("pallet-multisig = ")]
+        self.assertEqual(len(lines), 1, lines)
+        return r, lines[0]
+
+    def test_the_fork_pin_follows_the_fork_version_of_the_new_revision(self):
+        """cm 16:10Z test 2: the fork's version moved. The pin takes the new one, the rev moves as before,
+        every other dependency line is as without a fork."""
+        moved = UP_LOCK_FORK.replace("41.0.0-subtensor", "42.0.0-subtensor")
+        want = f'pallet-multisig = {{ git = "{ST}", rev = "{NEW}", version = "=42.0.0-subtensor", default-features = false }}'
+        for name, version in (("a fork pin", 'version = "=41.0.0-subtensor", '), ("no version key", ""),
+                              ("a plain version", 'version = "41.0.0", ')):
+            with self.subTest(ours=name):
+                r, line = self.fork_trial(ours_fork(version), moved)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(line, want)
+                self.assertIn(f"FORKS 1 in subtensor's Cargo.lock at {NEW[:12]} pallet-multisig=42.0.0-subtensor; "
+                              "pinned 1, dropped 0\nFORK_PIN pallet-multisig =42.0.0-subtensor\n", r.stdout)
+                head = self.read("trial.toml").split("# ---- subtensor/Cargo.toml")[0]
+                self.assertEqual(head.replace(want + "\n", ""), EXPECTED.split("# ---- subtensor/Cargo.toml")[0])
+
+    def test_with_no_fork_at_the_new_revision_the_fork_pin_is_left_out(self):
+        """cm 16:10Z test 3: no fork at the new revision. A fork pin is left out with one INFO line; a plain
+        version, which pins no fork, stays as it is."""
+        gone = fork_lock(("node-subtensor-runtime", "1.0.0", None, ["pallet-multisig"]),
+                         ("pallet-multisig", "41.0.0", None, []))
+        r, line = self.fork_trial(ours_fork(), gone)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(line, f'pallet-multisig = {{ git = "{ST}", rev = "{NEW}", default-features = false }}')
+        self.assertIn(f"FORKS 0 in subtensor's Cargo.lock at {NEW[:12]}; pinned 0, dropped 1\n"
+                      f"INFO FORK_PIN_DROPPED pallet-multisig: subtensor has no -subtensor fork of it at {NEW[:12]}",
+                      r.stdout)
+        self.assertNotIn("FORK_PIN pallet", r.stdout)
+        r, line = self.fork_trial(ours_fork('version = "41.0.0", '), gone)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(line, f'pallet-multisig = {{ git = "{ST}", rev = "{NEW}", version = "41.0.0", default-features = false }}')
+        self.assertIn("pinned 0, dropped 0\n", r.stdout)
+
+    def test_two_fork_versions_of_one_name_stop_the_rewrite(self):
+        two = UP_LOCK_FORK + fork_lock(("pallet-multisig", "42.0.0-subtensor", None, [])).split("\n", 1)[1]
+        r, line = self.fork_trial(ours_fork(), two)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "MANIFEST STOP subtensor's Cargo.lock lists two -subtensor versions of pallet-multisig "
+                                   "(41.0.0-subtensor and 42.0.0-subtensor): pin it by hand\n")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "trial.toml")))
+
+    def test_the_v502_inputs_of_run_3_give_its_bumped_cargo_toml(self):
+        """cm 16:10Z test 1: run 3's inputs (subtensor v502 5bc718c48d93; tests/fixtures/bump-v502, trimmed to what
+        final reads: subtensor's Cargo.lock to its workspace packages, the trial lock to its unused entries, each
+        vendored manifest to its name and version, subtensor's Cargo.toml without its [package] homepage line,
+        whose host the no-node-address scan does not allow) give run 3's bumped Cargo.toml byte for byte, with
+        the fork pin.
+        Our Cargo.toml with the pin, without it, or with a stale one gives the same file."""
+        fx = lambda *p: os.path.join(FX502, *p)  # noqa: E731
+        with open(fx("ours.toml"), encoding="utf-8") as f:
+            ours = f.read()
+        pin = 'version = "=41.0.0-subtensor", '
+        self.assertEqual(ours.count(pin), 1)
+        with open(fx("expected.toml"), "rb") as f:
+            expected = f.read()
+        for name, text in (("as run 3", ours), ("no pin", ours.replace(pin, "")),
+                           ("a stale pin", ours.replace(pin, 'version = "=40.0.0-subtensor", '))):
+            with self.subTest(ours=name):
+                write(os.path.join(self.tmp, "ours.toml"), text)
+                r = self.manifest("final", "--ours", os.path.join(self.tmp, "ours.toml"), "--upstream", fx("up.toml"),
+                                  "--upstream-lock", fx("up.lock"), "--sha", V502, "--vendor", fx("vendor"),
+                                  "--unused-from", fx("trial.lock"), "--out", os.path.join(self.tmp, "v502.toml"))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                with open(os.path.join(self.tmp, "v502.toml"), "rb") as f:
+                    self.assertEqual(f.read(), expected)
+                self.assertIn("FORKS 1 in subtensor's Cargo.lock at 5bc718c48d93 pallet-multisig=41.0.0-subtensor; "
+                              "pinned 1, dropped 0\nFORK_PIN pallet-multisig =41.0.0-subtensor\n", r.stdout)
+
+    def test_forkcheck_names_a_fork_that_our_lock_does_not_use(self):
+        src = f"git+{ST}?rev={NEW}#{NEW}"
+        good = fork_lock(("demo-replay", "0.0.1", None, ["node-subtensor-runtime", "pallet-multisig"]),
+                         ("node-subtensor-runtime", "1.0.0", src, ["pallet-multisig"]),
+                         ("pallet-multisig", "41.0.0-subtensor", src, []))
+        # cargo took the vendored 41.0.0 for the runtime (a path dependency from a git source matches both)
+        bad = fork_lock(("demo-replay", "0.0.1", None, ["node-subtensor-runtime", "pallet-multisig 41.0.0-subtensor"]),
+                        ("node-subtensor-runtime", "1.0.0", src, ["pallet-multisig 41.0.0"]),
+                        ("pallet-multisig", "41.0.0", src, []), ("pallet-multisig", "41.0.0-subtensor", src, []))
+        write(os.path.join(self.tmp, "up.lock"), UP_LOCK_FORK)
+        for name, lock, rc, out in (
+                ("the fork", good, 0, "FORKCHECK forks=1 edges=1 misses=0 pallet-multisig=41.0.0-subtensor\n"),
+                ("another version", bad, 1, "FORKCHECK forks=1 edges=1 misses=1 pallet-multisig=41.0.0-subtensor\n"
+                 "FORKCHECK MISS node-subtensor-runtime -> pallet-multisig 41.0.0, the fork is 41.0.0-subtensor\n"
+                 "ERROR STOP BUMP_FORK_PIN pallet-multisig: pin pallet-multisig to the fork version in Cargo.toml, "
+                 "then rerun tools/bump.sh\n")):
+            with self.subTest(ours=name):
+                write(os.path.join(self.tmp, "ours.lock"), lock)
+                r = self.manifest("forkcheck", "--upstream-lock", os.path.join(self.tmp, "up.lock"),
+                                  os.path.join(self.tmp, "ours.lock"))
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (rc, out, ""))
+        write(os.path.join(self.tmp, "up.lock"), unused_lock([]))  # no fork: nothing to check
+        r = self.manifest("forkcheck", "--upstream-lock", os.path.join(self.tmp, "up.lock"), os.path.join(self.tmp, "ours.lock"))
+        self.assertEqual((r.returncode, r.stdout), (0, "FORKCHECK forks=0 edges=0 misses=0\n"))
+        r = self.manifest("forkcheck", "--upstream-lock", os.path.join(self.tmp, "missing.lock"), os.path.join(self.tmp, "ours.lock"))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertTrue(r.stdout.startswith("MANIFEST STOP cannot read an input"), r.stdout)
 
     def test_unused_and_lockdiff(self):
         write(os.path.join(self.tmp, "a.lock"), unused_lock([("sc-network", "0.51.1", f"git+{SDK}?rev={SDK_NEW}#x")]))
@@ -434,7 +574,8 @@ FAKE_DOCKER = """#!/bin/sh
 # Stands in for docker: records its arguments. The resolve in the repository adds a line to
 # Cargo.lock (as cargo rewrites it); FAKE_FETCH_FAIL or FAKE_BUILD_FAIL make that resolve or the
 # build fail the way cargo does (FAKE_FETCH_FAIL=quiet: with no output), FAKE_LOCK_UNUSED leaves
-# an unused patch entry in the new lock, and FAKE_BUILD_SLEEP makes the build take that many
+# an unused patch entry in the new lock, FAKE_LOCK_SED edits the new lock with that sed script (as
+# a resolve that took another version), and FAKE_BUILD_SLEEP makes the build take that many
 # seconds after it touched FAKE_MARK. Nothing else changes.
 echo "$*" >> "$FAKE_DOCKER_LOG"
 root=""; prev=""
@@ -446,7 +587,8 @@ case "$*" in
   *"-w /work/. "*"cargo fetch")
     [ -z "${FAKE_FETCH_FAIL:-}" ] || { [ "$FAKE_FETCH_FAIL" = quiet ] || echo "error: failed to select a version (stand-in)"; exit 101; }
     echo "# rewritten by the stand-in resolve" >> "$root/Cargo.lock"
-    [ -z "${FAKE_LOCK_UNUSED:-}" ] || printf '\n[[patch.unused]]\nname = "sc-network"\nversion = "0.51.1"\nsource = "path+stand-in"\n' >> "$root/Cargo.lock" ;;
+    [ -z "${FAKE_LOCK_UNUSED:-}" ] || printf '\n[[patch.unused]]\nname = "sc-network"\nversion = "0.51.1"\nsource = "path+stand-in"\n' >> "$root/Cargo.lock"
+    [ -z "${FAKE_LOCK_SED:-}" ] || sed -i "$FAKE_LOCK_SED" "$root/Cargo.lock" ;;
   *"cargo build "*)
     [ -z "${FAKE_MARK:-}" ] || : > "$FAKE_MARK"
     [ -z "${FAKE_BUILD_SLEEP:-}" ] || sleep "$FAKE_BUILD_SLEEP"
@@ -520,14 +662,15 @@ class BumpRun(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
-    def make(self, hasher="Identity", upstream=UPSTREAM, runtime=None):
-        """The synthetic subtensor commit and our repository; -> the commit id."""
+    def make(self, hasher="Identity", upstream=UPSTREAM, runtime=None, ours=OURS, lock=None):
+        """The synthetic subtensor commit (its Cargo.lock `lock`, by default one with no package of its
+        workspace) and our repository (its Cargo.toml `ours`); -> the commit id."""
         st = self.st = os.path.join(self.tmp, "subtensor")
         make_tree(st, hasher)
         if runtime is not None:
             write(os.path.join(st, "runtime/src/lib.rs"), runtime)
         write(os.path.join(st, "Cargo.toml"), upstream)
-        write(os.path.join(st, "Cargo.lock"), unused_lock([]))
+        write(os.path.join(st, "Cargo.lock"), unused_lock([]) if lock is None else lock)
         for path, version in VENDOR.items():
             write(os.path.join(st, path, "Cargo.toml"), f'[package]\nname = "x"\nversion = "{version}"\n')
         self.git(st, "init", "-q")
@@ -536,7 +679,7 @@ class BumpRun(unittest.TestCase):
         self.sha = self.git(st, "rev-parse", "HEAD")
 
         repo = self.repo = os.path.join(self.tmp, "repo")
-        write(os.path.join(repo, "Cargo.toml"), OURS)
+        write(os.path.join(repo, "Cargo.toml"), ours)
         write(os.path.join(repo, "Cargo.lock"), unused_lock([]))
         os.makedirs(os.path.join(repo, "tools/bump"))
         shutil.copy(os.path.join(REPO, "tools/bump.sh"), os.path.join(repo, "tools/bump.sh"))
@@ -561,7 +704,7 @@ class BumpRun(unittest.TestCase):
         env = dict(os.environ, BUMP_DOCKER=self.docker, BUMP_CARGO_HOME=self.cargo_home,
                    FAKE_DOCKER_LOG=self.docker_log, **extra)
         for k in ("BUMP_LOCK", "FAKE_FETCH_FAIL", "FAKE_BUILD_FAIL", "FAKE_BIN_SPEC", "FAKE_BIN_MODE",
-                  "FAKE_LOCK_UNUSED", "FAKE_BUILD_SLEEP", "FAKE_MARK", "FAKE_RUN_FAIL", "BUMP_UNTIL"):
+                  "FAKE_LOCK_UNUSED", "FAKE_LOCK_SED", "FAKE_BUILD_SLEEP", "FAKE_MARK", "FAKE_RUN_FAIL", "BUMP_UNTIL"):
             if k not in extra:
                 env.pop(k, None)
         if lock == "set":
@@ -727,6 +870,39 @@ class BumpRun(unittest.TestCase):
                 self.assertIn("STEP c ok", out)
                 self.assertIn("BUMP NOTE Cargo.toml and Cargo.lock are restored, byte-equal to before the bump", out)
                 self.assert_unchanged()
+
+    def test_the_fork_pin_moves_with_the_rev_and_the_fork_check_passes(self):
+        """B3 fork pin: our pin on subtensor's fork stays true at the new commit (step c), and after the lock
+        step the runtime uses the fork in our lock as in subtensor's (step d)."""
+        self.make(upstream=UP_FORK, ours=ours_fork(), lock=UP_LOCK_FORK)
+        r, out = self.bump()
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn("FORK_PIN pallet-multisig =41.0.0-subtensor\n", out)
+        step_d = [ln for ln in out.splitlines() if ln.startswith("STEP d ok ")]
+        self.assertEqual(len(step_d), 1, out)
+        self.assertIn("; FORKCHECK forks=1 edges=1 misses=0 pallet-multisig=41.0.0-subtensor; ", step_d[0])
+        with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:
+            self.assertIn(f'pallet-multisig = {{ git = "{ST}", rev = "{self.sha}", version = "=41.0.0-subtensor", '
+                          "default-features = false }\n", f.read())
+
+    def test_a_lock_that_leaves_subtensors_fork_stops_at_step_d_before_the_build_and_restores(self):
+        """cm 16:10Z: a package that uses a -subtensor fork in subtensor's lock but another version of it in ours
+        stops the bump after the lock step, with one ERROR STOP BUMP_FORK_PIN line, before any build."""
+        self.make(upstream=UP_FORK, ours=ours_fork(), lock=UP_LOCK_FORK)
+        r, out = self.bump(FAKE_LOCK_SED='s/"pallet-multisig 41.0.0-subtensor"/"pallet-multisig 41.0.0"/')
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("FORKCHECK MISS node-subtensor-runtime -> pallet-multisig 41.0.0, the fork is 41.0.0-subtensor\n"
+                      "ERROR STOP BUMP_FORK_PIN pallet-multisig: pin pallet-multisig to the fork version in Cargo.toml, "
+                      "then rerun tools/bump.sh\n", out)
+        stops = [ln for ln in out.splitlines() if ln.startswith("BUMP STOP")]
+        self.assertEqual(len(stops), 1, out)
+        self.assertTrue(stops[0].startswith("BUMP STOP at step d: cargo took another version than subtensor's fork of: "
+                                            "pallet-multisig (see "), stops[0])
+        self.assertTrue(stops[0].endswith(f"/target/bump/{self.sha[:12]}/forkcheck.log)"), stops[0])
+        self.assertNotIn("STEP d ok", out)
+        self.assertEqual([c.rsplit(" nice -n 19 ionice -c3 ", 1)[1] for c in self.calls()], ["cargo fetch", "cargo fetch"])
+        self.assertIn("BUMP NOTE Cargo.toml and Cargo.lock are restored, byte-equal to before the bump", out)
+        self.assert_unchanged()
 
     def test_a_closed_output_stops_before_anything_changes(self):
         """Started with its standard output closed, the bump has no copy of it for a stop line, so it

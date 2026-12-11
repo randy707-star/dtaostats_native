@@ -1,0 +1,13 @@
+# Trimmed from run 3's trial Cargo.lock (subtensor 5bc718c48d93): its [[patch.unused]] entries only,
+# the part manifest.py final reads.
+version = 4
+
+[[patch.unused]]
+name = "hickory-proto"
+version = "0.24.4"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+
+[[patch.unused]]
+name = "hickory-proto"
+version = "0.25.2"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"

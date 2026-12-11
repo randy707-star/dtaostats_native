@@ -1,0 +1,4 @@
+# Trimmed from subtensor 5bc718c48d93: the package name and version only.
+[package]
+name = "risc0-circuit-rv32im"
+version = "4.1.0"

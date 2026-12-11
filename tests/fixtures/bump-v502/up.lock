@@ -1,0 +1,1767 @@
+# Trimmed from subtensor's Cargo.lock at 5bc718c48d93 (v502): its packages with no source
+# (subtensor's workspace), name and version only. The fork rule reads only these.
+version = 4
+
+[[package]]
+name = "assets-common"
+version = "0.22.0"
+
+[[package]]
+name = "binary-merkle-tree"
+version = "16.0.0"
+
+[[package]]
+name = "bittensor-core"
+version = "0.1.0"
+
+[[package]]
+name = "bittensor-core-py"
+version = "0.1.0"
+
+[[package]]
+name = "bittensor-core-wasm"
+version = "0.1.0"
+
+[[package]]
+name = "bp-header-chain"
+version = "0.21.0"
+
+[[package]]
+name = "bp-messages"
+version = "0.21.0"
+
+[[package]]
+name = "bp-parachains"
+version = "0.21.0"
+
+[[package]]
+name = "bp-polkadot-core"
+version = "0.21.0"
+
+[[package]]
+name = "bp-relayers"
+version = "0.21.0"
+
+[[package]]
+name = "bp-runtime"
+version = "0.21.0"
+
+[[package]]
+name = "bp-test-utils"
+version = "0.21.0"
+
+[[package]]
+name = "bp-xcm-bridge-hub"
+version = "0.7.0"
+
+[[package]]
+name = "bp-xcm-bridge-hub-router"
+version = "0.18.0"
+
+[[package]]
+name = "bridge-hub-common"
+version = "0.14.0"
+
+[[package]]
+name = "bridge-runtime-common"
+version = "0.22.0"
+
+[[package]]
+name = "cumulus-client-bootnodes"
+version = "0.2.0"
+
+[[package]]
+name = "cumulus-client-cli"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-collator"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-consensus-aura"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-consensus-common"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-consensus-proposer"
+version = "0.20.0"
+
+[[package]]
+name = "cumulus-client-consensus-relay-chain"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-network"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-parachain-inherent"
+version = "0.18.0"
+
+[[package]]
+name = "cumulus-client-pov-recovery"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-client-service"
+version = "0.25.1"
+
+[[package]]
+name = "cumulus-pallet-aura-ext"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-pallet-dmp-queue"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-pallet-parachain-system"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-pallet-parachain-system-proc-macro"
+version = "0.6.0"
+
+[[package]]
+name = "cumulus-pallet-session-benchmarking"
+version = "22.0.0"
+
+[[package]]
+name = "cumulus-pallet-solo-to-para"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-pallet-weight-reclaim"
+version = "0.3.0"
+
+[[package]]
+name = "cumulus-pallet-xcm"
+version = "0.20.0"
+
+[[package]]
+name = "cumulus-pallet-xcmp-queue"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-ping"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-primitives-aura"
+version = "0.18.0"
+
+[[package]]
+name = "cumulus-primitives-core"
+version = "0.19.0"
+
+[[package]]
+name = "cumulus-primitives-parachain-inherent"
+version = "0.19.0"
+
+[[package]]
+name = "cumulus-primitives-proof-size-hostfunction"
+version = "0.13.0"
+
+[[package]]
+name = "cumulus-primitives-storage-weight-reclaim"
+version = "12.0.0"
+
+[[package]]
+name = "cumulus-primitives-utility"
+version = "0.21.0"
+
+[[package]]
+name = "cumulus-relay-chain-inprocess-interface"
+version = "0.25.0"
+
+[[package]]
+name = "cumulus-relay-chain-interface"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-relay-chain-minimal-node"
+version = "0.25.0"
+
+[[package]]
+name = "cumulus-relay-chain-rpc-interface"
+version = "0.24.0"
+
+[[package]]
+name = "cumulus-relay-chain-streams"
+version = "0.2.0"
+
+[[package]]
+name = "cumulus-test-relay-sproof-builder"
+version = "0.20.0"
+
+[[package]]
+name = "ethereum-standards"
+version = "0.1.1"
+
+[[package]]
+name = "evm-gasometer"
+version = "0.43.0"
+
+[[package]]
+name = "fc-api"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fc-aura"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fc-babe"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fc-consensus"
+version = "2.0.0-dev"
+
+[[package]]
+name = "fc-db"
+version = "2.0.0-dev"
+
+[[package]]
+name = "fc-mapping-sync"
+version = "2.0.0-dev"
+
+[[package]]
+name = "fc-rpc"
+version = "2.0.0-dev"
+
+[[package]]
+name = "fc-rpc-core"
+version = "1.1.0-dev"
+
+[[package]]
+name = "fc-storage"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fips204"
+version = "0.4.6"
+
+[[package]]
+name = "fips205"
+version = "0.5.0"
+
+[[package]]
+name = "fork-tree"
+version = "13.0.1"
+
+[[package]]
+name = "fp-account"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fp-consensus"
+version = "2.0.0-dev"
+
+[[package]]
+name = "fp-ethereum"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fp-evm"
+version = "3.0.0-dev"
+
+[[package]]
+name = "fp-rpc"
+version = "3.0.0-dev"
+
+[[package]]
+name = "fp-self-contained"
+version = "1.0.0-dev"
+
+[[package]]
+name = "fp-storage"
+version = "2.0.0"
+
+[[package]]
+name = "frame-benchmarking"
+version = "41.0.1"
+
+[[package]]
+name = "frame-benchmarking-cli"
+version = "49.1.0"
+
+[[package]]
+name = "frame-benchmarking-pallet-pov"
+version = "31.0.0"
+
+[[package]]
+name = "frame-election-provider-solution-type"
+version = "16.1.1"
+
+[[package]]
+name = "frame-election-provider-support"
+version = "41.0.0"
+
+[[package]]
+name = "frame-executive"
+version = "41.0.1"
+
+[[package]]
+name = "frame-metadata-hash-extension"
+version = "0.9.0"
+
+[[package]]
+name = "frame-storage-access-test-runtime"
+version = "0.2.0"
+
+[[package]]
+name = "frame-support"
+version = "41.0.0"
+
+[[package]]
+name = "frame-support-procedural"
+version = "34.0.0"
+
+[[package]]
+name = "frame-support-procedural-core"
+version = "34.0.0"
+
+[[package]]
+name = "frame-support-procedural-tools"
+version = "13.0.1"
+
+[[package]]
+name = "frame-support-procedural-tools-derive"
+version = "12.0.0"
+
+[[package]]
+name = "frame-system"
+version = "41.0.0"
+
+[[package]]
+name = "frame-system-benchmarking"
+version = "41.0.0"
+
+[[package]]
+name = "frame-system-rpc-runtime-api"
+version = "37.0.0"
+
+[[package]]
+name = "frame-try-runtime"
+version = "0.47.0"
+
+[[package]]
+name = "hickory-0244-allocation"
+version = "0.0.0"
+
+[[package]]
+name = "hickory-0252-allocation"
+version = "0.0.0"
+
+[[package]]
+name = "hickory-proto"
+version = "0.24.4"
+
+[[package]]
+name = "hickory-proto"
+version = "0.25.2"
+
+[[package]]
+name = "mmr-gadget"
+version = "46.0.0"
+
+[[package]]
+name = "mmr-rpc"
+version = "41.0.0"
+
+[[package]]
+name = "node-subtensor"
+version = "4.0.0-dev"
+
+[[package]]
+name = "node-subtensor-runtime"
+version = "4.0.0-dev"
+
+[[package]]
+name = "pallet-admin-utils"
+version = "4.0.0-dev"
+
+[[package]]
+name = "pallet-alliance"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-alpha-assets"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-asset-conversion"
+version = "23.0.0"
+
+[[package]]
+name = "pallet-asset-conversion-ops"
+version = "0.9.0"
+
+[[package]]
+name = "pallet-asset-conversion-tx-payment"
+version = "23.0.0"
+
+[[package]]
+name = "pallet-asset-rate"
+version = "20.0.0"
+
+[[package]]
+name = "pallet-asset-rewards"
+version = "0.3.0"
+
+[[package]]
+name = "pallet-asset-tx-payment"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-assets"
+version = "43.0.0"
+
+[[package]]
+name = "pallet-assets-freezer"
+version = "0.8.0"
+
+[[package]]
+name = "pallet-assets-holder"
+version = "0.3.0"
+
+[[package]]
+name = "pallet-atomic-swap"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-aura"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-authority-discovery"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-authorship"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-babe"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-bags-list"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-balances"
+version = "42.0.0"
+
+[[package]]
+name = "pallet-base-fee"
+version = "1.0.0"
+
+[[package]]
+name = "pallet-beefy"
+version = "42.0.0"
+
+[[package]]
+name = "pallet-beefy-mmr"
+version = "42.0.0"
+
+[[package]]
+name = "pallet-bounties"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-bridge-grandpa"
+version = "0.21.0"
+
+[[package]]
+name = "pallet-bridge-messages"
+version = "0.21.0"
+
+[[package]]
+name = "pallet-bridge-parachains"
+version = "0.21.0"
+
+[[package]]
+name = "pallet-bridge-relayers"
+version = "0.21.0"
+
+[[package]]
+name = "pallet-broker"
+version = "0.20.0"
+
+[[package]]
+name = "pallet-child-bounties"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-collator-selection"
+version = "22.0.0"
+
+[[package]]
+name = "pallet-collective"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-collective-content"
+version = "0.19.0"
+
+[[package]]
+name = "pallet-commitments"
+version = "4.0.0-dev"
+
+[[package]]
+name = "pallet-contracts"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-contracts-mock-network"
+version = "18.0.0"
+
+[[package]]
+name = "pallet-contracts-proc-macro"
+version = "23.0.3"
+
+[[package]]
+name = "pallet-contracts-uapi"
+version = "14.0.0"
+
+[[package]]
+name = "pallet-conviction-voting"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-core-fellowship"
+version = "25.0.1"
+
+[[package]]
+name = "pallet-crowdloan"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-delegated-staking"
+version = "8.0.0"
+
+[[package]]
+name = "pallet-democracy"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-dev-mode"
+version = "23.0.0"
+
+[[package]]
+name = "pallet-drand"
+version = "0.0.1"
+
+[[package]]
+name = "pallet-dummy-dim"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-election-provider-multi-block"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-election-provider-multi-phase"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-election-provider-support-benchmarking"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-elections-phragmen"
+version = "42.0.0"
+
+[[package]]
+name = "pallet-ethereum"
+version = "4.0.0-dev"
+
+[[package]]
+name = "pallet-evm"
+version = "6.0.0-dev"
+
+[[package]]
+name = "pallet-evm-chain-id"
+version = "1.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-bls12381"
+version = "1.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-bn128"
+version = "2.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-dispatch"
+version = "2.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-modexp"
+version = "2.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-sha3fips"
+version = "2.0.0-dev"
+
+[[package]]
+name = "pallet-evm-precompile-simple"
+version = "2.0.0-dev"
+
+[[package]]
+name = "pallet-fast-unstake"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-glutton"
+version = "27.0.0"
+
+[[package]]
+name = "pallet-grandpa"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-hashed-accounts"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-hotfix-sufficients"
+version = "1.0.0"
+
+[[package]]
+name = "pallet-identity"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-im-online"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-indices"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-insecure-randomness-collective-flip"
+version = "29.0.0"
+
+[[package]]
+name = "pallet-limit-orders"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-lottery"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-membership"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-message-queue"
+version = "44.0.0"
+
+[[package]]
+name = "pallet-meta-tx"
+version = "0.3.0"
+
+[[package]]
+name = "pallet-migrations"
+version = "11.0.0"
+
+[[package]]
+name = "pallet-mixnet"
+version = "0.17.0"
+
+[[package]]
+name = "pallet-mmr"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-multisig"
+version = "41.0.0-subtensor"
+
+[[package]]
+name = "pallet-multisig"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-nft-fractionalization"
+version = "24.0.0"
+
+[[package]]
+name = "pallet-nfts"
+version = "35.0.0"
+
+[[package]]
+name = "pallet-nis"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-node-authorization"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-nomination-pools"
+version = "39.0.0"
+
+[[package]]
+name = "pallet-nomination-pools-benchmarking"
+version = "39.0.0"
+
+[[package]]
+name = "pallet-nomination-pools-runtime-api"
+version = "37.0.0"
+
+[[package]]
+name = "pallet-offences"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-offences-benchmarking"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-origin-restriction"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-paged-list"
+version = "0.19.0"
+
+[[package]]
+name = "pallet-parameters"
+version = "0.12.0"
+
+[[package]]
+name = "pallet-people"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-pq-keys"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-preimage"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-proxy"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-ranked-collective"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-recovery"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-referenda"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-remark"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-revive"
+version = "0.7.0"
+
+[[package]]
+name = "pallet-revive-fixtures"
+version = "0.4.0"
+
+[[package]]
+name = "pallet-revive-proc-macro"
+version = "0.3.0"
+
+[[package]]
+name = "pallet-revive-uapi"
+version = "0.5.0"
+
+[[package]]
+name = "pallet-root-offences"
+version = "38.0.0"
+
+[[package]]
+name = "pallet-root-testing"
+version = "17.0.0"
+
+[[package]]
+name = "pallet-safe-mode"
+version = "22.0.0"
+
+[[package]]
+name = "pallet-salary"
+version = "26.0.0"
+
+[[package]]
+name = "pallet-scheduler"
+version = "42.0.0"
+
+[[package]]
+name = "pallet-scored-pool"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-session"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-session-benchmarking"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-shield"
+version = "0.0.1"
+
+[[package]]
+name = "pallet-skip-feeless-payment"
+version = "16.0.0"
+
+[[package]]
+name = "pallet-society"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-staking"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-staking-async"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-staking-async-ah-client"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-staking-async-rc-client"
+version = "0.2.0"
+
+[[package]]
+name = "pallet-staking-reward-curve"
+version = "12.0.0"
+
+[[package]]
+name = "pallet-staking-reward-fn"
+version = "23.0.0"
+
+[[package]]
+name = "pallet-staking-runtime-api"
+version = "27.0.0"
+
+[[package]]
+name = "pallet-state-trie-migration"
+version = "46.0.0"
+
+[[package]]
+name = "pallet-statement"
+version = "23.0.0"
+
+[[package]]
+name = "pallet-subtensor"
+version = "4.0.0-dev"
+
+[[package]]
+name = "pallet-subtensor-proxy"
+version = "40.1.0"
+
+[[package]]
+name = "pallet-subtensor-swap"
+version = "0.1.0"
+
+[[package]]
+name = "pallet-subtensor-swap-rpc"
+version = "1.0.0"
+
+[[package]]
+name = "pallet-subtensor-swap-runtime-api"
+version = "1.0.0"
+
+[[package]]
+name = "pallet-subtensor-utility"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-sudo"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-timestamp"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-tips"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-transaction-payment"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-transaction-payment-rpc"
+version = "44.0.0"
+
+[[package]]
+name = "pallet-transaction-payment-rpc-runtime-api"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-transaction-storage"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-treasury"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-tx-pause"
+version = "22.0.0"
+
+[[package]]
+name = "pallet-uniques"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-utility"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-verify-signature"
+version = "0.4.0"
+
+[[package]]
+name = "pallet-vesting"
+version = "41.0.0"
+
+[[package]]
+name = "pallet-whitelist"
+version = "40.0.0"
+
+[[package]]
+name = "pallet-xcm"
+version = "20.1.3"
+
+[[package]]
+name = "pallet-xcm-benchmarks"
+version = "21.0.0"
+
+[[package]]
+name = "pallet-xcm-bridge-hub"
+version = "0.17.0"
+
+[[package]]
+name = "pallet-xcm-bridge-hub-router"
+version = "0.19.0"
+
+[[package]]
+name = "parachains-common"
+version = "22.0.0"
+
+[[package]]
+name = "polkadot-approval-distribution"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-availability-bitfield-distribution"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-availability-distribution"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-availability-recovery"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-cli"
+version = "25.0.0"
+
+[[package]]
+name = "polkadot-collator-protocol"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-core-primitives"
+version = "18.0.0"
+
+[[package]]
+name = "polkadot-dispute-distribution"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-erasure-coding"
+version = "20.0.0"
+
+[[package]]
+name = "polkadot-gossip-support"
+version = "24.0.1"
+
+[[package]]
+name = "polkadot-network-bridge"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-collation-generation"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-approval-voting"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-approval-voting-parallel"
+version = "0.7.0"
+
+[[package]]
+name = "polkadot-node-core-av-store"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-backing"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-bitfield-signing"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-candidate-validation"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-chain-api"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-chain-selection"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-dispute-coordinator"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-parachains-inherent"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-prospective-parachains"
+version = "23.0.0"
+
+[[package]]
+name = "polkadot-node-core-provisioner"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-pvf"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-pvf-checker"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-core-pvf-common"
+version = "20.0.0"
+
+[[package]]
+name = "polkadot-node-core-runtime-api"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-metrics"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-network-protocol"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-primitives"
+version = "20.0.0"
+
+[[package]]
+name = "polkadot-node-subsystem"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-subsystem-types"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-node-subsystem-util"
+version = "24.0.1"
+
+[[package]]
+name = "polkadot-omni-node-lib"
+version = "0.7.0"
+
+[[package]]
+name = "polkadot-overseer"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-parachain-primitives"
+version = "17.0.0"
+
+[[package]]
+name = "polkadot-primitives"
+version = "19.0.0"
+
+[[package]]
+name = "polkadot-rpc"
+version = "25.0.0"
+
+[[package]]
+name = "polkadot-runtime-common"
+version = "20.0.0"
+
+[[package]]
+name = "polkadot-runtime-metrics"
+version = "21.0.0"
+
+[[package]]
+name = "polkadot-runtime-parachains"
+version = "20.0.2"
+
+[[package]]
+name = "polkadot-sdk"
+version = "2506.0.0"
+
+[[package]]
+name = "polkadot-sdk-frame"
+version = "0.10.0"
+
+[[package]]
+name = "polkadot-service"
+version = "25.0.0"
+
+[[package]]
+name = "polkadot-statement-distribution"
+version = "24.0.0"
+
+[[package]]
+name = "polkadot-statement-table"
+version = "20.0.0"
+
+[[package]]
+name = "pq-seed-statement"
+version = "0.1.0"
+
+[[package]]
+name = "precompile-utils"
+version = "0.1.0"
+
+[[package]]
+name = "precompile-utils-macro"
+version = "0.1.0"
+
+[[package]]
+name = "procedural-fork"
+version = "1.10.0-rc3"
+
+[[package]]
+name = "risc0-circuit-rv32im"
+version = "4.1.0"
+
+[[package]]
+name = "risc0-zkvm"
+version = "3.1.0"
+
+[[package]]
+name = "rococo-runtime"
+version = "24.0.1"
+
+[[package]]
+name = "rococo-runtime-constants"
+version = "21.0.0"
+
+[[package]]
+name = "safe-math"
+version = "0.1.0"
+
+[[package]]
+name = "sc-allocator"
+version = "32.0.0"
+
+[[package]]
+name = "sc-authority-discovery"
+version = "0.51.0"
+
+[[package]]
+name = "sc-basic-authorship"
+version = "0.50.0"
+
+[[package]]
+name = "sc-block-builder"
+version = "0.45.0"
+
+[[package]]
+name = "sc-chain-spec"
+version = "44.0.0"
+
+[[package]]
+name = "sc-chain-spec-derive"
+version = "12.0.0"
+
+[[package]]
+name = "sc-cli"
+version = "0.53.1"
+
+[[package]]
+name = "sc-client-api"
+version = "40.0.0"
+
+[[package]]
+name = "sc-client-db"
+version = "0.47.0"
+
+[[package]]
+name = "sc-consensus"
+version = "0.50.0"
+
+[[package]]
+name = "sc-consensus-aura"
+version = "0.51.0"
+
+[[package]]
+name = "sc-consensus-babe"
+version = "0.51.0"
+
+[[package]]
+name = "sc-consensus-babe-rpc"
+version = "0.51.0"
+
+[[package]]
+name = "sc-consensus-beefy"
+version = "30.0.0"
+
+[[package]]
+name = "sc-consensus-beefy-rpc"
+version = "30.0.0"
+
+[[package]]
+name = "sc-consensus-epochs"
+version = "0.50.0"
+
+[[package]]
+name = "sc-consensus-grandpa"
+version = "0.36.0"
+
+[[package]]
+name = "sc-consensus-grandpa-rpc"
+version = "0.36.0"
+
+[[package]]
+name = "sc-consensus-manual-seal"
+version = "0.52.0"
+
+[[package]]
+name = "sc-consensus-slots"
+version = "0.50.0"
+
+[[package]]
+name = "sc-executor"
+version = "0.43.0"
+
+[[package]]
+name = "sc-executor-common"
+version = "0.39.0"
+
+[[package]]
+name = "sc-executor-polkavm"
+version = "0.36.0"
+
+[[package]]
+name = "sc-executor-wasmtime"
+version = "0.39.0"
+
+[[package]]
+name = "sc-informant"
+version = "0.50.0"
+
+[[package]]
+name = "sc-keystore"
+version = "36.0.0"
+
+[[package]]
+name = "sc-mixnet"
+version = "0.21.0"
+
+[[package]]
+name = "sc-network"
+version = "0.51.1"
+
+[[package]]
+name = "sc-network-common"
+version = "0.49.0"
+
+[[package]]
+name = "sc-network-gossip"
+version = "0.51.0"
+
+[[package]]
+name = "sc-network-light"
+version = "0.50.0"
+
+[[package]]
+name = "sc-network-statement"
+version = "0.33.0"
+
+[[package]]
+name = "sc-network-sync"
+version = "0.50.0"
+
+[[package]]
+name = "sc-network-transactions"
+version = "0.50.0"
+
+[[package]]
+name = "sc-network-types"
+version = "0.17.0"
+
+[[package]]
+name = "sc-offchain"
+version = "46.0.0"
+
+[[package]]
+name = "sc-proposer-metrics"
+version = "0.20.0"
+
+[[package]]
+name = "sc-rpc"
+version = "46.0.0"
+
+[[package]]
+name = "sc-rpc-api"
+version = "0.50.0"
+
+[[package]]
+name = "sc-rpc-server"
+version = "23.0.0"
+
+[[package]]
+name = "sc-rpc-spec-v2"
+version = "0.51.0"
+
+[[package]]
+name = "sc-runtime-utilities"
+version = "0.3.0"
+
+[[package]]
+name = "sc-service"
+version = "0.52.0"
+
+[[package]]
+name = "sc-state-db"
+version = "0.39.0"
+
+[[package]]
+name = "sc-statement-store"
+version = "22.0.0"
+
+[[package]]
+name = "sc-storage-monitor"
+version = "0.25.0"
+
+[[package]]
+name = "sc-sync-state-rpc"
+version = "0.51.0"
+
+[[package]]
+name = "sc-sysinfo"
+version = "43.0.0"
+
+[[package]]
+name = "sc-telemetry"
+version = "29.0.0"
+
+[[package]]
+name = "sc-tracing"
+version = "40.0.0"
+
+[[package]]
+name = "sc-tracing-proc-macro"
+version = "11.1.0"
+
+[[package]]
+name = "sc-transaction-pool"
+version = "40.1.0"
+
+[[package]]
+name = "sc-transaction-pool-api"
+version = "40.0.0"
+
+[[package]]
+name = "sc-utils"
+version = "19.0.0"
+
+[[package]]
+name = "share-pool"
+version = "0.1.0"
+
+[[package]]
+name = "slot-range-helper"
+version = "18.0.0"
+
+[[package]]
+name = "snowbridge-core"
+version = "0.14.0"
+
+[[package]]
+name = "sp-api"
+version = "37.0.0"
+
+[[package]]
+name = "sp-api-proc-macro"
+version = "23.0.0"
+
+[[package]]
+name = "sp-application-crypto"
+version = "41.0.0"
+
+[[package]]
+name = "sp-arithmetic"
+version = "27.0.0"
+
+[[package]]
+name = "sp-authority-discovery"
+version = "37.0.0"
+
+[[package]]
+name = "sp-block-builder"
+version = "37.0.0"
+
+[[package]]
+name = "sp-blockchain"
+version = "40.0.0"
+
+[[package]]
+name = "sp-consensus"
+version = "0.43.0"
+
+[[package]]
+name = "sp-consensus-aura"
+version = "0.43.0"
+
+[[package]]
+name = "sp-consensus-babe"
+version = "0.43.0"
+
+[[package]]
+name = "sp-consensus-beefy"
+version = "25.0.0"
+
+[[package]]
+name = "sp-consensus-grandpa"
+version = "24.0.0"
+
+[[package]]
+name = "sp-consensus-slots"
+version = "0.43.0"
+
+[[package]]
+name = "sp-core"
+version = "37.0.0"
+
+[[package]]
+name = "sp-crypto-ec-utils"
+version = "0.16.0"
+
+[[package]]
+name = "sp-crypto-hashing"
+version = "0.1.0"
+
+[[package]]
+name = "sp-crypto-hashing-proc-macro"
+version = "0.1.0"
+
+[[package]]
+name = "sp-database"
+version = "10.0.0"
+
+[[package]]
+name = "sp-debug-derive"
+version = "14.0.0"
+
+[[package]]
+name = "sp-externalities"
+version = "0.30.0"
+
+[[package]]
+name = "sp-genesis-builder"
+version = "0.18.0"
+
+[[package]]
+name = "sp-inherents"
+version = "37.0.0"
+
+[[package]]
+name = "sp-io"
+version = "41.0.1"
+
+[[package]]
+name = "sp-keyring"
+version = "42.0.0"
+
+[[package]]
+name = "sp-keystore"
+version = "0.43.0"
+
+[[package]]
+name = "sp-maybe-compressed-blob"
+version = "11.0.0"
+
+[[package]]
+name = "sp-metadata-ir"
+version = "0.11.0"
+
+[[package]]
+name = "sp-mixnet"
+version = "0.15.0"
+
+[[package]]
+name = "sp-mmr-primitives"
+version = "37.0.0"
+
+[[package]]
+name = "sp-npos-elections"
+version = "37.0.0"
+
+[[package]]
+name = "sp-offchain"
+version = "37.0.0"
+
+[[package]]
+name = "sp-panic-handler"
+version = "13.0.2"
+
+[[package]]
+name = "sp-rpc"
+version = "35.0.0"
+
+[[package]]
+name = "sp-runtime"
+version = "42.0.0"
+
+[[package]]
+name = "sp-runtime-interface"
+version = "30.0.0"
+
+[[package]]
+name = "sp-runtime-interface-proc-macro"
+version = "19.0.0"
+
+[[package]]
+name = "sp-session"
+version = "39.0.0"
+
+[[package]]
+name = "sp-staking"
+version = "39.0.0"
+
+[[package]]
+name = "sp-state-machine"
+version = "0.46.0"
+
+[[package]]
+name = "sp-statement-store"
+version = "21.0.0"
+
+[[package]]
+name = "sp-std"
+version = "14.0.0"
+
+[[package]]
+name = "sp-storage"
+version = "22.0.0"
+
+[[package]]
+name = "sp-timestamp"
+version = "37.0.0"
+
+[[package]]
+name = "sp-tracing"
+version = "17.1.0"
+
+[[package]]
+name = "sp-transaction-pool"
+version = "37.0.0"
+
+[[package]]
+name = "sp-transaction-storage-proof"
+version = "37.0.0"
+
+[[package]]
+name = "sp-trie"
+version = "40.0.0"
+
+[[package]]
+name = "sp-version"
+version = "40.0.0"
+
+[[package]]
+name = "sp-version-proc-macro"
+version = "15.0.0"
+
+[[package]]
+name = "sp-wasm-interface"
+version = "22.0.0"
+
+[[package]]
+name = "sp-weights"
+version = "32.0.0"
+
+[[package]]
+name = "staging-chain-spec-builder"
+version = "12.0.0"
+
+[[package]]
+name = "staging-node-inspect"
+version = "0.29.0"
+
+[[package]]
+name = "staging-parachain-info"
+version = "0.21.0"
+
+[[package]]
+name = "staging-xcm"
+version = "17.0.0"
+
+[[package]]
+name = "staging-xcm-builder"
+version = "21.1.0"
+
+[[package]]
+name = "staging-xcm-executor"
+version = "20.0.1"
+
+[[package]]
+name = "stc-shield"
+version = "0.1.0"
+
+[[package]]
+name = "stp-shield"
+version = "0.1.0"
+
+[[package]]
+name = "substrate-bip39"
+version = "0.6.0"
+
+[[package]]
+name = "substrate-build-script-utils"
+version = "11.0.0"
+
+[[package]]
+name = "substrate-frame-rpc-system"
+version = "45.0.0"
+
+[[package]]
+name = "substrate-prometheus-endpoint"
+version = "0.17.6"
+
+[[package]]
+name = "substrate-state-trie-migration-rpc"
+version = "44.0.0"
+
+[[package]]
+name = "substrate-wasm-builder"
+version = "27.0.0"
+
+[[package]]
+name = "subtensor"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-chain-extensions"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-custom-rpc"
+version = "0.0.2"
+
+[[package]]
+name = "subtensor-custom-rpc-runtime-api"
+version = "0.0.2"
+
+[[package]]
+name = "subtensor-hashed"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-linting"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-macros"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-pq-consensus"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-precompiles"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-runtime-common"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-swap-interface"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-tools"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-transaction-fee"
+version = "0.1.0"
+
+[[package]]
+name = "subtensor-weight-tools"
+version = "0.1.0"
+
+[[package]]
+name = "tracing-gum"
+version = "20.0.0"
+
+[[package]]
+name = "tracing-gum-proc-macro"
+version = "5.0.0"
+
+[[package]]
+name = "w3f-bls"
+version = "0.1.3"
+
+[[package]]
+name = "westend-runtime"
+version = "24.0.1"
+
+[[package]]
+name = "westend-runtime-constants"
+version = "21.0.0"
+
+[[package]]
+name = "xcm-procedural"
+version = "11.0.2"
+
+[[package]]
+name = "xcm-runtime-apis"
+version = "0.8.0"
+
+[[package]]
+name = "xcm-simulator"
+version = "21.0.0"

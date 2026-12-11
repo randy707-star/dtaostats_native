@@ -1,0 +1,4 @@
+# Trimmed from subtensor 5bc718c48d93: the package name and version only.
+[package]
+name = "fips205"
+version = "0.5.0"

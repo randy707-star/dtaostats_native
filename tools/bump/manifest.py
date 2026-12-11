@@ -8,6 +8,14 @@ the new revision; every other line, comment and section stays as it is.
    that subtensor's [workspace.dependencies] also lists (polkadot-sdk crates, substrate-fixed)
    takes subtensor's git URL and pin. A git dependency subtensor does not list follows the
    crates that came from the same source (old URL and pin -> the new one).
+   Subtensor's own forks: a package of subtensor's workspace whose version has a "-subtensor"
+   pre-release (pallet-multisig 41.0.0-subtensor beside the vendored 41.0.0) is read from
+   subtensor's Cargo.lock at the new revision. A dependency of ours on subtensor's repo that names
+   such a package gets version = "=<that version>" (FORK_PIN line), as its rev is rewritten: from a
+   git source a path dependency matches every version of a name, and cargo takes the highest. When
+   subtensor has no fork of it any more, a fork version pin of ours is left out (one INFO
+   FORK_PIN_DROPPED line). A fork that our graph reaches with no line of ours stays a person's
+   edit: after the lock step, forkcheck names it.
 2. The [patch] tables, from the marker comment line to the end of the file. They follow
    subtensor's own [patch] tables, with two changes:
    - an entry that points at a path inside subtensor's repo (its vendor/ crates) points at
@@ -18,15 +26,19 @@ the new revision; every other line, comment and section stays as it is.
 
 Subcommands (Python standard library only, no network):
   vendor-paths --upstream U              the path entries' directories, one per line
-  trial --ours C --upstream U --sha S --vendor V --out F
+  trial --ours C --upstream U --upstream-lock UL --sha S --vendor V --out F
                                          our Cargo.toml with every patch entry (the trial)
-  final --ours C --upstream U --sha S --vendor V --unused-from L --out F
+  final --ours C --upstream U --upstream-lock UL --sha S --vendor V --unused-from L --out F
                                          our new Cargo.toml without the entries L lists unused
   unused <Cargo.lock>                    print the patch entries a lock lists as unused
+  forkcheck --upstream-lock UL <Cargo.lock>
+                                         every package that depends on one of subtensor's forks in
+                                         UL depends on that fork version in our lock too; else one
+                                         "ERROR STOP BUMP_FORK_PIN <name>: ..." line per name, exit 1
   lockdiff <old Cargo.lock> <new Cargo.lock>
                                          package counts: kept, added, removed
-U is subtensor's root Cargo.toml at the new revision, S that revision (40 hex), and V a
-directory holding <path>/Cargo.toml for each path entry (see vendor-paths).
+U is subtensor's root Cargo.toml at the new revision, UL its Cargo.lock, S that revision (40 hex),
+and V a directory holding <path>/Cargo.toml for each path entry (see vendor-paths).
 Exit 0 on success, 1 when the manifest cannot be regenerated safely, 2 when an input cannot be
 read (a missing file, a file that is not TOML); in both cases one line "MANIFEST STOP ..." says why.
 """
@@ -79,6 +91,109 @@ def entry_line(key, spec):
 
 def norm_url(u):
     return u.rstrip("/").removesuffix(".git").lower()
+
+
+# ---- subtensor's forks ------------------------------------------------------------------------
+
+VERSION_RE = re.compile(r'(?<![\w-])(version\s*=\s*)"([^"]*)"')
+
+
+def is_fork_version(v):
+    """True for a version whose pre-release starts with "subtensor" (41.0.0-subtensor): subtensor's own fork."""
+    pre = v.split("+", 1)[0].partition("-")[2]
+    return pre.split(".")[0] == "subtensor"
+
+
+def lock_forks(lock):
+    """{package name: version} of subtensor's own forks in its Cargo.lock: packages of its workspace (no
+    source) whose version is a -subtensor pre-release. One fork version per name, else pin it by hand."""
+    out = {}
+    for p in lock.get("package", []):
+        v = p.get("version", "")
+        if "source" in p or not is_fork_version(v):
+            continue
+        if out.get(p["name"], v) != v:
+            raise Refuse(f"subtensor's Cargo.lock lists two -subtensor versions of {p['name']} "
+                         f"({out[p['name']]} and {v}): pin it by hand")
+        out[p["name"]] = v
+    return out
+
+
+def fork_pin(body, key, pkg, forks, pins, dropped):
+    """The version key of one dependency on subtensor's repo (body = the inside of its inline table):
+    "=<fork version>" when subtensor has its own fork of the package at the new rev; left out when the
+    line pins a fork version and subtensor has no fork of it any more; any other version stays as it is."""
+    ver = VERSION_RE.search(body)
+    if pkg in forks:
+        want = toml_str("=" + forks[pkg])
+        if ver:
+            body = body[:ver.start()] + ver.group(1) + want + body[ver.end():]
+        else:
+            body = re.sub(r'(\brev\s*=\s*"[^"]*")', lambda x: f"{x.group(1)}, version = {want}", body, count=1)
+            if not VERSION_RE.search(body):
+                raise Refuse(f"cannot pin {key} to subtensor's fork {forks[pkg]}: its line has no rev; edit it by hand")
+        pins.append(f"{key} ={forks[pkg]}")
+    elif ver and is_fork_version(ver.group(2).lstrip("=")):
+        cut = re.sub(r',\s*(?<![\w-])version\s*=\s*"[^"]*"', "", body, count=1)
+        if cut == body:
+            cut = re.sub(r'(?<![\w-])version\s*=\s*"[^"]*"\s*,\s*', "", body, count=1)
+        body = cut
+        dropped.append(key)
+    return body
+
+
+def dep_targets(by_name, entry):
+    """The packages of a lock that one entry of a dependencies list names: "name", "name version" or
+    "name version (source)"."""
+    name, _, rest = entry.partition(" ")
+    version, _, source = rest.partition(" ")
+    found = by_name.get(name, [])
+    if version:
+        found = [p for p in found if p.get("version") == version]
+    if source:
+        found = [p for p in found if p.get("source", "") == source.strip("()")]
+    return found
+
+
+def forkcheck(upstream_lock, our_lock):
+    """After the lock step: every package that depends on one of subtensor's forks in subtensor's own
+    Cargo.lock must depend on that fork version in ours too (same package name and version). A miss means
+    cargo took another version of that name (from a git source a path dependency matches every version):
+    one ERROR STOP BUMP_FORK_PIN line per name, exit 1."""
+    up, ours = load_toml(upstream_lock), load_toml(our_lock)
+    forks = lock_forks(up)
+
+    def index(lock):
+        out = {}
+        for p in lock.get("package", []):
+            out.setdefault(p["name"], []).append(p)
+        return out
+
+    up_by, our_by = index(up), index(ours)
+    edges, misses = 0, []
+    for p in up.get("package", []):
+        for entry in p.get("dependencies", []):
+            n = entry.partition(" ")[0]
+            if n not in forks or not any(t.get("version") == forks[n] and "source" not in t
+                                         for t in dep_targets(up_by, entry)):
+                continue
+            for q in our_by.get(p["name"], []):
+                if q.get("version") != p.get("version"):
+                    continue
+                named = [e for e in q.get("dependencies", []) if e.partition(" ")[0] == n]
+                if not named:
+                    continue
+                edges += 1
+                got = sorted({t.get("version") for e in named for t in dep_targets(our_by, e)})
+                if forks[n] not in got:
+                    misses.append((n, p["name"], got))
+    print(f"FORKCHECK forks={len(forks)} edges={edges} misses={len(misses)}"
+          + "".join(f" {n}={v}" for n, v in sorted(forks.items())))
+    for n, parent, got in misses:
+        print(f"FORKCHECK MISS {parent} -> {n} {' '.join(got) or 'none'}, the fork is {forks[n]}")
+    for n in sorted({m[0] for m in misses}):
+        print(f"ERROR STOP BUMP_FORK_PIN {n}: pin {n} to the fork version in Cargo.toml, then rerun tools/bump.sh")
+    return 1 if misses else 0
 
 
 def pin_of(spec):
@@ -152,10 +267,12 @@ def plan_deps(ours, up, sha):
     return st_url, new, notes
 
 
-def rewrite_deps(head, ours, new):
-    """Rewrite the git URL and pin of each dependency line in head (the text above the marker)."""
-    out, table, seen = [], None, set()
+def rewrite_deps(head, ours, new, st_url, forks):
+    """Rewrite the git URL and pin of each dependency line in head (the text above the marker), and the
+    version key of each one on subtensor's repo (fork_pin). -> (text, pin lines, keys whose pin was dropped)."""
+    out, table, seen, pins, dropped = [], None, set(), [], []
     names = {t for t, _ in dep_tables(ours)}
+    specs = {(t, n): s for t, deps in dep_tables(ours) for n, s in deps.items()}
     for ln in head.split("\n"):
         h = re.match(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$", ln)
         if h:
@@ -172,6 +289,10 @@ def rewrite_deps(head, ours, new):
                 body = re.sub(r',\s*\b(rev|tag|branch)\s*=\s*"[^"]*"', "", body, count=1)
             elif kind:
                 body = re.sub(r'(\bgit\s*=\s*"[^"]*")', lambda x: f"{x.group(1)}, {kind} = {toml_str(val)}", body, count=1)
+            if norm_url(url) == norm_url(st_url):
+                spec = specs.get((table, name))
+                pkg = spec.get("package", name) if isinstance(spec, dict) else name
+                body = fork_pin(body, name if table == "dependencies" else f"{table}.{name}", pkg, forks, pins, dropped)
             ln = m.group(1) + name + m.group(3) + body + m.group(5)
             seen.add(name)
         out.append(ln)
@@ -179,7 +300,7 @@ def rewrite_deps(head, ours, new):
     if missing:
         raise Refuse("these git dependencies are not one-line inline tables, edit them by hand: "
                      + ", ".join(missing))
-    return "\n".join(out)
+    return "\n".join(out), pins, dropped
 
 
 # ---- the patch tables ------------------------------------------------------------------------
@@ -322,8 +443,9 @@ def build(a, mode):
     if not re.fullmatch(r"[0-9a-f]{40}", a.sha):
         raise Refuse("the subtensor revision must be a full 40-hex commit id")
     st_url, new, notes = plan_deps(ours, up, a.sha)
+    forks = lock_forks(load_toml(a.upstream_lock))
     head, tail = split_marker(text)
-    head = rewrite_deps(head, ours, new)
+    head, pins, dropped = rewrite_deps(head, ours, new, st_url, forks)
     tables = upstream_patches(up, st_url, a.sha, a.vendor)
     comments = old_comments(tail)
     if mode == "trial":
@@ -348,6 +470,13 @@ def build(a, mode):
           f"path_entries_to_git={sum(1 for _, rows in tables for r in rows if r[4])}")
     if notes:
         print("NOTE registry requirements that differ from subtensor's (left as they are): " + ", ".join(notes))
+    print(f"FORKS {len(forks)} in subtensor's Cargo.lock at {a.sha[:12]}"
+          + "".join(f" {n}={v}" for n, v in sorted(forks.items())) + f"; pinned {len(pins)}, dropped {len(dropped)}")
+    for p in pins:
+        print(f"FORK_PIN {p}")
+    for k in dropped:
+        print(f"INFO FORK_PIN_DROPPED {k}: subtensor has no -subtensor fork of it at {a.sha[:12]}, so its "
+              "fork version pin is left out (its comment lines stay as they are)")
     return 0
 
 
@@ -369,12 +498,15 @@ def main(argv=None):
     v.add_argument("--upstream", required=True)
     for name in ("trial", "final"):
         p = sub.add_parser(name)
-        for opt in ("--ours", "--upstream", "--sha", "--vendor", "--out"):
+        for opt in ("--ours", "--upstream", "--upstream-lock", "--sha", "--vendor", "--out"):
             p.add_argument(opt, required=True)
         if name == "final":
             p.add_argument("--unused-from", required=True)
     u = sub.add_parser("unused")
     u.add_argument("lock")
+    fc = sub.add_parser("forkcheck")
+    fc.add_argument("--upstream-lock", required=True)
+    fc.add_argument("lock")
     d = sub.add_parser("lockdiff")
     d.add_argument("old")
     d.add_argument("new")
@@ -392,6 +524,8 @@ def main(argv=None):
                 print(f"UNUSED {n} {ver} {src.split('#')[0]}")
             print(f"UNUSED_COUNT {len(un)}")
             return 1 if un else 0
+        if a.cmd == "forkcheck":
+            return forkcheck(a.upstream_lock, a.lock)
         return lockdiff(a.old, a.new)
     except Refuse as e:
         print(f"MANIFEST STOP {e}")

@@ -1,0 +1,368 @@
+[package]
+name = "subtensor"
+version = "0.1.0"
+description = "Implementation of the bittensor blockchain"
+authors = ["Substrate DevHub <https://github.com/substrate-developer-hub>"]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+repository = "https://github.com/RaoFoundation/subtensor"
+
+[build-dependencies]
+subtensor-linting = { path = "support/linting", version = "0.1.0" }
+syn = { workspace = true, features = [
+	"full",
+	"visit-mut",
+	"visit",
+	"extra-traits",
+	"parsing",
+] }
+quote.workspace = true
+proc-macro2 = { workspace = true, features = ["span-locations"] }
+walkdir.workspace = true
+rayon = "1.10"
+
+[workspace]
+members = [
+	"common",
+	"node",
+	"pallets/*",
+	"precompiles",
+	"primitives/*",
+	"runtime",
+	"sdk/bittensor-core",
+	"sdk/bittensor-core-py",
+	"sdk/bittensor-core-wasm",
+	"support/*",
+	"chain-extensions",
+]
+exclude = ["eco-tests", "vendor/w3f-bls", "vendor/frontier", "vendor/polkadot-sdk", "vendor/sc-informant", "vendor/fips204", "vendor/fips205", "vendor/risc0-zkvm", "vendor/risc0-circuit-rv32im", "vendor/hickory-dns/hickory-proto-0.24.4", "vendor/hickory-dns/hickory-proto-0.25.2"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(substrate_runtime)'] }
+
+[workspace.lints.clippy]
+arithmetic-side-effects = "deny"
+expect-used = "deny"
+indexing-slicing = "deny"
+manual_inspect = "allow"
+result_large_err = "allow"
+type_complexity = "allow"
+unwrap-used = "deny"
+useless_conversion = "allow"     # until polkadot is patched
+
+[workspace.dependencies]
+pallet-alpha-assets = { path = "pallets/alpha-assets", default-features = false }
+node-subtensor-runtime = { path = "runtime", default-features = false }
+pallet-admin-utils = { path = "pallets/admin-utils", default-features = false }
+pallet-pq-keys = { path = "pallets/pq-keys", default-features = false }
+subtensor-pq-consensus = { path = "vendor/polkadot-sdk/substrate/primitives/pq-consensus", default-features = false }
+pallet-limit-orders = { path = "pallets/limit-orders", default-features = false }
+pallet-commitments = { path = "pallets/commitments", default-features = false }
+pallet-crowdloan = { path = "pallets/crowdloan", default-features = false }
+pallet-subtensor = { path = "pallets/subtensor", default-features = false }
+pallet-subtensor-swap = { path = "pallets/swap", default-features = false }
+pallet-subtensor-swap-runtime-api = { path = "pallets/swap/runtime-api", default-features = false }
+pallet-subtensor-swap-rpc = { path = "pallets/swap/rpc", default-features = false }
+procedural-fork = { path = "support/procedural-fork", default-features = false }
+safe-bigmath = { package = "safe-bigmath", default-features = false, git = "https://github.com/sam0x17/safe-bigmath", rev = "c37eadb7bfafea2ba4d5bf23d58beb4fcd12825b" }
+safe-math = { path = "primitives/safe-math", default-features = false }
+share-pool = { path = "primitives/share-pool", default-features = false }
+subtensor-macros = { path = "support/macros", default-features = false }
+subtensor-custom-rpc = { default-features = false, path = "pallets/subtensor/rpc" }
+subtensor-custom-rpc-runtime-api = { default-features = false, path = "pallets/subtensor/runtime-api" }
+subtensor-precompiles = { default-features = false, path = "precompiles" }
+subtensor-runtime-common = { default-features = false, path = "common" }
+subtensor-hashed = { default-features = false, path = "primitives/hashed" }
+subtensor-swap-interface = { default-features = false, path = "primitives/swap-interface" }
+subtensor-transaction-fee = { default-features = false, path = "pallets/transaction-fee" }
+subtensor-chain-extensions = { default-features = false, path = "chain-extensions" }
+stp-shield = { path = "vendor/polkadot-sdk/substrate/primitives/shield", default-features = false }
+stc-shield = { path = "vendor/polkadot-sdk/substrate/client/shield", default-features = false }
+
+ed25519-dalek = { version = "2.1.0", default-features = false }
+async-trait = "0.1"
+cargo-husky = { version = "1", default-features = false }
+clap = "4.5.4"
+codec = { package = "parity-scale-codec", version = "3.7.5", default-features = false }
+enumflags2 = "0.7.9"
+futures = "0.3.30"
+hex = { version = "0.4", default-features = false }
+hex-literal = "0.4.1"
+impl-trait-for-tuples = "0.2.3"
+jsonrpsee = { version = "0.24.9", default-features = false }
+libsecp256k1 = { version = "0.7.2", default-features = false }
+lencode = "1.2.1"
+log = { version = "0.4.21", default-features = false }
+memmap2 = "0.9.8"
+ndarray = { version = "0.16.1", default-features = false }
+rand = { version = "0.10.0", default-features = false }
+scale-info = { version = "2.11.2", default-features = false }
+serde = { version = "1.0.214", default-features = false }
+serde-tuple-vec-map = { version = "1.0.1", default-features = false }
+serde_bytes = { version = "0.11.14", default-features = false }
+serde_json = { version = "1.0.141", default-features = false }
+serde_with = { version = "3.14.0", default-features = false }
+smallvec = "1.13.2"
+tracing = "0.1"
+tracing-log = "0.2"
+# Keep ANSI sanitization enabled. The patched informant emits plain message fields;
+# the logger still handles timestamp and level colors.
+tracing-subscriber = { version = "=0.3.20" }
+litep2p = { git = "https://github.com/paritytech/litep2p", tag = "v0.7.0", default-features = false }
+syn = { version = "2.0.106", default-features = false }
+quote = { version = "1", default-features = false }
+proc-macro2 = { version = "1", default-features = false }
+walkdir = "2"
+approx = "0.5"
+alloy-primitives = { version = "0.8.23", default-features = false }
+num-traits = { version = "0.2.19", default-features = false }
+semver = "1.0"
+toml_edit = "0.22"
+derive-syn-parse = "0.2"
+Inflector = "0.11"
+cfg-expr = "0.15"
+# use_alloc is required for Itertools::powerset (procedural-fork); it used to
+# be enabled implicitly via feature unification with the duplicated SDK tree.
+itertools = { version = "0.10", default-features = false, features = ["use_alloc"] }
+macro_magic = { version = "0.5", default-features = false }
+frame-support-procedural-tools = { version = "10.0.0", default-features = false }
+proc-macro-warning = { version = "1", default-features = false }
+expander = "2"
+ahash = { version = "0.8", default-features = false }
+regex = { version = "1.11.1", default-features = false }
+ethereum = { version = "0.18.2", default-features = false }
+num_enum = { version = "0.7.4", default-features = false }
+environmental = { version = "1.1.4", default-features = false }
+tokio = { version = "1.38", default-features = false }
+
+# Polkadot SDK
+# Vendored from RaoFoundation/polkadot-sdk at rev d81dd1696de3f17962fa158a9b2edcd715bc0087.
+# `sc-informant` inside vendor/polkadot-sdk redirects to vendor/sc-informant to preserve
+# the tracing-subscriber 0.3.20 log-formatting fix.
+frame = { package = "polkadot-sdk-frame", path = "vendor/polkadot-sdk/substrate/frame", default-features = false }
+frame-support = { path = "vendor/polkadot-sdk/substrate/frame/support", default-features = false }
+frame-system = { path = "vendor/polkadot-sdk/substrate/frame/system", default-features = false }
+frame-executive = { path = "vendor/polkadot-sdk/substrate/frame/executive", default-features = false }
+frame-system-rpc-runtime-api = { path = "vendor/polkadot-sdk/substrate/frame/system/rpc/runtime-api", default-features = false }
+frame-system-benchmarking = { path = "vendor/polkadot-sdk/substrate/frame/system/benchmarking", default-features = false }
+frame-try-runtime = { path = "vendor/polkadot-sdk/substrate/frame/try-runtime", default-features = false }
+frame-benchmarking = { path = "vendor/polkadot-sdk/substrate/frame/benchmarking", default-features = false }
+frame-benchmarking-cli = { path = "vendor/polkadot-sdk/substrate/utils/frame/benchmarking-cli", default-features = false }
+frame-metadata-hash-extension = { path = "vendor/polkadot-sdk/substrate/frame/metadata-hash-extension", default-features = false }
+frame-metadata = { version = "23.0.0", default-features = false }
+
+pallet-subtensor-proxy = { path = "pallets/proxy", default-features = false }
+pallet-subtensor-utility = { path = "pallets/utility", default-features = false }
+pallet-babe = { path = "vendor/polkadot-sdk/substrate/frame/babe", default-features = false }
+pallet-aura = { path = "vendor/polkadot-sdk/substrate/frame/aura", default-features = false }
+pallet-balances = { path = "vendor/polkadot-sdk/substrate/frame/balances", default-features = false }
+pallet-grandpa = { path = "vendor/polkadot-sdk/substrate/frame/grandpa", default-features = false }
+pallet-insecure-randomness-collective-flip = { path = "vendor/polkadot-sdk/substrate/frame/insecure-randomness-collective-flip", default-features = false }
+pallet-multisig = { path = "pallets/multisig", default-features = false }
+pallet-preimage = { path = "vendor/polkadot-sdk/substrate/frame/preimage", default-features = false }
+pallet-safe-mode = { path = "vendor/polkadot-sdk/substrate/frame/safe-mode", default-features = false }
+pallet-scheduler = { path = "vendor/polkadot-sdk/substrate/frame/scheduler", default-features = false }
+pallet-sudo = { path = "vendor/polkadot-sdk/substrate/frame/sudo", default-features = false }
+pallet-timestamp = { path = "vendor/polkadot-sdk/substrate/frame/timestamp", default-features = false }
+pallet-transaction-payment = { path = "vendor/polkadot-sdk/substrate/frame/transaction-payment", default-features = false }
+pallet-transaction-payment-rpc = { path = "vendor/polkadot-sdk/substrate/frame/transaction-payment/rpc", default-features = false }
+pallet-transaction-payment-rpc-runtime-api = { path = "vendor/polkadot-sdk/substrate/frame/transaction-payment/rpc/runtime-api", default-features = false }
+pallet-root-testing = { path = "vendor/polkadot-sdk/substrate/frame/root-testing", default-features = false }
+pallet-contracts = { path = "vendor/polkadot-sdk/substrate/frame/contracts", default-features = false }
+
+# NPoS
+frame-election-provider-support = { path = "vendor/polkadot-sdk/substrate/frame/election-provider-support", default-features = false }
+pallet-authority-discovery = { path = "vendor/polkadot-sdk/substrate/frame/authority-discovery", default-features = false }
+pallet-authorship = { path = "vendor/polkadot-sdk/substrate/frame/authorship", default-features = false }
+pallet-bags-list = { path = "vendor/polkadot-sdk/substrate/frame/bags-list", default-features = false }
+pallet-election-provider-multi-phase = { path = "vendor/polkadot-sdk/substrate/frame/election-provider-multi-phase", default-features = false }
+pallet-fast-unstake = { path = "vendor/polkadot-sdk/substrate/frame/fast-unstake", default-features = false }
+pallet-nomination-pools = { path = "vendor/polkadot-sdk/substrate/frame/nomination-pools", default-features = false }
+pallet-nomination-pools-runtime-api = { path = "vendor/polkadot-sdk/substrate/frame/nomination-pools/runtime-api", default-features = false }
+pallet-session = { path = "vendor/polkadot-sdk/substrate/frame/session", default-features = false }
+pallet-staking = { path = "vendor/polkadot-sdk/substrate/frame/staking", default-features = false }
+pallet-staking-runtime-api = { path = "vendor/polkadot-sdk/substrate/frame/staking/runtime-api", default-features = false }
+pallet-staking-reward-fn = { path = "vendor/polkadot-sdk/substrate/frame/staking/reward-fn", default-features = false }
+pallet-staking-reward-curve = { path = "vendor/polkadot-sdk/substrate/frame/staking/reward-curve", default-features = false }
+pallet-offences = { path = "vendor/polkadot-sdk/substrate/frame/offences", default-features = false }
+
+sc-basic-authorship = { path = "vendor/polkadot-sdk/substrate/client/basic-authorship", default-features = false }
+sc-cli = { path = "vendor/polkadot-sdk/substrate/client/cli", default-features = false }
+sc-client-api = { path = "vendor/polkadot-sdk/substrate/client/api", default-features = false }
+sc-consensus = { path = "vendor/polkadot-sdk/substrate/client/consensus/common", default-features = false }
+sc-consensus-aura = { path = "vendor/polkadot-sdk/substrate/client/consensus/aura", default-features = false }
+sc-consensus-babe = { path = "vendor/polkadot-sdk/substrate/client/consensus/babe", default-features = false }
+sc-consensus-babe-rpc = { path = "vendor/polkadot-sdk/substrate/client/consensus/babe/rpc", default-features = false }
+sc-consensus-grandpa = { path = "vendor/polkadot-sdk/substrate/client/consensus/grandpa", default-features = false }
+sc-consensus-grandpa-rpc = { path = "vendor/polkadot-sdk/substrate/client/consensus/grandpa/rpc", default-features = false }
+sc-consensus-epochs = { path = "vendor/polkadot-sdk/substrate/client/consensus/epochs", default-features = false }
+sc-chain-spec-derive = { path = "vendor/polkadot-sdk/substrate/client/chain-spec/derive", default-features = false }
+sc-chain-spec = { path = "vendor/polkadot-sdk/substrate/client/chain-spec", default-features = false }
+sc-consensus-slots = { path = "vendor/polkadot-sdk/substrate/client/consensus/slots", default-features = false }
+sc-executor = { path = "vendor/polkadot-sdk/substrate/client/executor", default-features = false }
+sc-keystore = { path = "vendor/polkadot-sdk/substrate/client/keystore", default-features = false }
+sc-network = { path = "vendor/polkadot-sdk/substrate/client/network", default-features = false }
+sc-offchain = { path = "vendor/polkadot-sdk/substrate/client/offchain", default-features = false }
+sc-rpc = { path = "vendor/polkadot-sdk/substrate/client/rpc", default-features = false }
+sc-rpc-api = { path = "vendor/polkadot-sdk/substrate/client/rpc-api", default-features = false }
+sc-service = { path = "vendor/polkadot-sdk/substrate/client/service", default-features = false }
+sc-telemetry = { path = "vendor/polkadot-sdk/substrate/client/telemetry", default-features = false }
+sc-transaction-pool = { path = "vendor/polkadot-sdk/substrate/client/transaction-pool", default-features = false }
+sc-transaction-pool-api = { path = "vendor/polkadot-sdk/substrate/client/transaction-pool/api", default-features = false }
+sc-consensus-manual-seal = { path = "vendor/polkadot-sdk/substrate/client/consensus/manual-seal", default-features = false }
+sc-network-sync = { path = "vendor/polkadot-sdk/substrate/client/network/sync", default-features = false }
+
+sp-api = { path = "vendor/polkadot-sdk/substrate/primitives/api", default-features = false }
+sp-authority-discovery = { path = "vendor/polkadot-sdk/substrate/primitives/authority-discovery", default-features = false }
+sp-arithmetic = { path = "vendor/polkadot-sdk/substrate/primitives/arithmetic", default-features = false }
+sp-block-builder = { path = "vendor/polkadot-sdk/substrate/primitives/block-builder", default-features = false }
+sp-blockchain = { path = "vendor/polkadot-sdk/substrate/primitives/blockchain", default-features = false }
+sp-staking = { path = "vendor/polkadot-sdk/substrate/primitives/staking", default-features = false }
+sp-consensus = { path = "vendor/polkadot-sdk/substrate/primitives/consensus/common", default-features = false }
+sp-consensus-aura = { path = "vendor/polkadot-sdk/substrate/primitives/consensus/aura", default-features = false }
+sp-consensus-babe = { path = "vendor/polkadot-sdk/substrate/primitives/consensus/babe", default-features = false }
+sp-consensus-slots = { path = "vendor/polkadot-sdk/substrate/primitives/consensus/slots", default-features = false }
+sp-npos-elections = { path = "vendor/polkadot-sdk/substrate/primitives/npos-elections", default-features = false }
+sp-consensus-grandpa = { path = "vendor/polkadot-sdk/substrate/primitives/consensus/grandpa", default-features = false }
+sp-genesis-builder = { path = "vendor/polkadot-sdk/substrate/primitives/genesis-builder", default-features = false }
+sp-core = { path = "vendor/polkadot-sdk/substrate/primitives/core", default-features = false }
+sp-inherents = { path = "vendor/polkadot-sdk/substrate/primitives/inherents", default-features = false }
+sp-io = { path = "vendor/polkadot-sdk/substrate/primitives/io", default-features = false }
+sp-keyring = { path = "vendor/polkadot-sdk/substrate/primitives/keyring", default-features = false }
+sp-offchain = { path = "vendor/polkadot-sdk/substrate/primitives/offchain", default-features = false }
+sp-rpc = { path = "vendor/polkadot-sdk/substrate/primitives/rpc", default-features = false }
+sp-runtime = { path = "vendor/polkadot-sdk/substrate/primitives/runtime", default-features = false }
+sp-session = { path = "vendor/polkadot-sdk/substrate/primitives/session", default-features = false }
+sp-std = { path = "vendor/polkadot-sdk/substrate/primitives/std", default-features = false }
+sp-storage = { path = "vendor/polkadot-sdk/substrate/primitives/storage", default-features = false }
+sp-timestamp = { path = "vendor/polkadot-sdk/substrate/primitives/timestamp", default-features = false }
+sp-tracing = { path = "vendor/polkadot-sdk/substrate/primitives/tracing", default-features = false }
+sp-transaction-pool = { path = "vendor/polkadot-sdk/substrate/primitives/transaction-pool", default-features = false }
+sp-version = { path = "vendor/polkadot-sdk/substrate/primitives/version", default-features = false }
+sp-weights = { path = "vendor/polkadot-sdk/substrate/primitives/weights", default-features = false }
+sp-crypto-hashing = { path = "vendor/polkadot-sdk/substrate/primitives/crypto/hashing", default-features = false }
+sp-application-crypto = { path = "vendor/polkadot-sdk/substrate/primitives/application-crypto", default-features = false }
+sp-debug-derive = { path = "vendor/polkadot-sdk/substrate/primitives/debug-derive", default-features = false }
+sp-externalities = { path = "vendor/polkadot-sdk/substrate/primitives/externalities", default-features = false }
+sp-runtime-interface = { path = "vendor/polkadot-sdk/substrate/primitives/runtime-interface", default-features = false }
+
+substrate-bip39 = { path = "vendor/polkadot-sdk/substrate/utils/substrate-bip39", default-features = false }
+substrate-build-script-utils = { path = "vendor/polkadot-sdk/substrate/utils/build-script-utils", default-features = false }
+substrate-fixed = { git = "https://github.com/encointer/substrate-fixed.git", tag = "v0.6.0", default-features = false }
+substrate-frame-rpc-system = { path = "vendor/polkadot-sdk/substrate/utils/frame/rpc/system", default-features = false }
+substrate-wasm-builder = { path = "vendor/polkadot-sdk/substrate/utils/wasm-builder", default-features = false }
+substrate-prometheus-endpoint = { path = "vendor/polkadot-sdk/substrate/utils/prometheus", default-features = false }
+
+polkadot-sdk = { path = "vendor/polkadot-sdk/umbrella", default-features = false }
+
+runtime-common = { package = "polkadot-runtime-common", path = "vendor/polkadot-sdk/polkadot/runtime/common", default-features = false }
+
+# Frontier
+# Vendored via `git subtree` from RaoFoundation/frontier
+# (branch polkadot-stable2506-2-otf-get-call-indices-metadata, rev d553a1155).
+# BLS12-381 final EIP-2537: feat/bls12-381-eip2537, rev 65a27653.
+# Update with:
+#   git subtree pull --prefix vendor/frontier https://github.com/RaoFoundation/frontier <rev> --squash
+fp-evm = { path = "vendor/frontier/primitives/evm", default-features = false }
+fp-rpc = { path = "vendor/frontier/primitives/rpc", default-features = false }
+fp-self-contained = { path = "vendor/frontier/primitives/self-contained", default-features = false }
+fp-account = { path = "vendor/frontier/primitives/account", default-features = false }
+fc-storage = { path = "vendor/frontier/client/storage", default-features = false }
+fc-db = { path = "vendor/frontier/client/db", default-features = false }
+fc-consensus = { path = "vendor/frontier/client/consensus", default-features = false }
+fp-consensus = { path = "vendor/frontier/primitives/consensus", default-features = false }
+fp-dynamic-fee = { path = "vendor/frontier/primitives/dynamic-fee", default-features = false }
+fc-api = { path = "vendor/frontier/client/api", default-features = false }
+fc-rpc = { path = "vendor/frontier/client/rpc", default-features = false }
+fc-rpc-core = { path = "vendor/frontier/client/rpc-core", default-features = false }
+fc-aura = { path = "vendor/frontier/client/aura", default-features = false }
+fc-babe = { path = "vendor/frontier/client/babe", default-features = false }
+fc-mapping-sync = { path = "vendor/frontier/client/mapping-sync", default-features = false }
+precompile-utils = { path = "vendor/frontier/precompiles", default-features = false }
+
+# Frontier FRAME
+pallet-base-fee = { path = "vendor/frontier/frame/base-fee", default-features = false }
+pallet-dynamic-fee = { path = "vendor/frontier/frame/dynamic-fee", default-features = false }
+pallet-ethereum = { path = "vendor/frontier/frame/ethereum", default-features = false }
+pallet-evm = { path = "vendor/frontier/frame/evm", default-features = false }
+pallet-evm-precompile-dispatch = { path = "vendor/frontier/frame/evm/precompile/dispatch", default-features = false }
+pallet-evm-chain-id = { path = "vendor/frontier/frame/evm-chain-id", default-features = false }
+pallet-evm-precompile-modexp = { path = "vendor/frontier/frame/evm/precompile/modexp", default-features = false }
+pallet-evm-precompile-sha3fips = { path = "vendor/frontier/frame/evm/precompile/sha3fips", default-features = false }
+pallet-evm-precompile-simple = { path = "vendor/frontier/frame/evm/precompile/simple", default-features = false }
+pallet-evm-precompile-bn128 = { path = "vendor/frontier/frame/evm/precompile/bn128", default-features = false }
+pallet-evm-precompile-bls12381 = { path = "vendor/frontier/frame/evm/precompile/bls12381", default-features = false }
+pallet-hotfix-sufficients = { path = "vendor/frontier/frame/hotfix-sufficients", default-features = false }
+
+#DRAND
+pallet-drand = { path = "pallets/drand", default-features = false }
+sp-crypto-ec-utils = { path = "vendor/polkadot-sdk/substrate/primitives/crypto/ec-utils", default-features = false }
+sp-keystore = { path = "vendor/polkadot-sdk/substrate/primitives/keystore", default-features = false }
+w3f-bls = { path = "vendor/w3f-bls", default-features = false }
+ark-crypto-primitives = { version = "0.4.0", default-features = false }
+ark-scale = { version = "0.0.11", default-features = false }
+ark-bls12-381 = { version = "0.4.0", default-features = false }
+ark-serialize = { version = "0.4.0", default-features = false }
+ark-ff = { version = "0.4.0", default-features = false }
+ark-ec = { version = "0.4.0", default-features = false }
+ark-std = { version = "0.4.0", default-features = false }
+anyhow = { version = "1.0.81", default-features = false }
+sha2 = { version = "0.10.8", default-features = false }
+rand_chacha = { version = "0.3.1", default-features = false }
+tle = { git = "https://github.com/ideal-lab5/timelock", rev = "5416406cfd32799e31e1795393d4916894de4468", default-features = false }
+
+pallet-shield = { path = "pallets/shield", default-features = false }
+ml-kem = { version = "0.2.2", default-features = false }
+chacha20poly1305 = { version = "0.10", default-features = false }
+blake2 = "0.10.6"
+insta = "1.41"
+rstest = "0.27.0"
+
+# Primitives
+
+[profile.release]
+panic = "unwind"
+
+[profile.test]
+opt-level = 3
+
+[profile.production]
+inherits = "release"
+lto = true
+codegen-units = 1
+
+[features]
+default = []
+pow-faucet = []
+
+[patch.crates-io]
+# RISC Zero 3.1 verification-only builds unnecessarily pull std-only execution/proving
+# dependencies into bare-Wasm runtimes. In addition to manifest feature gating (removing
+# `rzup`, gating Groth16 proving behind `groth16-prove`, excluding `.cargo_vcs_info.json`,
+# and updating `addr2line`/`object`), these vendored crates carry audited Rust source
+# patches:
+# - `vendor/risc0-zkvm/src/receipt/merkle.rs`: validates Baby Bear digest field bounds on
+#   the leaf and every sibling in `MerkleProof::verify`.
+# - `vendor/risc0-zkvm/src/host/server/session.rs`: creates `FileSegmentRef` temp files
+#   with mode `0o600` and zero-overwrites + unlinks them on `Drop`.
+# - `vendor/risc0-zkvm/src/host/{client/prove/mod.rs,server/exec/gdb.rs,server/prove/mod.rs}`:
+#   removes `rzup` lookups and gates Groth16 proving behind `groth16-prove`.
+# - `vendor/risc0-circuit-rv32im/src/execute/executor.rs`: gates `RISC0_DUMP_PATH` /
+#   witness segment dumps behind `witgen_debug`.
+risc0-zkvm = { path = "vendor/risc0-zkvm" }
+risc0-circuit-rv32im = { path = "vendor/risc0-circuit-rv32im" }
+evm-gasometer = { path = "vendor/evm-gasometer" }
+fips204 = { path = "vendor/fips204" }
+fips205 = { path = "vendor/fips205" }
+w3f-bls = { path = "vendor/w3f-bls" }
+zstd-sys = { git = "https://github.com/gztensor/zstd-sys" }
+zstd-safe = { git = "https://github.com/gztensor/zstd-safe", rev = "42cc34ef6abe5d35d982f6afefb5d7e4e69f5f18" }
+# Backport the upstream bounded-allocation fix for RUSTSEC-2026-0491 to both
+# versions pinned by libp2p and litep2p; upstream 280c0e5c4e3002d73ba0762835ef82272d1d33a6.
+hickory-proto-0244 = { path = "vendor/hickory-dns/hickory-proto-0.24.4", package = "hickory-proto" }
+hickory-proto-0252 = { path = "vendor/hickory-dns/hickory-proto-0.25.2", package = "hickory-proto" }
