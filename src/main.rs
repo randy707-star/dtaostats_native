@@ -748,6 +748,15 @@ fn report_val(name: &str, raw: &Option<Vec<u8>>) -> Value {
     }
 }
 
+/// The step's AUTHOR line (B3 K1), in plain values so that a check can match its exact form: is_stand_in is true
+/// only when the block author resolves to the harness stand-in AURA_KEY (an author that does not resolve is not
+/// the stand-in). tests/golden.sh and tools/bump/record-golden.sh require
+/// "AUTHOR resolves=true is_stand_in=true block_number=<B+1>": else the replayed block pays its sale fees another
+/// way than the chain does (the spec 500 Aura codec: the harness write must be in the runtime's own AuthorityId).
+fn author_line(resolves: bool, is_stand_in: bool, number: impl std::fmt::Display) -> String {
+    format!("AUTHOR resolves={resolves} is_stand_in={is_stand_in} block_number={number}")
+}
+
 fn cmd_step(seed_path: &str, label: &str, outdir: &str, decls_path: Option<&str>) {
     let t_all = Instant::now();
     let out = |name: String| Path::new(outdir).join(name);
@@ -841,8 +850,8 @@ fn cmd_step(seed_path: &str, label: &str, outdir: &str, decls_path: Option<&str>
     }
     println!("EPOCH_EVENTS count={}", epoch_lines.len());
     write_new(&out(format!("s3-events-{label}.log")), events_dbg.as_bytes());
-    let author_ok = author.as_ref().map(|a| <AccountId32 as AsRef<[u8; 32]>>::as_ref(a) == &AURA_KEY);
-    println!("AUTHOR resolves={} is_stand_in={author_ok:?} block_number={number}", author.is_some());
+    let is_stand_in = author.as_ref().is_some_and(|a| <AccountId32 as AsRef<[u8; 32]>>::as_ref(a) == &AURA_KEY);
+    println!("{}", author_line(author.is_some(), is_stand_in, number));
     println!(
         "EMIT_SET size={} (pre-step size={}, same={}) source=pallets/subtensor/src/coinbase/subnet_emissions.rs:21 get_subnets_to_emit_to",
         emit_post.len(),
@@ -1804,4 +1813,23 @@ fn main() {
         }
     }
     log::logger().flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::author_line;
+
+    #[test]
+    fn the_author_line_reads_true_for_the_stand_in() {
+        let line = author_line(true, true, 9_693_198u32);
+        assert_eq!(line, "AUTHOR resolves=true is_stand_in=true block_number=9693198");
+    }
+
+    #[test]
+    fn the_author_line_reads_false_for_another_author_or_none() {
+        let other = author_line(true, false, 9_693_198u32);
+        assert_eq!(other, "AUTHOR resolves=true is_stand_in=false block_number=9693198");
+        let none = author_line(false, false, 9_693_198u32);
+        assert_eq!(none, "AUTHOR resolves=false is_stand_in=false block_number=9693198");
+    }
 }

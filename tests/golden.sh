@@ -9,7 +9,10 @@
 #      seed's own spec_version is passed as --spec; without it, verify.py takes the spec from the
 #      seed;
 #   4. when the fixture has a STEP_PINS line, require the sha12 of the step's s3-terms file and of
-#      its s3-runtime log to equal that line's pins.
+#      its s3-runtime log to equal that line's pins;
+#   5. require the step's line "AUTHOR resolves=true is_stand_in=true block_number=<B+1>" once:
+#      the block author is the harness stand-in (B3 K1: from spec 500 the harness writes the Aura
+#      authority in the runtime's own AuthorityId; in any other form the author may not resolve).
 # Steps 1 and 3 run under unshare -rn (a new network namespace with no route). Where the kernel
 # does not permit unshare (as inside a container), they run only if this network namespace
 # already has no interface but loopback (as under docker --network none). Anywhere else nothing
@@ -90,6 +93,9 @@ while IFS='|' read -r name b pin want; do
   [ -f "$out/s3-runtime-$name.log" ] && lsha=$(sha12 "$out/s3-runtime-$name.log")
   step_pins=yes
   if [ "$tpin" != - ] && { [ "$tsha" != "$tpin" ] || [ "$lsha" != "$lpin" ]; }; then step_pins=no; fi
+  author=no
+  want_author="AUTHOR resolves=true is_stand_in=true block_number=$((b + 1))"
+  [ "$(grep -cxF -- "$want_author" "$out/step.log")" = 1 ] && author=yes
   verify_rc=-; last=-
   if [ "$step_rc" -eq 0 ] && [ "$sha" = "$pin" ]; then
     # shellcheck disable=SC2086
@@ -98,14 +104,14 @@ while IFS='|' read -r name b pin want; do
     last=$(tail -n 1 "$out/verify.log")
   fi
   if [ "$step_rc" -eq 0 ] && [ "$sha" = "$pin" ] && [ "$verify_rc" = 0 ] && [ "$last" = "$want" ] \
-     && [ "$step_pins" = yes ]; then
+     && [ "$step_pins" = yes ] && [ "$author" = yes ]; then
     verdict=PASS; passed=$((passed + 1))
     sed 's/^/  | /' "$out/verify.log"
     rm -rf "$out"
   else
     verdict="FAIL (outputs kept in $out)"
   fi
-  echo "GOLDEN $name spec=${fspec:-?}${RUN_ENV:+ (run with $RUN_ENV)} B=$b step_rc=$step_rc candidate_sha12=$sha pin=$pin verify_rc=$verify_rc last_line_expected=$([ "$last" = "$want" ] && echo yes || echo no) terms_sha12=$tsha terms_pin=$tpin runtime_log_sha12=$lsha log_pin=$lpin -> $verdict"
+  echo "GOLDEN $name spec=${fspec:-?}${RUN_ENV:+ (run with $RUN_ENV)} B=$b step_rc=$step_rc candidate_sha12=$sha pin=$pin verify_rc=$verify_rc last_line_expected=$([ "$last" = "$want" ] && echo yes || echo no) terms_sha12=$tsha terms_pin=$tpin runtime_log_sha12=$lsha log_pin=$lpin author_stand_in=$author -> $verdict"
 done <<EOF
 $FIXTURES
 EOF

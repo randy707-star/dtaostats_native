@@ -15,7 +15,7 @@
     overwrites the copies kept from before;
   - record-golden.sh has no default node and no default decls, its --plan reaches no node, and
     with a stand-in recorder, binary and checker it records, seals, replays, checks and pins in
-    that order.
+    that order; a replay whose AUTHOR line is not the stand-in's (B3 K1) stops before the pin.
 Nothing here opens a socket. tests/run.sh runs this file under unshare -rn (a new network
 namespace with no route), so a mistake could not reach a node either.
 
@@ -1220,13 +1220,14 @@ print(f"FIXTURE OK block={block}")
 
 FAKE_BIN = """#!/bin/sh
 # Stands in for the replay binary: `version`, and `step <seed> <label> <outdir>`, which notes
-# whether the child was sealed.
+# whether the child was sealed and prints the AUTHOR line (FAKE_AUTHOR_LINE replaces it).
 if [ "$1" = version ]; then echo '{"spec_name": "node-subtensor", "spec_version": 498}'; exit 0; fi
 [ "$1" = step ] || exit 2
 dir=$(dirname "$2")
 state=open
 for c in "$dir"/child-*.json; do [ "$(stat -c %a "$c")" = 0 ] && state=sealed; done
 printf '{"label": "%s", "child_at_step": "%s"}\\n' "$3" "$state" > "$4/candidate-$3.json"
+echo "${FAKE_AUTHOR_LINE-AUTHOR resolves=true is_stand_in=true block_number=501}"
 """
 
 FAKE_VERIFY = """#!/usr/bin/env python3
@@ -1338,6 +1339,31 @@ class RecordGolden(unittest.TestCase):
         r = self.record("--name", "golden.", "--decls-from", self.decls)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("PINNED golden.|500|", r.stdout)
+
+    def test_a_replay_whose_author_is_not_the_stand_in_stops_before_the_pin(self):
+        # B3 K1: the AUTHOR line must read exactly "resolves=true is_stand_in=true" at B+1, else step 4 stops.
+        with open(os.path.join(self.root, "tests/golden.sh"), encoding="utf-8") as f:
+            before = f.read()
+        for name, line in (("golden4", "AUTHOR resolves=true is_stand_in=false block_number=501"),
+                           ("golden5", "AUTHOR resolves=false is_stand_in=false block_number=501"),
+                           ("golden6", "AUTHOR resolves=true is_stand_in=Some(true) block_number=501"),
+                           ("golden7", "AUTHOR resolves=true is_stand_in=true block_number=500"),
+                           ("golden8", "")):
+            with self.subTest(line=line):
+                env = dict(self.env, FAKE_AUTHOR_LINE=line)
+                r = run(["bash", self.script, "--url", "http://node.invalid:9944", "--block", "500", "--bin",
+                         self.fakes["bin"], "--name", name, "--decls-from", self.decls], env=env)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("RECORD_GOLDEN STOP at step 4: the replay's AUTHOR line is not "
+                              "\"AUTHOR resolves=true is_stand_in=true block_number=501\"", r.stdout)
+                self.assertNotIn("PINNED", r.stdout)
+                self.assertNotIn("candidate frozen", r.stdout)
+        with open(os.path.join(self.root, "tests/golden.sh"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), before)
+        # The same fake with the stand-in's line pins as before.
+        r = self.record("--name", "golden9", "--decls-from", self.decls)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("PINNED golden9|500|", r.stdout)
 
 
 if __name__ == "__main__":

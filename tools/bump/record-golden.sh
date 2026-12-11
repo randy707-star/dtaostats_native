@@ -16,8 +16,10 @@
 #   2. read the counters at block B+1 with tools/fixture/counter-items.txt into
 #      child-<B+1>.json, sealed at once (mode 000), so nothing reads it before step 5;
 #   3. copy decls.txt and decls-counters.txt next to them, from --decls-from;
-#   4. replay block B+1 from the seed with the binary (its `step` mode, no network) and take the
-#      candidate's sha12 (the first 12 hex of its sha256) as the pin;
+#   4. replay block B+1 from the seed with the binary (its `step` mode, no network), require its
+#      line "AUTHOR resolves=true is_stand_in=true block_number=<B+1>" once (the block author is
+#      the harness stand-in), and take the candidate's sha12 (the first 12 hex of its sha256) as
+#      the pin;
 #   5. unseal the child and compare the candidate with it (tools/verify/verify.py, no network,
 #      given the binary's runtime spec when the binary has a `version` subcommand); its last
 #      line must be a PAIR line, which it prints only when every value is equal;
@@ -67,7 +69,7 @@ if [ "$PLAN" = 1 ]; then
   echo "PLAN 1 seed     $RECORDER --url <url> --items $ITEMS/seed-items.txt --block $B --out $SEED --max-calls 60"
   echo "PLAN 2 counters $RECORDER --url <url> --items $ITEMS/counter-items.txt --no-accounts --block $B1 --out $CHILD --max-calls 30 --seal"
   echo "PLAN 3 decls    copy decls.txt and decls-counters.txt from ${DECLS_FROM:-<the --decls-from dir that tools/bump.sh printed>}"
-  echo "PLAN 4 replay   ${BIN:-<binary>} step $SEED $NAME <temp dir>: pin = sha12 of candidate-$NAME.json"
+  echo "PLAN 4 replay   ${BIN:-<binary>} step $SEED $NAME <temp dir>: its AUTHOR line must read resolves=true is_stand_in=true block_number=$B1; pin = sha12 of candidate-$NAME.json"
   echo "PLAN 5 verify   unseal the counters; $VERIFY <seed> <candidate> <counters>: last line PAIR"
   echo "PLAN 6 pin      add $NAME|$B|<pin>|<PAIR line> to FIXTURES in $GOLDEN"
   $RECORDER --plan --items "$ITEMS/seed-items.txt" || exit 1
@@ -107,6 +109,9 @@ $NONET "$BIN" step "$SEED" "$NAME" "$OUT" > "$OUT/step.log" 2>&1 \
   || fail 4 "the replay failed: $(tail -n 1 "$OUT/step.log") (log in $OUT)"
 CAND=$OUT/candidate-$NAME.json
 [ -f "$CAND" ] || fail 4 "the replay wrote no candidate (log in $OUT)"
+AUTHOR="AUTHOR resolves=true is_stand_in=true block_number=$B1"
+[ "$(grep -cxF -- "$AUTHOR" "$OUT/step.log")" = 1 ] \
+  || fail 4 "the replay's AUTHOR line is not \"$AUTHOR\" (log in $OUT)"
 PIN=$(sha12 "$CAND")
 echo "RECORD_GOLDEN candidate frozen: pin $PIN"
 
