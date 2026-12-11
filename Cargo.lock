@@ -33,7 +33,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d122413f284cf2d62fb1b7db97e02edb8cda96d769b16e443a4f6195e35662b0"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.6",
  "generic-array 0.14.7",
 ]
 
@@ -45,7 +45,7 @@ checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
 dependencies = [
  "cfg-if",
  "cipher",
- "cpufeatures",
+ "cpufeatures 0.2.17",
 ]
 
 [[package]]
@@ -235,6 +235,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-bn254"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d69eab57e8d2663efa5c63135b2af4f396d66424f88954c21104125ab6b3e6bc"
+dependencies = [
+ "ark-ec 0.5.0",
+ "ark-ff 0.5.0",
+ "ark-std 0.5.0",
+]
+
+[[package]]
 name = "ark-bw6-761"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -268,15 +279,48 @@ dependencies = [
  "ark-ec 0.4.2",
  "ark-ff 0.4.2",
  "ark-r1cs-std",
- "ark-relations",
+ "ark-relations 0.4.0",
  "ark-serialize 0.4.2",
- "ark-snark",
+ "ark-snark 0.4.0",
  "ark-std 0.4.0",
  "blake2",
  "derivative",
  "digest 0.10.7",
  "sha2 0.10.9",
  "tracing",
+]
+
+[[package]]
+name = "ark-crypto-primitives"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fbaeff96386f38fbee45bddc45fac97dcecba26a2b900304d3f1ab9e03728c7"
+dependencies = [
+ "ahash 0.8.12",
+ "ark-crypto-primitives-macros",
+ "ark-ec 0.5.0",
+ "ark-ff 0.5.0",
+ "ark-relations 0.5.1",
+ "ark-serialize 0.5.0",
+ "ark-snark 0.5.1",
+ "ark-std 0.5.0",
+ "blake2",
+ "derivative",
+ "digest 0.10.7",
+ "fnv",
+ "merlin",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ark-crypto-primitives-macros"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e89fe77d1f0f4fe5b96dfc940923d88d17b6a773808124f21e764dfb063c6a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.106",
 ]
 
 [[package]]
@@ -507,6 +551,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-groth16"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88f1d0f3a534bb54188b8dcc104307db6c56cdae574ddc3212aec0625740fc7e"
+dependencies = [
+ "ark-crypto-primitives 0.5.1",
+ "ark-ec 0.5.0",
+ "ark-ff 0.5.0",
+ "ark-poly 0.5.0",
+ "ark-relations 0.5.1",
+ "ark-serialize 0.5.0",
+ "ark-std 0.5.0",
+]
+
+[[package]]
 name = "ark-models-ext"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -555,7 +614,7 @@ checksum = "de1d1472e5cb020cb3405ce2567c91c8d43f21b674aef37b0202f5c3304761db"
 dependencies = [
  "ark-ec 0.4.2",
  "ark-ff 0.4.2",
- "ark-relations",
+ "ark-relations 0.4.0",
  "ark-std 0.4.0",
  "derivative",
  "num-bigint",
@@ -574,6 +633,17 @@ dependencies = [
  "ark-std 0.4.0",
  "tracing",
  "tracing-subscriber 0.2.25",
+]
+
+[[package]]
+name = "ark-relations"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec46ddc93e7af44bcab5230937635b06fb5744464dd6a7e7b083e80ebd274384"
+dependencies = [
+ "ark-ff 0.5.0",
+ "ark-std 0.5.0",
+ "tracing",
 ]
 
 [[package]]
@@ -668,9 +738,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84d3cc6833a335bb8a600241889ead68ee89a3cf8448081fb7694c0fe503da63"
 dependencies = [
  "ark-ff 0.4.2",
- "ark-relations",
+ "ark-relations 0.4.0",
  "ark-serialize 0.4.2",
  "ark-std 0.4.0",
+]
+
+[[package]]
+name = "ark-snark"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d368e2848c2d4c129ce7679a7d0d2d612b6a274d3ea6a13bad4445d61b381b88"
+dependencies = [
+ "ark-ff 0.5.0",
+ "ark-relations 0.5.1",
+ "ark-serialize 0.5.0",
+ "ark-std 0.5.0",
 ]
 
 [[package]]
@@ -811,6 +893,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c7f02d4ea65f2c1853089ffd8d2787bdbc63de2f0d29dedbcf8ccdfa0ccd4cf"
 
 [[package]]
+name = "base16ct"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -825,11 +913,28 @@ checksum = "55248b47b0caf0546f7988906588779981c43bb1bc9d0c44087278f80cdb44ba"
 [[package]]
 name = "binary-merkle-tree"
 version = "16.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "hash-db",
  "log",
  "parity-scale-codec",
+]
+
+[[package]]
+name = "bip32"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db40d3dfbeab4e031d78c844642fa0caa0b0db11ce1607ac9d2986dff1405c69"
+dependencies = [
+ "bs58",
+ "hmac 0.12.1",
+ "k256",
+ "rand_core 0.6.4",
+ "ripemd",
+ "secp256k1 0.27.0",
+ "sha2 0.10.9",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -909,6 +1014,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "block"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a"
+
+[[package]]
 name = "block-buffer"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -927,6 +1038,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-buffer"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
+dependencies = [
+ "hybrid-array 0.4.15",
+]
+
+[[package]]
 name = "borsh"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -934,6 +1054,7 @@ checksum = "d1da5ab77c1437701eeff7c88d968729e7766172279eab0676857b3d63af7a6f"
 dependencies = [
  "borsh-derive",
  "cfg_aliases",
+ "hashbrown 0.12.3",
 ]
 
 [[package]]
@@ -967,6 +1088,7 @@ version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
 dependencies = [
+ "sha2 0.10.9",
  "tinyvec",
 ]
 
@@ -1018,6 +1140,20 @@ name = "bytemuck"
 version = "1.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbdf580320f38b612e485521afda1ee26d10cc9884efaaa750d383e13e3c5f4"
+dependencies = [
+ "bytemuck_derive",
+]
+
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "byteorder"
@@ -1060,7 +1196,7 @@ dependencies = [
  "semver 1.0.27",
  "serde",
  "serde_json",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -1110,7 +1246,7 @@ checksum = "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818"
 dependencies = [
  "cfg-if",
  "cipher",
- "cpufeatures",
+ "cpufeatures 0.2.17",
 ]
 
 [[package]]
@@ -1132,7 +1268,7 @@ version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.6",
  "inout",
  "zeroize",
 ]
@@ -1162,6 +1298,21 @@ name = "clap_lex"
 version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b94f61472cee1439c0b966b47e3aca9ae07e45d070759512cd390ea2bebc6675"
+
+[[package]]
+name = "cmov"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
+
+[[package]]
+name = "cobs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
+dependencies = [
+ "thiserror 2.0.17",
+]
 
 [[package]]
 name = "codespan-reporting"
@@ -1200,7 +1351,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6407bff74dea37e0fa3dc1c1c974e5d46405f0c987bf9997a0762adce71eda6"
 dependencies = [
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "proptest",
  "serde_core",
 ]
@@ -1210,6 +1361,12 @@ name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
+
+[[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "const-random"
@@ -1264,10 +1421,52 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6245d59a3e82a7fc217c5828a6692dbc6dfb63a0c8c90495621f7b9d79704a0e"
 
 [[package]]
+name = "core-foundation"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91e195e091a93c46f7102ec7818a2aa394e1e1771c3ab4825963fa03e45afb8f"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
+
+[[package]]
+name = "core-foundation-sys"
+version = "0.8.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
+
+[[package]]
+name = "core-graphics-types"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "45390e6114f68f718cc7a830514a96f903cccd70d02a8f6d9f643ac4ba45afaf"
+dependencies = [
+ "bitflags 1.3.2",
+ "core-foundation",
+ "libc",
+]
+
+[[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "cpufeatures"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b2a41393f66f16b0823bb79094d54ac5fbd34ab292ddafb9a0456ac9f87d201"
 dependencies = [
  "libc",
 ]
@@ -1316,6 +1515,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "crypto-bigint"
+version = "0.7.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82"
+dependencies = [
+ "cpubits",
+ "ctutils",
+ "getrandom 0.4.1",
+ "hybrid-array 0.4.15",
+ "num-traits",
+ "rand_core 0.10.0",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1324,6 +1539,17 @@ dependencies = [
  "generic-array 0.14.7",
  "rand_core 0.6.4",
  "typenum",
+]
+
+[[package]]
+name = "crypto-common"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
+dependencies = [
+ "getrandom 0.4.1",
+ "hybrid-array 0.4.15",
+ "rand_core 0.10.0",
 ]
 
 [[package]]
@@ -1336,9 +1562,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctutils"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+dependencies = [
+ "cmov",
+ "subtle",
+]
+
+[[package]]
 name = "cumulus-primitives-core"
 version = "0.19.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "polkadot-core-primitives",
@@ -1355,7 +1591,7 @@ dependencies = [
 [[package]]
 name = "cumulus-primitives-proof-size-hostfunction"
 version = "0.13.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "sp-externalities",
  "sp-runtime-interface",
@@ -1365,7 +1601,7 @@ dependencies = [
 [[package]]
 name = "cumulus-primitives-storage-weight-reclaim"
 version = "12.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "cumulus-primitives-core",
  "cumulus-primitives-proof-size-hostfunction",
@@ -1386,10 +1622,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
 dependencies = [
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "curve25519-dalek-derive",
  "digest 0.10.7",
- "fiat-crypto",
+ "fiat-crypto 0.2.9",
  "rustc_version 0.4.1",
  "subtle",
  "zeroize",
@@ -1475,8 +1711,18 @@ version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
- "const-oid",
+ "const-oid 0.9.6",
  "pem-rfc7468",
+ "zeroize",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid 0.10.3",
  "zeroize",
 ]
 
@@ -1589,9 +1835,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
- "const-oid",
- "crypto-common",
+ "const-oid 0.9.6",
+ "crypto-common 0.1.6",
  "subtle",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer 0.12.1",
+ "const-oid 0.10.3",
+ "crypto-common 0.2.2",
+ "ctutils",
 ]
 
 [[package]]
@@ -1663,6 +1921,7 @@ dependencies = [
  "pallet-commitments",
  "pallet-crowdloan",
  "pallet-drand",
+ "pallet-multisig",
  "pallet-scheduler",
  "pallet-subtensor",
  "pallet-subtensor-swap",
@@ -1677,6 +1936,7 @@ dependencies = [
  "sp-runtime",
  "substrate-fixed",
  "subtensor-custom-rpc-runtime-api",
+ "subtensor-pq-consensus",
  "subtensor-runtime-common",
 ]
 
@@ -1692,13 +1952,28 @@ version = "0.16.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee27f32b5c5292967d2d4a9d7f1e0b0aed2c15daded5a60300e4abb9d8020bca"
 dependencies = [
- "der",
+ "der 0.7.10",
  "digest 0.10.7",
- "elliptic-curve",
- "rfc6979",
- "serdect",
- "signature",
- "spki",
+ "elliptic-curve 0.13.8",
+ "rfc6979 0.4.0",
+ "serdect 0.2.0",
+ "signature 2.2.0",
+ "spki 0.7.3",
+]
+
+[[package]]
+name = "ecdsa"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+dependencies = [
+ "der 0.8.3",
+ "digest 0.11.3",
+ "elliptic-curve 0.14.3",
+ "rfc6979 0.6.0",
+ "signature 3.0.0",
+ "spki 0.8.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -1707,8 +1982,8 @@ version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
 dependencies = [
- "pkcs8",
- "signature",
+ "pkcs8 0.10.2",
+ "signature 2.2.0",
 ]
 
 [[package]]
@@ -1734,7 +2009,7 @@ dependencies = [
  "curve25519-dalek",
  "ed25519",
  "hashbrown 0.15.5",
- "pkcs8",
+ "pkcs8 0.10.2",
  "rand_core 0.6.4",
  "sha2 0.10.9",
  "subtle",
@@ -1760,24 +2035,62 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719"
 
 [[package]]
+name = "elf"
+version = "0.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4445909572dbd556c457c849c4ca58623d84b27c8fff1e74b0b4227d8b90d17b"
+
+[[package]]
 name = "elliptic-curve"
 version = "0.13.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
 dependencies = [
- "base16ct",
- "crypto-bigint",
+ "base16ct 0.2.0",
+ "crypto-bigint 0.5.5",
  "digest 0.10.7",
- "ff",
+ "ff 0.13.1",
  "generic-array 0.14.7",
- "group",
- "pkcs8",
+ "group 0.13.0",
+ "pkcs8 0.10.2",
  "rand_core 0.6.4",
- "sec1",
- "serdect",
+ "sec1 0.7.3",
+ "serdect 0.2.0",
  "subtle",
  "zeroize",
 ]
+
+[[package]]
+name = "elliptic-curve"
+version = "0.14.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
+dependencies = [
+ "base16ct 1.0.0",
+ "crypto-bigint 0.7.11",
+ "crypto-common 0.2.2",
+ "digest 0.11.3",
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hybrid-array 0.4.15",
+ "pkcs8 0.11.0",
+ "rand_core 0.10.0",
+ "sec1 0.8.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "embedded-io"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1a6892d9eef45c8fa6b9e0086428a2cca8491aca8f787c534a3d6d0bcb3ced"
+
+[[package]]
+name = "embedded-io"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "encode_unicode"
@@ -1954,7 +2267,7 @@ dependencies = [
 [[package]]
 name = "evm-gasometer"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "evm-core",
@@ -2035,10 +2348,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ff"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f"
+dependencies = [
+ "rand_core 0.10.0",
+ "subtle",
+]
+
+[[package]]
 name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
+
+[[package]]
+name = "fiat-crypto"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "file-guard"
@@ -2087,7 +2416,18 @@ checksum = "0399f9d26e5191ce32c498bebd31e7a3ceabc2745f0ac54af3f335126c3f24b3"
 [[package]]
 name = "fips204"
 version = "0.4.6"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+dependencies = [
+ "rand_core 0.6.4",
+ "sha2 0.10.9",
+ "sha3",
+ "zeroize",
+]
+
+[[package]]
+name = "fips205"
+version = "0.5.0"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "rand_core 0.6.4",
  "sha2 0.10.9",
@@ -2113,7 +2453,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28104bba227c79bff8ffe34dff7c5a5631fd790dfd4d4f0a84b01952ef7c6f46"
 dependencies = [
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "rand_core 0.6.4",
 ]
 
@@ -2165,9 +2505,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "foreign-types"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d737d9aa519fb7b749cbc3b962edcf310a8dd1f4b67c91c4f83975dbdd17d965"
+dependencies = [
+ "foreign-types-macros",
+ "foreign-types-shared",
+]
+
+[[package]]
+name = "foreign-types-macros"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea5190182e6915eb873ddbc16e23b711b6eb1f9c00a0d0a3a91b5f6228475225"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "foreign-types-shared"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
+
+[[package]]
 name = "fp-account"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "hex",
  "impl-serde",
@@ -2185,7 +2552,7 @@ dependencies = [
 [[package]]
 name = "fp-consensus"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ethereum",
  "parity-scale-codec",
@@ -2196,7 +2563,7 @@ dependencies = [
 [[package]]
 name = "fp-ethereum"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -2208,7 +2575,7 @@ dependencies = [
 [[package]]
 name = "fp-evm"
 version = "3.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "evm",
@@ -2224,7 +2591,7 @@ dependencies = [
 [[package]]
 name = "fp-rpc"
 version = "3.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -2240,7 +2607,7 @@ dependencies = [
 [[package]]
 name = "fp-self-contained"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -2252,7 +2619,7 @@ dependencies = [
 [[package]]
 name = "fp-storage"
 version = "2.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "serde",
@@ -2261,7 +2628,7 @@ dependencies = [
 [[package]]
 name = "frame-benchmarking"
 version = "41.0.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-support-procedural",
@@ -2285,7 +2652,7 @@ dependencies = [
 [[package]]
 name = "frame-election-provider-solution-type"
 version = "16.1.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2296,7 +2663,7 @@ dependencies = [
 [[package]]
 name = "frame-election-provider-support"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-election-provider-solution-type",
  "frame-support",
@@ -2313,7 +2680,7 @@ dependencies = [
 [[package]]
 name = "frame-executive"
 version = "41.0.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "aquamarine",
  "frame-support",
@@ -2343,7 +2710,7 @@ dependencies = [
 [[package]]
 name = "frame-metadata-hash-extension"
 version = "0.9.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "array-bytes",
  "const-hex",
@@ -2359,7 +2726,7 @@ dependencies = [
 [[package]]
 name = "frame-support"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "aquamarine",
  "array-bytes",
@@ -2400,7 +2767,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural"
 version = "34.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "Inflector",
  "cfg-expr",
@@ -2421,7 +2788,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-core"
 version = "34.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "cfg-expr",
  "frame-support-procedural-tools",
@@ -2433,7 +2800,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-tools"
 version = "13.0.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support-procedural-tools-derive",
  "proc-macro-crate",
@@ -2445,7 +2812,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-tools-derive"
 version = "12.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2455,7 +2822,7 @@ dependencies = [
 [[package]]
 name = "frame-system"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "cfg-if",
  "docify",
@@ -2474,7 +2841,7 @@ dependencies = [
 [[package]]
 name = "frame-system-benchmarking"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -2488,7 +2855,7 @@ dependencies = [
 [[package]]
 name = "frame-system-rpc-runtime-api"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "parity-scale-codec",
@@ -2498,7 +2865,7 @@ dependencies = [
 [[package]]
 name = "frame-try-runtime"
 version = "0.47.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -2662,6 +3029,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "getrandom"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "139ef39800118c7683f2fd3c98c1b23c09ae076556b435f8e9064ae108aaeeec"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "r-efi",
+ "rand_core 0.10.0",
+ "wasip2",
+ "wasip3",
+]
+
+[[package]]
 name = "getrandom_or_panic"
 version = "0.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2703,8 +3084,19 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0f9ef7462f7c099f518d754361858f86d8a07af53ba9af0fe635bbccb151a63"
 dependencies = [
- "ff",
+ "ff 0.13.1",
  "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "group"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
+dependencies = [
+ "ff 0.14.0",
+ "rand_core 0.10.0",
  "subtle",
 ]
 
@@ -2846,6 +3238,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hmac"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+dependencies = [
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "http"
 version = "1.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2901,6 +3302,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hybrid-array"
+version = "0.4.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
+dependencies = [
+ "subtle",
+ "typenum",
+ "zeroize",
+]
+
+[[package]]
 name = "hyper"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2936,6 +3348,12 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
+
+[[package]]
+name = "id-arena"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 
 [[package]]
 name = "impl-codec"
@@ -2996,6 +3414,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "include_bytes_aligned"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ee796ad498c8d9a1d68e477df8f754ed784ef875de1414ebdaf169f70a6a784"
+
+[[package]]
 name = "include_dir"
 version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3022,6 +3446,8 @@ checksum = "4b0f83760fb341a774ed326568e19f5a863af4a952def8c39f9ab92fd95b88e5"
 dependencies = [
  "equivalent",
  "hashbrown 0.16.0",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -3119,10 +3545,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6e3919bbaa2945715f0bb6d3934a173d1e9a59ac23767fbaaef277265a7411b"
 dependencies = [
  "cfg-if",
- "ecdsa",
- "elliptic-curve",
+ "ecdsa 0.16.9",
+ "elliptic-curve 0.13.8",
  "once_cell",
- "serdect",
+ "serdect 0.2.0",
  "sha2 0.10.9",
 ]
 
@@ -3132,7 +3558,7 @@ version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
- "cpufeatures",
+ "cpufeatures 0.2.17",
 ]
 
 [[package]]
@@ -3163,6 +3589,12 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 dependencies = [
  "spin",
 ]
+
+[[package]]
+name = "leb128fmt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "lencode"
@@ -3350,6 +3782,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "malloc_buf"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62bb907fe88d54d8d9ce32a3cceab4218ed2f6b7d35617cafe9adf84e43919cb"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3398,6 +3839,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "metal"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ecfd3296f8c56b7c1f6fbac3c71cefa9d78ce009850c45000015f206dc7fa21"
+dependencies = [
+ "bitflags 2.9.4",
+ "block",
+ "core-graphics-types",
+ "foreign-types",
+ "log",
+ "objc",
+ "paste",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3423,7 +3879,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dcaee19a45f916d98f24a551cc9a2cdae705a040e66f3cbc4f3a282ea6a2e982"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.2.3",
  "kem",
  "rand_core 0.6.4",
  "sha3",
@@ -3472,9 +3928,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c8b7b69b0eafaa88ec8dc9fe7c3860af0a147517e5207cfbd0ecd21cd7cde18"
 
 [[package]]
+name = "no_std_strings"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5b0c77c1b780822bc749a33e39aeb2c07584ab93332303babeabb645298a76e"
+
+[[package]]
 name = "node-subtensor-runtime"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-serialize 0.4.2",
  "ethereum",
@@ -3523,6 +3985,7 @@ dependencies = [
  "pallet-nomination-pools",
  "pallet-nomination-pools-runtime-api",
  "pallet-offences",
+ "pallet-pq-keys",
  "pallet-preimage",
  "pallet-safe-mode",
  "pallet-scheduler",
@@ -3579,6 +4042,7 @@ dependencies = [
  "subtensor-custom-rpc-runtime-api",
  "subtensor-hashed",
  "subtensor-macros",
+ "subtensor-pq-consensus",
  "subtensor-precompiles",
  "subtensor-runtime-common",
  "subtensor-swap-interface",
@@ -3736,6 +4200,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "915b1b472bc21c53464d6c8461c9d3af805ba1ef837e1cac254428f4a77177b1"
+dependencies = [
+ "malloc_buf",
+]
+
+[[package]]
 name = "object"
 version = "0.36.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3772,9 +4245,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "p384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
+dependencies = [
+ "ecdsa 0.17.0",
+ "elliptic-curve 0.14.3",
+ "fiat-crypto 0.3.0",
+ "primefield",
+ "primeorder",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "pallet-admin-utils"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -3786,11 +4273,15 @@ dependencies = [
  "pallet-subtensor",
  "parity-scale-codec",
  "scale-info",
+ "sp-consensus-aura",
  "sp-consensus-grandpa",
+ "sp-consensus-slots",
+ "sp-core",
  "sp-runtime",
  "sp-weights",
  "substrate-fixed",
  "subtensor-macros",
+ "subtensor-pq-consensus",
  "subtensor-runtime-common",
  "subtensor-swap-interface",
 ]
@@ -3798,7 +4289,7 @@ dependencies = [
 [[package]]
 name = "pallet-alpha-assets"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -3813,7 +4304,7 @@ dependencies = [
 [[package]]
 name = "pallet-asset-conversion"
 version = "23.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -3831,7 +4322,7 @@ dependencies = [
 [[package]]
 name = "pallet-asset-rate"
 version = "20.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -3845,7 +4336,7 @@ dependencies = [
 [[package]]
 name = "pallet-aura"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -3861,7 +4352,7 @@ dependencies = [
 [[package]]
 name = "pallet-authority-discovery"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -3876,7 +4367,7 @@ dependencies = [
 [[package]]
 name = "pallet-authorship"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -3889,7 +4380,7 @@ dependencies = [
 [[package]]
 name = "pallet-babe"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -3912,7 +4403,7 @@ dependencies = [
 [[package]]
 name = "pallet-bags-list"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "aquamarine",
  "docify",
@@ -3933,7 +4424,7 @@ dependencies = [
 [[package]]
 name = "pallet-balances"
 version = "42.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -3949,7 +4440,7 @@ dependencies = [
 [[package]]
 name = "pallet-base-fee"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "frame-support",
@@ -3963,7 +4454,7 @@ dependencies = [
 [[package]]
 name = "pallet-broker"
 version = "0.20.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bitvec",
  "frame-benchmarking",
@@ -3981,7 +4472,7 @@ dependencies = [
 [[package]]
 name = "pallet-commitments"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-serialize 0.4.2",
  "enumflags2",
@@ -4007,7 +4498,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -4037,7 +4528,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts-proc-macro"
 version = "23.0.3"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4047,7 +4538,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts-uapi"
 version = "14.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bitflags 1.3.2",
  "parity-scale-codec",
@@ -4058,7 +4549,7 @@ dependencies = [
 [[package]]
 name = "pallet-crowdloan"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4075,11 +4566,11 @@ dependencies = [
 [[package]]
 name = "pallet-drand"
 version = "0.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "anyhow",
  "ark-bls12-381 0.4.0",
- "ark-crypto-primitives",
+ "ark-crypto-primitives 0.4.0",
  "ark-ec 0.4.2",
  "ark-ff 0.4.2",
  "ark-scale 0.0.11",
@@ -4102,6 +4593,7 @@ dependencies = [
  "sp-runtime",
  "sp-std",
  "subtensor-macros",
+ "subtensor-runtime-common",
  "tle",
  "w3f-bls 0.1.3",
 ]
@@ -4109,7 +4601,7 @@ dependencies = [
 [[package]]
 name = "pallet-election-provider-multi-phase"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-election-provider-support",
@@ -4130,7 +4622,7 @@ dependencies = [
 [[package]]
 name = "pallet-ethereum"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -4153,7 +4645,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm"
 version = "6.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "cumulus-primitives-storage-weight-reclaim",
  "environmental",
@@ -4178,7 +4670,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-chain-id"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4189,7 +4681,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-bls12381"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-bls12-381 0.4.0",
  "ark-ec 0.4.2",
@@ -4201,7 +4693,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-bn128"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "sp-core",
@@ -4211,7 +4703,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-dispatch"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "frame-support",
@@ -4223,7 +4715,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-modexp"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "num",
@@ -4232,7 +4724,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-sha3fips"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "tiny-keccak",
@@ -4241,7 +4733,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-simple"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "fp-evm",
  "ripemd",
@@ -4251,7 +4743,7 @@ dependencies = [
 [[package]]
 name = "pallet-fast-unstake"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4269,7 +4761,7 @@ dependencies = [
 [[package]]
 name = "pallet-grandpa"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4291,7 +4783,7 @@ dependencies = [
 [[package]]
 name = "pallet-hashed-accounts"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4307,7 +4799,7 @@ dependencies = [
 [[package]]
 name = "pallet-hotfix-sufficients"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4322,7 +4814,7 @@ dependencies = [
 [[package]]
 name = "pallet-identity"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "enumflags2",
  "frame-benchmarking",
@@ -4338,7 +4830,7 @@ dependencies = [
 [[package]]
 name = "pallet-insecure-randomness-collective-flip"
 version = "29.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "polkadot-sdk-frame",
@@ -4349,7 +4841,7 @@ dependencies = [
 [[package]]
 name = "pallet-limit-orders"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4372,7 +4864,7 @@ dependencies = [
 [[package]]
 name = "pallet-message-queue"
 version = "44.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -4391,7 +4883,7 @@ dependencies = [
 [[package]]
 name = "pallet-mmr"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -4402,8 +4894,8 @@ dependencies = [
 
 [[package]]
 name = "pallet-multisig"
-version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+version = "41.0.0-subtensor"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -4415,7 +4907,7 @@ dependencies = [
 [[package]]
 name = "pallet-nomination-pools"
 version = "39.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4433,7 +4925,7 @@ dependencies = [
 [[package]]
 name = "pallet-nomination-pools-runtime-api"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "pallet-nomination-pools",
  "parity-scale-codec",
@@ -4443,7 +4935,7 @@ dependencies = [
 [[package]]
 name = "pallet-offences"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4456,9 +4948,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-pq-keys"
+version = "0.1.0"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+dependencies = [
+ "bip32",
+ "blake2",
+ "borsh",
+ "environmental",
+ "fips204",
+ "fips205",
+ "fp-evm",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "hex",
+ "hex-literal",
+ "p384",
+ "pallet-evm",
+ "parity-bip39",
+ "parity-scale-codec",
+ "risc0-zkp",
+ "risc0-zkvm",
+ "scale-info",
+ "sha2 0.10.9",
+ "sha3",
+ "sp-core",
+ "sp-io",
+ "sp-runtime",
+ "sp-std",
+ "substrate-bip39",
+ "subtensor-hashed",
+ "subtensor-macros",
+ "subtensor-pq-consensus",
+ "subtensor-runtime-common",
+]
+
+[[package]]
 name = "pallet-preimage"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4474,7 +5003,7 @@ dependencies = [
 [[package]]
 name = "pallet-proxy"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4486,7 +5015,7 @@ dependencies = [
 [[package]]
 name = "pallet-safe-mode"
 version = "22.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "pallet-balances",
@@ -4500,7 +5029,7 @@ dependencies = [
 [[package]]
 name = "pallet-scheduler"
 version = "42.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4517,7 +5046,7 @@ dependencies = [
 [[package]]
 name = "pallet-session"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4538,7 +5067,7 @@ dependencies = [
 [[package]]
 name = "pallet-shield"
 version = "0.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "chacha20poly1305",
  "frame-benchmarking",
@@ -4565,7 +5094,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-election-provider-support",
@@ -4586,7 +5115,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-reward-curve"
 version = "12.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -4597,7 +5126,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-reward-fn"
 version = "23.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "log",
  "sp-arithmetic",
@@ -4606,7 +5135,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-runtime-api"
 version = "27.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "sp-api",
@@ -4616,7 +5145,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "approx",
  "ark-serialize 0.4.2",
@@ -4664,7 +5193,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-proxy"
 version = "40.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4678,7 +5207,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-swap"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "alloy-primitives",
  "approx",
@@ -4706,7 +5235,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-swap-runtime-api"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -4722,7 +5251,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-utility"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4739,7 +5268,7 @@ dependencies = [
 [[package]]
 name = "pallet-sudo"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4754,7 +5283,7 @@ dependencies = [
 [[package]]
 name = "pallet-timestamp"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4772,7 +5301,7 @@ dependencies = [
 [[package]]
 name = "pallet-transaction-payment"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4787,7 +5316,7 @@ dependencies = [
 [[package]]
 name = "pallet-transaction-payment-rpc-runtime-api"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "pallet-transaction-payment",
  "parity-scale-codec",
@@ -4799,7 +5328,7 @@ dependencies = [
 [[package]]
 name = "pallet-treasury"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4818,7 +5347,7 @@ dependencies = [
 [[package]]
 name = "pallet-utility"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4833,7 +5362,7 @@ dependencies = [
 [[package]]
 name = "pallet-vesting"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4979,8 +5508,18 @@ version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7"
 dependencies = [
- "der",
- "spki",
+ "der 0.7.10",
+ "spki 0.7.3",
+]
+
+[[package]]
+name = "pkcs8"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
+dependencies = [
+ "der 0.8.3",
+ "spki 0.8.1",
 ]
 
 [[package]]
@@ -5002,7 +5541,7 @@ dependencies = [
 [[package]]
 name = "polkadot-core-primitives"
 version = "18.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -5013,7 +5552,7 @@ dependencies = [
 [[package]]
 name = "polkadot-parachain-primitives"
 version = "17.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bounded-collections",
  "derive_more 0.99.20",
@@ -5029,7 +5568,7 @@ dependencies = [
 [[package]]
 name = "polkadot-primitives"
 version = "19.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bitvec",
  "bounded-collections",
@@ -5052,13 +5591,13 @@ dependencies = [
  "sp-runtime",
  "sp-staking",
  "sp-std",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "polkadot-runtime-common"
 version = "20.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bitvec",
  "frame-benchmarking",
@@ -5107,7 +5646,7 @@ dependencies = [
 [[package]]
 name = "polkadot-runtime-metrics"
 version = "21.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bs58",
  "frame-benchmarking",
@@ -5119,7 +5658,7 @@ dependencies = [
 [[package]]
 name = "polkadot-runtime-parachains"
 version = "20.0.2"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bitflags 1.3.2",
  "bitvec",
@@ -5166,7 +5705,7 @@ dependencies = [
 [[package]]
 name = "polkadot-sdk-frame"
 version = "0.10.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -5257,7 +5796,7 @@ version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8159bd90725d2df49889a078b54f4f79e87f1f8a8444194cdca81d38f5393abf"
 dependencies = [
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash",
 ]
@@ -5269,7 +5808,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d1fe60d06143b2430aa532c94cfe9e29783047f06c0d7fd359a9a51b729fa25"
 dependencies = [
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash",
 ]
@@ -5290,6 +5829,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "postcard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca"
+dependencies = [
+ "cobs",
+ "embedded-io 0.4.0",
+ "embedded-io 0.6.1",
+ "serde",
+]
+
+[[package]]
 name = "powerfmt"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5307,7 +5858,7 @@ dependencies = [
 [[package]]
 name = "precompile-utils"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "evm",
@@ -5331,7 +5882,7 @@ dependencies = [
 [[package]]
 name = "precompile-utils-macro"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "case",
  "num_enum",
@@ -5350,6 +5901,33 @@ checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
 dependencies = [
  "proc-macro2",
  "syn 2.0.106",
+]
+
+[[package]]
+name = "primefield"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
+dependencies = [
+ "crypto-bigint 0.7.11",
+ "crypto-common 0.2.2",
+ "ff 0.14.0",
+ "rand_core 0.10.0",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
+dependencies = [
+ "elliptic-curve 0.14.3",
+ "once_cell",
+ "primefield",
+ "serdect 0.4.3",
+ "wnaf",
 ]
 
 [[package]]
@@ -5442,7 +6020,7 @@ dependencies = [
  "lazy_static",
  "memchr",
  "parking_lot",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -5595,6 +6173,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rand_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c8d0fd677905edcbeedbf2edb6494d676f0e98d54d5cf9bda0b061cb8fb8aba"
+
+[[package]]
 name = "rand_xorshift"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5646,7 +6230,7 @@ checksum = "ba009ff324d1fc1b900bd1fdb31564febe58a8ccc8a6fdbb93b543d33b13ca43"
 dependencies = [
  "getrandom 0.2.17",
  "libredox",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -5726,8 +6310,18 @@ version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dd2a808d456c4a54e300a23e9f5a67e122c3024119acbfd73e3bf664491cb2"
 dependencies = [
- "hmac",
+ "hmac 0.12.1",
  "subtle",
+]
+
+[[package]]
+name = "rfc6979"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
+dependencies = [
+ "crypto-bigint 0.7.11",
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -5737,6 +6331,183 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd124222d17ad93a644ed9d011a40f4fb64aa54275c08cc216524a9ea82fb09f"
 dependencies = [
  "digest 0.10.7",
+]
+
+[[package]]
+name = "risc0-binfmt"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b93e36f8e78ea163b0f69c84a2f858ba1c1be27676c2f8c44fda463cac353d1"
+dependencies = [
+ "anyhow",
+ "borsh",
+ "bytemuck",
+ "derive_more 2.0.1",
+ "elf",
+ "lazy_static",
+ "postcard",
+ "rand 0.9.4",
+ "risc0-zkp",
+ "risc0-zkvm-platform",
+ "ruint",
+ "semver 1.0.27",
+ "serde",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-circuit-keccak"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b7eacd7699646e47b0f4563304feb13ac5e4ea7ba9e48cf5f950328ded10035"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "paste",
+ "risc0-binfmt",
+ "risc0-circuit-recursion",
+ "risc0-core",
+ "risc0-zkp",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-circuit-recursion"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7669f85fd71e871d4de56bdd5964e951132b4e0be39846982fd8517ee66678a9"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "metal",
+ "risc0-core",
+ "risc0-zkp",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-circuit-rv32im"
+version = "4.1.0"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "derive_more 2.0.1",
+ "paste",
+ "risc0-binfmt",
+ "risc0-core",
+ "risc0-zkp",
+ "serde",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-core"
+version = "3.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6eb2d2b2c6cac0e43cbb2202daacee1a2f24d0dfa03fd08887a11dc6defdcc1"
+dependencies = [
+ "bytemuck",
+ "rand_core 0.9.3",
+]
+
+[[package]]
+name = "risc0-groth16"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "386b24397b788d034a4c77d8be2f53eb897e663848437ed13e23c43b8a3c8370"
+dependencies = [
+ "anyhow",
+ "ark-bn254",
+ "ark-ec 0.5.0",
+ "ark-ff 0.5.0",
+ "ark-groth16",
+ "ark-serialize 0.5.0",
+ "bytemuck",
+ "hex",
+ "num-bigint",
+ "num-traits",
+ "risc0-binfmt",
+ "risc0-zkp",
+ "serde",
+]
+
+[[package]]
+name = "risc0-zkos-v1compat"
+version = "2.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8b0b598ba7946354b10ca5c56e382de801e6c7fce9fccad0396ec436bc5072b"
+dependencies = [
+ "include_bytes_aligned",
+ "no_std_strings",
+ "risc0-zkvm-platform",
+]
+
+[[package]]
+name = "risc0-zkp"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34b077406ce8fcf21a28052958936aa8c8653cd7b00df59a62574811e39bd3ce"
+dependencies = [
+ "anyhow",
+ "blake2",
+ "borsh",
+ "bytemuck",
+ "cfg-if",
+ "digest 0.10.7",
+ "hex",
+ "hex-literal",
+ "metal",
+ "paste",
+ "rand_core 0.9.3",
+ "risc0-core",
+ "risc0-zkvm-platform",
+ "serde",
+ "sha2 0.10.9",
+ "stability",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-zkvm"
+version = "3.1.0"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+dependencies = [
+ "anyhow",
+ "borsh",
+ "bytemuck",
+ "derive_more 2.0.1",
+ "hex",
+ "risc0-binfmt",
+ "risc0-circuit-keccak",
+ "risc0-circuit-recursion",
+ "risc0-circuit-rv32im",
+ "risc0-core",
+ "risc0-groth16",
+ "risc0-zkos-v1compat",
+ "risc0-zkp",
+ "risc0-zkvm-platform",
+ "semver 1.0.27",
+ "serde",
+ "sha2 0.10.9",
+ "stability",
+ "tracing",
+]
+
+[[package]]
+name = "risc0-zkvm-platform"
+version = "2.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eb37a97ff7e8e4ee1b2a1c43ec143b4887759883c343507af9e4787a57914cd"
+dependencies = [
+ "bytemuck",
+ "cfg-if",
+ "getrandom 0.2.17",
+ "getrandom 0.3.3",
+ "libm",
+ "num_enum",
+ "paste",
+ "stability",
 ]
 
 [[package]]
@@ -5810,6 +6581,7 @@ dependencies = [
  "ark-ff 0.3.0",
  "ark-ff 0.4.2",
  "ark-ff 0.5.0",
+ "borsh",
  "bytes",
  "fastrlp 0.3.1",
  "fastrlp 0.4.0",
@@ -5933,12 +6705,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ryu"
-version = "1.0.20"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28d3b2b1366ec20994f1fd18c3c594f05c5dd4bc44d8bb0c1c632c8d6829481f"
-
-[[package]]
 name = "safe-bigmath"
 version = "0.4.2"
 source = "git+https://github.com/sam0x17/safe-bigmath?rev=c37eadb7bfafea2ba4d5bf23d58beb4fcd12825b#c37eadb7bfafea2ba4d5bf23d58beb4fcd12825b"
@@ -5953,7 +6719,7 @@ dependencies = [
 [[package]]
 name = "safe-math"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "num-traits",
  "sp-arithmetic",
@@ -6074,13 +6840,36 @@ version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
 dependencies = [
- "base16ct",
- "der",
+ "base16ct 0.2.0",
+ "der 0.7.10",
  "generic-array 0.14.7",
- "pkcs8",
- "serdect",
+ "pkcs8 0.10.2",
+ "serdect 0.2.0",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "sec1"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
+dependencies = [
+ "base16ct 1.0.0",
+ "ctutils",
+ "der 0.8.3",
+ "hybrid-array 0.4.15",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "secp256k1"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25996b82292a7a57ed3508f052cfff8640d38d32018784acd714758b43da9c8f"
+dependencies = [
+ "secp256k1-sys 0.8.2",
 ]
 
 [[package]]
@@ -6089,7 +6878,16 @@ version = "0.28.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d24b59d129cdadea20aea4fb2352fa053712e5d713eee47d700cd4b2bc002f10"
 dependencies = [
- "secp256k1-sys",
+ "secp256k1-sys 0.9.2",
+]
+
+[[package]]
+name = "secp256k1-sys"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4473013577ec77b4ee3668179ef1186df3146e2cf2d927bd200974c6fe60fd99"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -6214,15 +7012,15 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.145"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "402a6f66d8c709116cf22f558eab210f5a50187f702eb4d7e5ef38d9a7f1c79c"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
- "ryu",
  "serde",
  "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -6240,7 +7038,17 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a84f14a19e9a014bb9f4512488d9829a68e04ecabffb0f9904cd1ace94598177"
 dependencies = [
- "base16ct",
+ "base16ct 0.2.0",
+ "serde",
+]
+
+[[package]]
+name = "serdect"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
+dependencies = [
+ "base16ct 1.0.0",
  "serde",
 ]
 
@@ -6252,7 +7060,7 @@ checksum = "4d58a1e1bf39749807d89cf2d98ac2dfa0ff1cb3faa38fbb64dd88ac8013d800"
 dependencies = [
  "block-buffer 0.9.0",
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "digest 0.9.0",
  "opaque-debug",
 ]
@@ -6264,18 +7072,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
- "cpufeatures",
+ "cpufeatures 0.2.17",
  "digest 0.10.7",
 ]
 
 [[package]]
-name = "sha3"
-version = "0.10.8"
+name = "sha2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75872d278a8f37ef87fa0ddbda7802605cb18344497949862c0d4dcb291eba60"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.0",
+ "digest 0.11.3",
+]
+
+[[package]]
+name = "sha3"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
  "digest 0.10.7",
  "keccak",
+ "zeroize",
 ]
 
 [[package]]
@@ -6300,7 +7120,7 @@ dependencies = [
 [[package]]
 name = "share-pool"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "approx",
  "log",
@@ -6328,6 +7148,16 @@ checksum = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de"
 dependencies = [
  "digest 0.10.7",
  "rand_core 0.6.4",
+]
+
+[[package]]
+name = "signature"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
+dependencies = [
+ "digest 0.11.3",
+ "rand_core 0.10.0",
 ]
 
 [[package]]
@@ -6370,7 +7200,7 @@ checksum = "826167069c09b99d56f31e9ae5c99049e932a98c9dc2dac47645b08dbbf76ba7"
 [[package]]
 name = "slot-range-helper"
 version = "18.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "enumn",
  "parity-scale-codec",
@@ -6403,7 +7233,7 @@ dependencies = [
 [[package]]
 name = "sp-api"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "hash-db",
@@ -6419,13 +7249,13 @@ dependencies = [
  "sp-state-machine",
  "sp-trie",
  "sp-version",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "sp-api-proc-macro"
 version = "23.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "Inflector",
  "blake2",
@@ -6439,7 +7269,7 @@ dependencies = [
 [[package]]
 name = "sp-application-crypto"
 version = "41.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6451,7 +7281,7 @@ dependencies = [
 [[package]]
 name = "sp-arithmetic"
 version = "27.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "docify",
  "integer-sqrt",
@@ -6465,7 +7295,7 @@ dependencies = [
 [[package]]
 name = "sp-authority-discovery"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6477,7 +7307,7 @@ dependencies = [
 [[package]]
 name = "sp-block-builder"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "sp-api",
  "sp-inherents",
@@ -6487,7 +7317,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-aura"
 version = "0.43.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
@@ -6503,7 +7333,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-babe"
 version = "0.43.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
@@ -6521,7 +7351,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-grandpa"
 version = "24.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "finality-grandpa",
  "log",
@@ -6533,12 +7363,13 @@ dependencies = [
  "sp-core",
  "sp-keystore",
  "sp-runtime",
+ "subtensor-pq-consensus",
 ]
 
 [[package]]
 name = "sp-consensus-slots"
 version = "0.43.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6549,7 +7380,7 @@ dependencies = [
 [[package]]
 name = "sp-core"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-vrf",
  "array-bytes",
@@ -6576,7 +7407,7 @@ dependencies = [
  "rand 0.8.6",
  "scale-info",
  "schnorrkel",
- "secp256k1",
+ "secp256k1 0.28.2",
  "secrecy",
  "serde",
  "sha2 0.10.9",
@@ -6588,7 +7419,7 @@ dependencies = [
  "sp-storage",
  "ss58-registry",
  "substrate-bip39",
- "thiserror",
+ "thiserror 1.0.69",
  "tracing",
  "w3f-bls 0.1.9",
  "zeroize",
@@ -6597,7 +7428,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-ec-utils"
 version = "0.16.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-bls12-377",
  "ark-bls12-377-ext",
@@ -6617,7 +7448,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-hashing"
 version = "0.1.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "blake2b_simd",
  "byteorder",
@@ -6630,7 +7461,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-hashing-proc-macro"
 version = "0.1.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "quote",
  "sp-crypto-hashing",
@@ -6640,7 +7471,7 @@ dependencies = [
 [[package]]
 name = "sp-debug-derive"
 version = "14.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6650,7 +7481,7 @@ dependencies = [
 [[package]]
 name = "sp-externalities"
 version = "0.30.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "parity-scale-codec",
@@ -6660,7 +7491,7 @@ dependencies = [
 [[package]]
 name = "sp-genesis-builder"
 version = "0.18.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6672,20 +7503,20 @@ dependencies = [
 [[package]]
 name = "sp-inherents"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "async-trait",
  "impl-trait-for-tuples",
  "parity-scale-codec",
  "scale-info",
  "sp-runtime",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "sp-io"
 version = "41.0.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bytes",
  "docify",
@@ -6695,7 +7526,7 @@ dependencies = [
  "parity-scale-codec",
  "polkavm-derive",
  "rustversion",
- "secp256k1",
+ "secp256k1 0.28.2",
  "sp-core",
  "sp-crypto-hashing",
  "sp-externalities",
@@ -6711,7 +7542,7 @@ dependencies = [
 [[package]]
 name = "sp-keyring"
 version = "42.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "sp-core",
  "sp-runtime",
@@ -6721,7 +7552,7 @@ dependencies = [
 [[package]]
 name = "sp-keystore"
 version = "0.43.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "parking_lot",
@@ -6732,16 +7563,16 @@ dependencies = [
 [[package]]
 name = "sp-maybe-compressed-blob"
 version = "11.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
- "thiserror",
+ "thiserror 1.0.69",
  "zstd",
 ]
 
 [[package]]
 name = "sp-metadata-ir"
 version = "0.11.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-metadata",
  "parity-scale-codec",
@@ -6751,7 +7582,7 @@ dependencies = [
 [[package]]
 name = "sp-mmr-primitives"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -6762,13 +7593,13 @@ dependencies = [
  "sp-core",
  "sp-debug-derive",
  "sp-runtime",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "sp-npos-elections"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6781,7 +7612,7 @@ dependencies = [
 [[package]]
 name = "sp-offchain"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "sp-api",
  "sp-core",
@@ -6791,7 +7622,7 @@ dependencies = [
 [[package]]
 name = "sp-panic-handler"
 version = "13.0.2"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "backtrace",
  "regex",
@@ -6800,7 +7631,7 @@ dependencies = [
 [[package]]
 name = "sp-rpc"
 version = "35.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "rustc-hash 1.1.0",
  "serde",
@@ -6810,7 +7641,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime"
 version = "42.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "binary-merkle-tree",
  "docify",
@@ -6839,7 +7670,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime-interface"
 version = "30.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bytes",
  "impl-trait-for-tuples",
@@ -6858,7 +7689,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime-interface-proc-macro"
 version = "19.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "Inflector",
  "expander",
@@ -6871,7 +7702,7 @@ dependencies = [
 [[package]]
 name = "sp-session"
 version = "39.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -6885,7 +7716,7 @@ dependencies = [
 [[package]]
 name = "sp-staking"
 version = "39.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "impl-trait-for-tuples",
  "parity-scale-codec",
@@ -6898,7 +7729,7 @@ dependencies = [
 [[package]]
 name = "sp-state-machine"
 version = "0.46.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "hash-db",
  "log",
@@ -6910,7 +7741,7 @@ dependencies = [
  "sp-externalities",
  "sp-panic-handler",
  "sp-trie",
- "thiserror",
+ "thiserror 1.0.69",
  "tracing",
  "trie-db",
 ]
@@ -6918,12 +7749,12 @@ dependencies = [
 [[package]]
 name = "sp-std"
 version = "14.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 
 [[package]]
 name = "sp-storage"
 version = "22.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "impl-serde",
  "parity-scale-codec",
@@ -6935,19 +7766,19 @@ dependencies = [
 [[package]]
 name = "sp-timestamp"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
  "sp-inherents",
  "sp-runtime",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "sp-tracing"
 version = "17.1.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "tracing",
@@ -6958,7 +7789,7 @@ dependencies = [
 [[package]]
 name = "sp-transaction-pool"
 version = "37.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "sp-api",
  "sp-runtime",
@@ -6967,7 +7798,7 @@ dependencies = [
 [[package]]
 name = "sp-trie"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ahash 0.8.12",
  "foldhash 0.1.5",
@@ -6983,7 +7814,7 @@ dependencies = [
  "sp-core",
  "sp-externalities",
  "substrate-prometheus-endpoint",
- "thiserror",
+ "thiserror 1.0.69",
  "tracing",
  "trie-db",
  "trie-root",
@@ -6992,7 +7823,7 @@ dependencies = [
 [[package]]
 name = "sp-version"
 version = "40.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "impl-serde",
  "parity-scale-codec",
@@ -7003,13 +7834,13 @@ dependencies = [
  "sp-runtime",
  "sp-std",
  "sp-version-proc-macro",
- "thiserror",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
 name = "sp-version-proc-macro"
 version = "15.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "proc-macro-warning",
@@ -7021,7 +7852,7 @@ dependencies = [
 [[package]]
 name = "sp-wasm-interface"
 version = "22.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "anyhow",
  "impl-trait-for-tuples",
@@ -7032,7 +7863,7 @@ dependencies = [
 [[package]]
 name = "sp-weights"
 version = "32.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "bounded-collections",
  "parity-scale-codec",
@@ -7056,7 +7887,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
- "der",
+ "der 0.7.10",
+]
+
+[[package]]
+name = "spki"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+dependencies = [
+ "base64ct",
+ "der 0.8.3",
 ]
 
 [[package]]
@@ -7075,6 +7916,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "stability"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d904e7009df136af5297832a3ace3370cd14ff1546a232f4f185036c2736fcac"
+dependencies = [
+ "quote",
+ "syn 2.0.106",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7083,7 +7934,7 @@ checksum = "a8f112729512f8e442d81f95a8a7ddf2b7c6b8a1a6f509a95864142b30cab2d3"
 [[package]]
 name = "staging-xcm"
 version = "17.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "array-bytes",
  "bounded-collections",
@@ -7104,7 +7955,7 @@ dependencies = [
 [[package]]
 name = "staging-xcm-builder"
 version = "21.1.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "frame-support",
@@ -7128,7 +7979,7 @@ dependencies = [
 [[package]]
 name = "staging-xcm-executor"
 version = "20.0.1"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -7154,7 +8005,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stp-shield"
 version = "0.1.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7224,9 +8075,9 @@ dependencies = [
 [[package]]
 name = "substrate-bip39"
 version = "0.6.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
- "hmac",
+ "hmac 0.12.1",
  "pbkdf2",
  "schnorrkel",
  "sha2 0.10.9",
@@ -7260,14 +8111,14 @@ dependencies = [
 [[package]]
 name = "substrate-prometheus-endpoint"
 version = "0.17.6"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
  "log",
  "prometheus",
- "thiserror",
+ "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -7284,7 +8135,7 @@ dependencies = [
 [[package]]
 name = "substrate-wasm-builder"
 version = "27.0.0"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "build-helper",
  "cargo_metadata",
@@ -7305,7 +8156,7 @@ dependencies = [
 [[package]]
 name = "subtensor-chain-extensions"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -7338,7 +8189,7 @@ dependencies = [
 [[package]]
 name = "subtensor-custom-rpc-runtime-api"
 version = "0.0.2"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "pallet-commitments",
  "pallet-subtensor",
@@ -7352,7 +8203,7 @@ dependencies = [
 [[package]]
 name = "subtensor-hashed"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "curve25519-dalek",
  "fips204",
@@ -7371,7 +8222,7 @@ dependencies = [
 [[package]]
 name = "subtensor-macros"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ahash 0.8.12",
  "proc-macro2",
@@ -7380,9 +8231,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "subtensor-pq-consensus"
+version = "0.1.0"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
+dependencies = [
+ "fips204",
+ "fips205",
+ "hex",
+ "parity-scale-codec",
+ "rand_core 0.6.4",
+ "scale-info",
+ "serde",
+ "sha3",
+ "sp-application-crypto",
+ "sp-core",
+ "sp-crypto-hashing",
+ "sp-runtime",
+ "sp-std",
+ "zeroize",
+]
+
+[[package]]
 name = "subtensor-precompiles"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ed25519-dalek",
  "fp-evm",
@@ -7416,6 +8288,7 @@ dependencies = [
  "sp-runtime",
  "sp-std",
  "substrate-fixed",
+ "subtensor-pq-consensus",
  "subtensor-runtime-common",
  "subtensor-swap-interface",
 ]
@@ -7423,7 +8296,7 @@ dependencies = [
 [[package]]
 name = "subtensor-runtime-common"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "approx",
  "environmental",
@@ -7446,7 +8319,7 @@ dependencies = [
 [[package]]
 name = "subtensor-swap-interface"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -7459,7 +8332,7 @@ dependencies = [
 [[package]]
 name = "subtensor-transaction-fee"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -7514,6 +8387,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "syn"
+version = "3.0.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
+
+[[package]]
 name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7547,7 +8431,16 @@ version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
 dependencies = [
- "thiserror-impl",
+ "thiserror-impl 1.0.69",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f63587ca0f12b72a0600bcba1d40081f830876000bb46dd2337a3051618f4fc8"
+dependencies = [
+ "thiserror-impl 2.0.17",
 ]
 
 [[package]]
@@ -7555,6 +8448,17 @@ name = "thiserror-impl"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.106",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ff15c8ecd7de3849db632e14d18d2571fa09dfc5ed93479bc4485c7a517c913"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7873,9 +8777,9 @@ dependencies = [
 
 [[package]]
 name = "typenum"
-version = "1.19.0"
+version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "562d481066bde0658276a35467c4af00bdc6ee726305698a55b86e61d7ad82bb"
+checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ucd-trie"
@@ -7952,7 +8856,7 @@ version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc1de2c688dc15305988b563c3854064043356019f97a4b46276fe734c4f07ea"
 dependencies = [
- "crypto-common",
+ "crypto-common 0.1.6",
  "subtle",
 ]
 
@@ -7981,7 +8885,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "w3f-bls"
 version = "0.1.3"
-source = "git+https://github.com/opentensor/subtensor?rev=24df82f16984c684f0380344c27c3715995cb1dd#24df82f16984c684f0380344c27c3715995cb1dd"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "ark-bls12-377",
  "ark-bls12-381 0.4.0",
@@ -8107,7 +9011,16 @@ version = "1.0.1+wasi-0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0562428422c63773dad2c345a1882263bbf4d65cf3f42e90921f787ef5ad58e7"
 dependencies = [
- "wit-bindgen",
+ "wit-bindgen 0.46.0",
+]
+
+[[package]]
+name = "wasip3"
+version = "0.4.0+wasi-0.3.0-rc-2026-01-06"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5428f8bf88ea5ddc08faddef2ac4a67e390b88186c703ce6dbd955e1c145aca5"
+dependencies = [
+ "wit-bindgen 0.51.0",
 ]
 
 [[package]]
@@ -8170,12 +9083,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-encoder"
+version = "0.244.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "990065f2fe63003fe337b932cfb5e3b80e0b4d0f5ff650e6985b1048f62c8319"
+dependencies = [
+ "leb128fmt",
+ "wasmparser",
+]
+
+[[package]]
 name = "wasm-instrument"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a47ecb37b9734d1085eaa5ae1a81e60801fd8c28d4cabdd8aedb982021918bc"
 dependencies = [
  "parity-wasm",
+]
+
+[[package]]
+name = "wasm-metadata"
+version = "0.244.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb0e353e6a2fbdc176932bbaab493762eb1255a7900fe0fea1a2f96c296cc909"
+dependencies = [
+ "anyhow",
+ "indexmap",
+ "wasm-encoder",
+ "wasmparser",
 ]
 
 [[package]]
@@ -8189,7 +9124,7 @@ dependencies = [
  "strum 0.24.1",
  "strum_macros 0.24.3",
  "tempfile",
- "thiserror",
+ "thiserror 1.0.69",
  "wasm-opt-cxx-sys",
  "wasm-opt-sys",
 ]
@@ -8256,6 +9191,18 @@ dependencies = [
  "libm",
  "num-traits",
  "paste",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.244.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47b807c72e1bac69382b3a6fb3dbe8ea4c0ed87ff5629b8685ae6b9a611028fe"
+dependencies = [
+ "bitflags 2.9.4",
+ "hashbrown 0.15.5",
+ "indexmap",
+ "semver 1.0.27",
 ]
 
 [[package]]
@@ -8561,6 +9508,106 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 
 [[package]]
+name = "wit-bindgen"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7249219f66ced02969388cf2bb044a09756a083d0fab1e566056b04d9fbcaa5"
+dependencies = [
+ "wit-bindgen-rust-macro",
+]
+
+[[package]]
+name = "wit-bindgen-core"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea61de684c3ea68cb082b7a88508a8b27fcc8b797d738bfc99a82facf1d752dc"
+dependencies = [
+ "anyhow",
+ "heck 0.5.0",
+ "wit-parser",
+]
+
+[[package]]
+name = "wit-bindgen-rust"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7c566e0f4b284dd6561c786d9cb0142da491f46a9fbed79ea69cdad5db17f21"
+dependencies = [
+ "anyhow",
+ "heck 0.5.0",
+ "indexmap",
+ "prettyplease",
+ "syn 2.0.106",
+ "wasm-metadata",
+ "wit-bindgen-core",
+ "wit-component",
+]
+
+[[package]]
+name = "wit-bindgen-rust-macro"
+version = "0.51.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c0f9bfd77e6a48eccf51359e3ae77140a7f50b1e2ebfe62422d8afdaffab17a"
+dependencies = [
+ "anyhow",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.106",
+ "wit-bindgen-core",
+ "wit-bindgen-rust",
+]
+
+[[package]]
+name = "wit-component"
+version = "0.244.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d66ea20e9553b30172b5e831994e35fbde2d165325bec84fc43dbf6f4eb9cb2"
+dependencies = [
+ "anyhow",
+ "bitflags 2.9.4",
+ "indexmap",
+ "log",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "wasm-encoder",
+ "wasm-metadata",
+ "wasmparser",
+ "wit-parser",
+]
+
+[[package]]
+name = "wit-parser"
+version = "0.244.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecc8ac4bc1dc3381b7f59c34f00b67e18f910c2c0f50015669dde7def656a736"
+dependencies = [
+ "anyhow",
+ "id-arena",
+ "indexmap",
+ "log",
+ "semver 1.0.27",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "unicode-xid",
+ "wasmparser",
+]
+
+[[package]]
+name = "wnaf"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
+dependencies = [
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hybrid-array 0.4.15",
+ "primefield",
+]
+
+[[package]]
 name = "wyz"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8572,7 +9619,7 @@ dependencies = [
 [[package]]
 name = "xcm-procedural"
 version = "11.0.2"
-source = "git+https://github.com/RaoFoundation/polkadot-sdk.git?rev=cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a#cacb4310f20c7cac83eb3ccd8ed5a5ad4212608a"
+source = "git+https://github.com/opentensor/subtensor?rev=5bc718c48d93444b17787504affebda7999fd53a#5bc718c48d93444b17787504affebda7999fd53a"
 dependencies = [
  "Inflector",
  "proc-macro2",
@@ -8619,6 +9666,12 @@ dependencies = [
  "quote",
  "syn 2.0.106",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zstd"
