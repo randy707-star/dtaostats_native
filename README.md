@@ -801,6 +801,7 @@ cause is fixed). Once the node has served a block nothing stops the loop: faults
 | No answer from the node within 60 s | `ERROR STOP NODE_UNREACHABLE`: start the node or set `NODE_URL`. A loopback `NODE_URL` (`0:9944`, `127.0.0.1`, `localhost`) is tried first, then the same port on `host.docker.internal`; one `INFO` line names the address that answered, used from then on. If neither answers, the line says the node must listen beyond 127.0.0.1 (`--rpc-external`) and the firewall must let the Docker bridge reach the port. |
 | The node does not serve the first block (still syncing, or pruned) | `ERROR STOP MISSING_BLOCK`: use an archive node, or a synced node. |
 | `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `sudo chown -R 1000:1000 ./data` on the host. |
+| The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or `tools/bump.sh` with the subtensor commit of that spec, then rebuild. |
 
 In three cases the loop marks the latest file stale (`meta.stale`, with `stale_reason`,
 `stale_since` and `stale_fix`); the health check then fails and the process stays up. With no

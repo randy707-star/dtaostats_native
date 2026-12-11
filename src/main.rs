@@ -402,8 +402,17 @@ fn build_flat(storage: &Storage) -> TestExternalities {
 }
 
 /// The seed storage map that build_ext hands to TestExternalities::new (checks and prints included).
+/// A self-consistent seed of another runtime spec than this build's (SA09: its error starts "STOP ") is
+/// a refusal, not a crash: one "ERROR STOP SPEC_MISMATCH: ..." line on stderr, then exit 2. Any other
+/// fault panics, a damaged seed's SA09 fail ("SA09 check failed: ...") among them.
 fn seed_storage(seed: &Seed) -> (Storage, SeedStats) {
-    try_seed_storage(seed).unwrap_or_else(|e| panic!("{e}"))
+    try_seed_storage(seed).unwrap_or_else(|e| {
+        if e.starts_with("STOP ") {
+            eprintln!("ERROR {e}");
+            std::process::exit(2);
+        }
+        panic!("{e}")
+    })
 }
 
 /// seed_storage with every seed check (each kv key and value, SA09, no Aura authorities in the
@@ -460,6 +469,16 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
         }
     ));
     if !sa09 && !accepted {
+        // A self-consistent seed (both spec fields name lru_spec, no bytes left over) of another spec than
+        // the build's and the one NODE_SPEC_VAR names: the loop's STOP SPEC_MISMATCH, with its fix. Any other
+        // fail is a damaged seed: the old text, and no NODE_SPEC_VAR fix (it could not pass).
+        if marker_is(lru_spec) {
+            return Err(format!(
+                "STOP SPEC_MISMATCH: seed spec {lru_spec}, build spec {want}; SA09 check failed: the seed's LastRuntimeUpgrade spec_version {lru_spec} and spec_version {} must both be the compiled runtime's {want}, or both the one spec {NODE_SPEC_VAR} names, with no bytes left over ({} left); fix: set {NODE_SPEC_VAR}={lru_spec} to replay this seed with the spec {want} rules (the loop sets it itself), or tools/bump.sh <the subtensor commit of spec {lru_spec}>, then rebuild",
+                seed.spec,
+                r.len()
+            ));
+        }
         return Err(format!(
             "SA09 check failed: the seed's LastRuntimeUpgrade spec_version {lru_spec} and spec_version {} must both be the compiled runtime's {want}, with no bytes left over ({} left)",
             seed.spec,

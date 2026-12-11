@@ -38,11 +38,11 @@ fn names(dir: &Path) -> Vec<String> {
 /// that holds `want`, nothing in out/ and nothing new beside in/ and out/. NATIVE_NODE_SPEC is the
 /// fixture's spec, so on a build of a newer runtime each case still reaches its own check.
 fn refused(d: &Path, seed: &Path, extra: &[String], want: &str) {
-    refused_as(d, seed, extra, want, Some(fixture_spec()))
+    refused_as(d, seed, extra, want, Some(fixture_spec()));
 }
 
-/// As `refused`, with NATIVE_NODE_SPEC set to `node_spec`, or not set at all for None.
-fn refused_as(d: &Path, seed: &Path, extra: &[String], want: &str, node_spec: Option<String>) {
+/// As `refused`, with NATIVE_NODE_SPEC set to `node_spec`, or not set at all for None; returns the stderr.
+fn refused_as(d: &Path, seed: &Path, extra: &[String], want: &str, node_spec: Option<String>) -> String {
     let ins = names(&d.join("in"));
     let mut cmd = Command::new(BIN);
     cmd.arg("simulate")
@@ -62,6 +62,7 @@ fn refused_as(d: &Path, seed: &Path, extra: &[String], want: &str, node_spec: Op
     assert_eq!(names(&d.join("out")), Vec::<String>::new(), "files left in out/");
     assert_eq!(names(d), ["in", "out"], "files left beside in/ and out/");
     assert_eq!(names(&d.join("in")), ins, "files changed in in/");
+    err.into_owned()
 }
 
 #[test]
@@ -83,7 +84,9 @@ fn a_seed_that_fails_the_spec_check_is_refused_with_nothing_created() {
     let mut seed: serde_json::Value = serde_json::from_slice(&fs::read(fixture("seed-9631888.json")).unwrap()).unwrap();
     seed["spec_version"] = serde_json::json!(1);
     fs::write(d.join("in/spec1.json"), serde_json::to_vec(&seed).unwrap()).unwrap();
-    refused_as(&d, &d.join("in/spec1.json"), &[], "SA09 check failed", None);
+    // Its two spec fields differ (spec_version 1): a damaged seed, so the old text and no ERROR STOP line.
+    let err = refused_as(&d, &d.join("in/spec1.json"), &[], "SA09 check failed", None);
+    assert!(!err.contains("ERROR STOP"), "a damaged seed is no spec mismatch: {err}");
     refused(&d, &d.join("in/spec1.json"), &[], "SA09 check failed");
 }
 
@@ -193,6 +196,8 @@ fn a_seed_of_another_spec_runs_only_when_named() {
     let p = d.join("in/next.json");
     fs::write(&p, serde_json::to_vec(&seed).unwrap()).unwrap();
     refused_as(&d, &p, &[], "SA09 check failed", None);
+    refused_as(&d, &p, &[], &format!("ERROR STOP SPEC_MISMATCH: seed spec {next}, build spec "), None);
+    refused_as(&d, &p, &[], &format!("fix: set NATIVE_NODE_SPEC={next} to replay this seed"), None);
     let run = |value: &str| {
         Command::new(BIN)
             .arg("simulate")

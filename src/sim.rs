@@ -76,7 +76,9 @@
 //! Exit 0 only after the final file. A failed check exits 3 with no further result file: no final
 //! file, and no upto file once a check has failed (one written before stays); the log and both
 //! CSVs stay. A seed that is
-//! missing, unreadable or not a seed file, or that fails a seed check (SA09 among them), exits 2
+//! missing, unreadable or not a seed file, or that fails a seed check (SA09 among them; a seed of
+//! another runtime spec whose two spec fields agree first prints one line "ERROR STOP
+//! SPEC_MISMATCH: ..."), exits 2
 //! before any file is created; so does an output path that already exists, that names another
 //! output (--state-dump and --unseeded-log are checked against every output name, the temporary
 //! names included) or whose directory does not exist.
@@ -1610,6 +1612,9 @@ pub fn cmd_simulate(argv: &[String]) {
     // bad seed file or a failed seed check (SA09 among them) exits 2 with nothing created. Its
     // lines go to the log once the log is open.
     let refuse_seed = |why: String| -> ! {
+        if why.starts_with("STOP ") {
+            eprintln!("ERROR {why}"); // SA09, a self-consistent seed of another spec: the ERROR STOP form
+        }
         eprintln!("REFUSE {why} (exit 2 before any stepping; nothing created)");
         std::process::exit(2)
     };
