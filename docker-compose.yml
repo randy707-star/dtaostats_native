@@ -1,4 +1,4 @@
-# The project name starts with coldev- so its containers, volume and image are easy to find on a shared host.
+# The project name starts with coldev- so its container and image are easy to find on a shared host.
 name: coldev-p3
 
 services:
@@ -11,13 +11,17 @@ services:
       args:
         # Parallel compile jobs, passed in only when set in the shell. Unset, cargo uses every CPU core.
         CARGO_JOBS:
-    # The node runs on the same machine; with host networking the loop reaches it on 127.0.0.1.
-    # Nothing listens here, so no port is published.
-    network_mode: host
+    # The node runs on the Docker host. The container has its own network (the project's bridge) and
+    # reaches the host by the name host.docker.internal, which extra_hosts maps to the host's gateway
+    # address (Docker 20.10 or later). Nothing listens here, so no port is published.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     environment:
-      # THE NODE: change the port here. host:port, or an http, https, ws or wss address. The default,
-      # 127.0.0.1:9944, is the node on this machine (host networking, above); 0:9944 means the same.
-      NODE_URL: ${NODE_URL:-127.0.0.1:9944}
+      # THE NODE: change the address or the port here. host:port, or an http, https, ws or wss address.
+      # The default is the node's RPC port 9944 on the Docker host, by the name extra_hosts maps (above).
+      # The node must listen where the container reaches it, not on 127.0.0.1 only (for a subtensor
+      # node: --rpc-external, with the port closed to the outside by the host's firewall).
+      NODE_URL: ${NODE_URL:-ws://host.docker.internal:9944}
       # Every other setting of tools/loop/config.py, then its eight modelling choices, in its order
       # there, each passed in only when set in the shell or an .env file; otherwise the loop's own
       # default applies. A name set to nothing (NAME= in the shell or an .env file) reaches the loop
@@ -55,8 +59,10 @@ services:
       ROOT_SELL:
       MINER_SELL:
     volumes:
-      - data:/data
-    read_only: true  # the loop writes only to the /data volume, and to /tmp in memory
+      # ./data beside this file (the clone holds data/.gitkeep). The service runs as uid 1000, gid 1000:
+      # on the host, run sudo chown -R 1000:1000 ./data once.
+      - ./data:/data
+    read_only: true  # the loop writes only to /data (./data on the host), and to /tmp in memory
     tmpfs:
       # In memory: what /tmp holds counts against the 2 GB memory limit below.
       - /tmp:size=256m
@@ -81,6 +87,3 @@ services:
     # after a wait that doubles from 0.1 s up to one minute, so `docker compose ps` shows it
     # restarting and the same line repeats in the log until the setting is fixed.
     restart: unless-stopped
-
-volumes:
-  data:

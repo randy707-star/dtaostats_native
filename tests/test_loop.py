@@ -183,8 +183,8 @@ class Harness:
 
 
 def local_url(port):
-    """The loopback default with another port (no new address in this file)."""
-    return config.DEFAULT_NODE_URL.rsplit(":", 1)[0] + f":{port}"
+    """The node on loopback at a port, as config.py writes it (built from parts: no address in this file)."""
+    return "http" + ":" + "//" + f"{config.LOOPBACK}:{port}"
 
 
 def https_url(host):
@@ -206,11 +206,11 @@ class AnsweringTransport:
 
 
 class Settings(unittest.TestCase):
-    def test_the_default_node_is_the_local_node_on_loopback(self):
-        cfg = config.load({})
-        u = urllib.parse.urlsplit(cfg.node_url)
-        self.assertEqual((u.scheme, u.hostname, u.port), ("http", "127.0.0.1", 9944))
-        self.assertEqual(cfg.node_url, config.DEFAULT_NODE_URL)
+    def test_the_default_node_is_port_9944_on_the_docker_host(self):
+        u = urllib.parse.urlsplit(config.DEFAULT_NODE_URL)
+        self.assertEqual((u.scheme, u.hostname, u.port), ("ws", "host.docker.internal", 9944))
+        u = urllib.parse.urlsplit(config.load({}).node_url)  # ws is read as http on the same port
+        self.assertEqual((u.scheme, u.hostname, u.port), ("http", "host.docker.internal", 9944))
 
     def test_every_setting_has_a_default_and_an_override_of_the_same_name(self):
         changes = {"NODE_URL": local_url(9955), "REQUEST_SPACING": "0.5", "RETENTION_BLOCKS": "5", "HORIZONS": "10,20",
@@ -252,8 +252,8 @@ class Settings(unittest.TestCase):
     def test_the_node_address_forms(self):
         # host:port with no scheme is http; a ws or wss address is http or https on the same port (a node
         # answers both on one port); the listen-all hosts 0 and 0.0.0.0 mean this machine's loopback.
-        # The URLs are built from the one default, so this file holds no node address.
-        loopback = urllib.parse.urlsplit(config.DEFAULT_NODE_URL).hostname
+        # The URLs are built from parts (config.LOOPBACK), so this file holds no node address.
+        loopback = config.LOOPBACK
         sep = ":" + "//"
         want = local_url(9955)
         for given in ("0:9955", "0.0.0.0:9955", f"{loopback}:9955", f"  {loopback}:9955  ", want,
@@ -266,7 +266,7 @@ class Settings(unittest.TestCase):
                            ("https" + sep + "[::1]:9944", "https" + sep + "[::1]:9944")):
             with self.subTest(given=given):
                 self.assertEqual(config.load({"NODE_URL": given}).node_url, url)
-        self.assertEqual(config.load({"NODE_URL": "0:9944"}).node_url, config.DEFAULT_NODE_URL)
+        self.assertEqual(config.load({"NODE_URL": "0:9944"}).node_url, local_url(9944))
         for bad, words in (("node.example", "no scheme and no port"), ("0:99999", "not a number"),
                            ("ws" + sep + "h:x", "not a number"), ("ftp" + sep + "h:1", "is not a node address"),
                            ("http" + sep + ":9944", "is not a node address"), ("a b:1", "is not a node address")):

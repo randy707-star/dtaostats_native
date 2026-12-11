@@ -11,10 +11,11 @@ one can read the other.
 
 | | |
 |---|---|
-| Node | Expected on this host at port 9944 (127.0.0.1:9944; the service uses the host's network). To change it, edit one place: the `NODE_URL` line of `docker-compose.yml` (that line also takes `NODE_URL` from your shell or from an `.env` file beside it, when set). |
-| Needs | A Linux host with Docker and Compose v2 (the service uses the host's network: `network_mode: host`). |
+| Node | `ws://host.docker.internal:9944`: your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node, `--rpc-external`, with port 9944 closed to the outside by your firewall. |
+| Port | 9944, in one place: the `NODE_URL` line of `docker-compose.yml` (that line also takes `NODE_URL` from your shell or from an `.env` file beside it, when set). It takes `host:port` or an http, https, ws or wss address. The service publishes no port. |
+| Needs | A Linux host with Docker 20.10 or later (for `host-gateway`) and Compose v2. |
 | Run | `docker compose up -d` |
-| Files | In the volume `coldev-p3_data`, mounted at `/data`: `dtaostats.json`, `dtaostats.csv` and `blocks/`. Copy one out with `docker compose cp native:/data/dtaostats.csv .` |
+| Files | In `./data` beside `docker-compose.yml`, mounted at `/data`: `dtaostats.json`, `dtaostats.csv` and `blocks/`. The service runs as uid 1000, gid 1000: run `sudo chown -R 1000:1000 ./data` once after the clone. |
 | Build downloads | The build looks up only these six names: github.com, index.crates.io, static.crates.io, registry-1.docker.io, production.cloudfront.docker.com, and auth.docker.io (the Docker Hub token, which the build client fetches: `docker` on your host). Measured on a cold build with a fresh BuildKit builder and no cache, the builder and the build client both resolving through a DNS log: nothing else was looked up. |
 | After the build | The loop sends requests only to `NODE_URL`. The binary has no network code. A node that does not answer gives one `WARN` line naming `NODE_URL`, then retries with a backoff of at most 60 s. |
 | Forecast | The fast engine at `FORECAST_STEP=360` blocks per step, both scenarios. The first file waits for the first complete forecast. |
@@ -260,8 +261,8 @@ docker compose logs -f native
 ```
 
 The first run builds the image, and the build needs the network (the domains under Start here).
-After that the loop talks only to your node: by default its RPC port 9944 on 127.0.0.1. Without a
-node on this machine, set `NODE_URL` to any full or archive node you can reach. The rows marked as
+After that the loop talks only to your node: by default its RPC port 9944 on the Docker host
+(`host.docker.internal`). Without a node on this machine, set `NODE_URL` to any full or archive node you can reach. The rows marked as
 live runs in this README used a remote archive node, with the loop's 2 s spacing (about 2.1 MB per
 block); the start-up times on the first screen used a stand-in node on the host.
 
@@ -282,11 +283,10 @@ The last line was read while the loop was stopping, so its read time is short. T
 
 `docker compose ps` shows the service `healthy` after the first file is written.
 
-The files are in the Docker volume `coldev-p3_data`, mounted at `/data` in the container.
+The files are in `./data` beside `docker-compose.yml`, mounted at `/data` in the container.
 `dtaostats.json` and `dtaostats.csv` are the latest block, and `blocks/` keeps the newest 7,200
 block files (`dtaostats-<block>.json`); a block the loop skipped has no file. Each file is written
-whole under a temporary name, then renamed into place. `docker volume inspect coldev-p3_data` shows
-the volume's `Mountpoint` on the Docker host.
+whole under a temporary name, then renamed into place.
 
 ## How we check it against the chain
 
@@ -617,7 +617,7 @@ shows it restarting and the line repeats until the value is fixed.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NODE_URL` | the node on 127.0.0.1, port 9944 | The node's RPC address: `host:port`, or an http, https, ws or wss address (ws is read as http on the same port). Compose uses the host network, so 127.0.0.1 is the host's node. The `NODE_URL` line of `docker-compose.yml` is the one place to change it. |
+| `NODE_URL` | port 9944 on the Docker host (`host.docker.internal`) | The node's RPC address: `host:port`, or an http, https, ws or wss address (ws is read as http on the same port). The container has its own network: 127.0.0.1 there is the container itself, and `host.docker.internal` is the host (`extra_hosts`). The `NODE_URL` line of `docker-compose.yml` is the one place to change it. |
 | `REQUEST_SPACING` | `0` | Minimum seconds between two HTTP posts. Against the main network's public entrypoint or archive host, a lower value is raised to 2 s, with one `WARN` line. |
 | `RETENTION_BLOCKS` | `7200` | Keep this many block files, the newest; older ones are removed. |
 | `HORIZONS` | `7200,50400,201600` | Forecast horizons in blocks (1 day, 1 week, 4 weeks), positive and strictly increasing. The forecast runs to the largest one, and takes each as a 32-bit block count: the start block plus the largest horizon must stay below 2^32. `yield_4wpct` needs 201600 as the last one. |
@@ -839,15 +839,16 @@ subtensor's crates and those polkadot-sdk crates, `Cargo.toml` names 6 crates: `
 `scale-info`, `substrate-fixed`, `serde_json`, `hex` and `log`. The loop adds 0 packages. The
 Dockerfile fetches the locked crates in its only download step, builds offline and copies the
 binary into a Python image. Both base images are pinned by digest. The loop and its health check use
-only the Python standard library; the image adds to the Python base image only a system user, the
-binary and the loop's own files.
+only the Python standard library; the image adds to the Python base image only the user
+`dtaostats` (uid 1000, gid 1000), the binary and the loop's own files.
 
 ## Known limits
 
-- With `network_mode: host` the container shares the host's whole network (that is how it reaches
-  the node on 127.0.0.1). Inside it `unshare -rn` is not permitted, so the replay and the forecast
-  run without a network namespace of their own; the binary has no network code, and one `INFO`
-  line at start says so. The test suites run with the network cut on the host.
+- The container has its own network and reaches the node through `host.docker.internal`, so the
+  node's RPC port must listen beyond 127.0.0.1. Inside the container `unshare -rn` is not
+  permitted (no capabilities), so the replay and the forecast run without a network namespace of
+  their own; the binary has no network code, and one `INFO` line at start says so. The test suites
+  run with the network cut on the host.
 - The fast engine has no consensus branch and no per-block epoch cap (see
   [Fast and exact](#fast-and-exact)); the Null-consensus rows show the cost. Its gamma conversion
   leaves out the sale floor, the purchase ceiling and the author fee settlement.

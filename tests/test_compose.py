@@ -5,7 +5,12 @@
   - every name there is a bare name (passed only when the shell sets it, so config.py's default
     applies otherwise) except OUT_DIR and BIN, which are ${NAME:-<the Dockerfile's ENV value>}: the
     image's own path when the shell leaves them unset or empty; and NODE_URL, the one line a reader
-    changes for the node's port, ${NODE_URL:-host:port}, which config.py reads as its own default;
+    changes for the node, ${NODE_URL:-<config.py's DEFAULT_NODE_URL, exactly>};
+  - no host networking (no network_mode key at all): extra_hosts maps host.docker.internal, the
+    default node's host, to the host's gateway; /data is the bind mount ./data beside the file, with
+    no named volume, and the repository holds data/.gitkeep and ignores the rest of ./data;
+  - the runtime image runs as uid 1000, gid 1000 (USER 1000:1000), made by a RUN that renames a
+    user or group 1000 the base image may hold instead of adding it twice;
   - the file has only the top-level keys and the one service's keys this test knows, so env_file:,
     extends:, a merge key or any other key that could pass more variables is refused; and no other
     compose file sits next to it for docker compose to read instead or merge in;
@@ -25,10 +30,13 @@ import io
 import os
 import re
 import shlex
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import unittest
+import urllib.parse
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(TESTS)
@@ -42,17 +50,19 @@ DOCKERFILE = os.path.join(REPO, "Dockerfile")
 SERVICE = "native"
 IMAGE_PATHS = ("OUT_DIR", "BIN")  # the settings whose default comes from the image, not config.py
 NODE = "NODE_URL"  # written out with config.py's default, so the port is in one place a reader sees
-TOP_KEYS = ("name", "services", "volumes")
+TOP_KEYS = ("name", "services")  # no top-level volumes: /data is ./data
 # The service's keys. Any other key is refused: env_file:, extends: or a merge key (<<:) would let
 # docker pass variables, or another service's settings, that the environment block does not list.
 # No cpus: key: docker refuses to start a container that asks for more CPUs than the host has.
-SERVICE_KEYS = ("build", "network_mode", "environment", "volumes", "read_only", "tmpfs", "cap_drop",
+SERVICE_KEYS = ("build", "extra_hosts", "environment", "volumes", "read_only", "tmpfs", "cap_drop",
                 "security_opt", "healthcheck", "mem_limit", "restart")
 # Files docker compose would read instead of docker-compose.yml (compose.yaml first) or merge into it.
 OTHER_COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "compose.override.yaml",
                        "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml")
 FAKE_NODES = {"drill": os.path.join(REPO, "tools", "drill", "fake_node.py"),
               "loop": os.path.join(LOOP_DIR, "fake_node.py")}
+HOST_NAME = "host.docker.internal"  # the default node's host: extra_hosts maps it to the host's gateway
+DATA_DIR = os.path.join(REPO, "data")  # ./data, bind-mounted at /data
 
 
 def read(path):
@@ -142,6 +152,45 @@ def dockerfile_env(text):
     return env
 
 
+def service_list(text, key):
+    """The list lines under one key of the service ('    key:'), up to the next line indented four
+    spaces or less; blank lines and comments are skipped."""
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line == f"    {key}:"]
+    if len(starts) != 1:
+        raise AssertionError(f"docker-compose.yml has {len(starts)} '    {key}:' lines, not 1")
+    out = []
+    for line in lines[starts[0] + 1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if len(line) - len(line.lstrip(" ")) <= 4:
+            break
+        out.append(line)
+    return out
+
+
+def runtime_stage(text):
+    """The Dockerfile's last stage, from its FROM line on."""
+    return text.split("\nFROM ")[-1]
+
+
+def user_run(text):
+    """The runtime stage's one RUN instruction that makes the user, its continued lines joined."""
+    runs, cur = [], None
+    for line in runtime_stage(text).splitlines():
+        if cur is None and line.startswith("RUN "):
+            cur = ""
+        if cur is not None:
+            cur += line.rstrip("\\").rstrip() + " "
+            if not line.rstrip().endswith("\\"):
+                runs.append(cur)
+                cur = None
+    made = [r for r in runs if "useradd" in r]
+    if len(made) != 1:
+        raise AssertionError(f"{len(made)} RUN instructions with useradd in the runtime stage, not 1")
+    return made[0]
+
+
 def load_fake_node(which):
     spec = importlib.util.spec_from_file_location(f"fake_node_{which}", FAKE_NODES[which])
     module = importlib.util.module_from_spec(spec)
@@ -180,14 +229,13 @@ class ComposeEnvironment(unittest.TestCase):
                 self.assertFalse(os.path.lexists(os.path.join(REPO, name)), f"{name} is next to docker-compose.yml")
 
     def test_the_key_reader_refuses_what_it_does_not_know(self):
-        good = ("name: p\nservices:  # c\n  s:\n    build:\n      args:\n        A:\n    # c\n\n    restart: no  # x\n"
-                "volumes:\n  data:\n")
-        self.assertEqual(compose_keys(good), (["name", "services", "volumes"], {"s": ["build", "restart"]}))
+        good = "name: p\nservices:  # c\n  s:\n    build:\n      args:\n        A:\n    # c\n\n    restart: no  # x\n"
+        self.assertEqual(compose_keys(good), (["name", "services"], {"s": ["build", "restart"]}))
         head = "name: p\nservices:\n  s:\n    build: .\n"
         for bad in ("    env_file: extra.env\n", "    extends:\n      file: base.yml\n      service: base\n",
                     "    <<: *base\n", '    "env_file": x\n', "    build: .\n", "   restart: no\n", "\tenv_file: x\n",
                     "  t: {env_file: x}\n", "x-base: &base\n  env_file: x\n", "include:\n  - other.yml\n", "---\n",
-                    "services:\n"):
+                    "services:\n", "    network_mode: host\n", "volumes:\n  data:\n"):
             with self.subTest(bad=bad), self.assertRaises(AssertionError):
                 compose_keys(head + bad)
         for bad in ("services: {s: {env_file: x}}\n", "name:\n", "services:\n    build: .\n"):
@@ -198,12 +246,10 @@ class ComposeEnvironment(unittest.TestCase):
         self.assertEqual(len(config.CHOICES), 8)
         self.assertEqual(list(self.env), list(config.DEFAULTS) + list(config.CHOICES))
 
-    def test_the_node_line_is_config_py_default_as_host_port(self):
-        value = self.env[NODE]
-        m = re.fullmatch(r"\$\{%s:-([^}\s]+)\}" % NODE, value or "")
-        self.assertTrue(m, f"{NODE}: {value!r} is not ${{{NODE}:-host:port}}")
-        self.assertNotIn(":" + "//", m.group(1), "host:port only: the one node URL is in config.py")
-        self.assertEqual(config.node_url(m.group(1)), config.DEFAULT_NODE_URL)
+    def test_the_node_line_is_config_py_default(self):
+        # The one node URL, written out exactly as config.py holds it: the reader sees host and port.
+        self.assertEqual(self.env[NODE], "${%s:-%s}" % (NODE, config.DEFAULT_NODE_URL))
+        self.assertEqual(urllib.parse.urlsplit(config.DEFAULT_NODE_URL).hostname, HOST_NAME)
         self.assertEqual(list(self.env)[0], NODE)
 
     def test_every_setting_but_the_image_paths_and_the_node_is_a_bare_name(self):
@@ -244,6 +290,62 @@ class ComposeEnvironment(unittest.TestCase):
                     "    environment:\n        A:\n", "x: 1\n"):
             with self.subTest(bad=bad), self.assertRaises(AssertionError):
                 environment_block(bad)
+
+
+class ComposeNetworkAndData(unittest.TestCase):
+    """Owner packaging rules c and d: no host networking; ./data as a bind mount, no named volume."""
+
+    def test_no_network_mode_anywhere_in_the_file(self):
+        self.assertNotIn("network_mode", read(COMPOSE))
+
+    def test_extra_hosts_maps_the_default_nodes_host_to_the_host_gateway(self):
+        self.assertEqual(service_list(read(COMPOSE), "extra_hosts"), [f"      - {HOST_NAME}:host-gateway"])
+
+    def test_data_is_the_bind_mount_of_dot_data(self):
+        self.assertEqual(service_list(read(COMPOSE), "volumes"), ["      - ./data:/data"])
+        self.assertEqual(dockerfile_env(read(DOCKERFILE))["OUT_DIR"], "/data")
+
+    def test_the_repository_holds_data_gitkeep_and_ignores_the_rest_of_data(self):
+        keep = os.path.join(DATA_DIR, ".gitkeep")
+        self.assertTrue(os.path.isfile(keep))
+        self.assertEqual(os.path.getsize(keep), 0)
+        ignore = read(os.path.join(REPO, ".gitignore")).splitlines()
+        self.assertLess(ignore.index("/data/*"), ignore.index("!/data/.gitkeep"))
+
+    @unittest.skipUnless(shutil.which("git") and os.path.isdir(os.path.join(REPO, ".git")), "no git checkout here")
+    def test_git_ignores_a_written_file_in_data_but_not_the_gitkeep(self):
+        def ignored(rel):
+            return subprocess.run(["git", "-C", REPO, "check-ignore", "-q", "--no-index", rel],
+                                  capture_output=True, timeout=30).returncode == 0
+        self.assertTrue(ignored("data/dtaostats.json"))
+        self.assertTrue(ignored("data/blocks/dtaostats-1.json"))
+        self.assertFalse(ignored("data/.gitkeep"))
+
+
+class DockerfileUser(unittest.TestCase):
+    """Owner packaging rule e: the container runs as uid 1000, gid 1000, never root."""
+
+    def test_the_runtime_image_runs_as_uid_1000_gid_1000(self):
+        self.assertEqual(re.findall(r"^USER (\S+)$", runtime_stage(read(DOCKERFILE)), re.M), ["1000:1000"])
+
+    def test_the_user_is_made_at_uid_1000_gid_1000_and_owns_data(self):
+        run = user_run(read(DOCKERFILE))
+        for part in ("groupadd --gid 1000 dtaostats", "useradd --uid 1000 --gid 1000 ", "install -d -o 1000 -g 1000 /data"):
+            self.assertIn(part, run)
+        self.assertNotIn("--system", run)
+
+    def test_a_user_or_group_1000_of_the_base_image_is_renamed_not_added_twice(self):
+        run = user_run(read(DOCKERFILE))
+        for part in ("getent group 1000", "groupmod -n dtaostats", "getent passwd 1000", "usermod -l dtaostats -g 1000"):
+            self.assertIn(part, run)
+        self.assertTrue(run.startswith("RUN set -eu;"), run[:40])
+
+    @unittest.skipUnless(os.environ.get("DTAOSTATS_IMAGE"), "DTAOSTATS_IMAGE names no built image")
+    def test_the_built_image_runs_as_1000_1000(self):
+        for flag in ("-u", "-g"):
+            p = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "id",
+                                os.environ["DTAOSTATS_IMAGE"], flag], capture_output=True, text=True, timeout=300)
+            self.assertEqual((p.returncode, p.stdout.strip()), (0, "1000"), (flag, p.stderr[-300:]))
 
 
 class FakeNodeBind(unittest.TestCase):

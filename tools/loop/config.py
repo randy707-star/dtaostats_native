@@ -5,12 +5,14 @@ variable of the same name. An empty value, or one of spaces only, counts as unse
 applies. (docker compose passes a name set to nothing in the shell or in an .env file, NAME=, as an
 empty value.)
 
-  NODE_URL             the node to follow. Default: the local node on loopback, port 9944.
+  NODE_URL             the node to follow. Default: the node's RPC port 9944 on the Docker host, by
+                       the name host.docker.internal (docker-compose.yml maps it with extra_hosts).
                        Forms: host:port (0:9944, 127.0.0.1:9944, node:9944), read as http; or a
                        full http, https, ws or wss address. A node answers JSON-RPC over HTTP and
                        websockets on the same port, so ws is read as http and wss as https on
                        that port. The host 0 or 0.0.0.0 (a listen address) means this machine,
-                       127.0.0.1.
+                       127.0.0.1: in the container that is the container itself, not the Docker
+                       host (the host is host.docker.internal there, as in the default).
   REQUEST_SPACING      seconds between two HTTP posts to the node. Default 0. A known public
                        endpoint (any host under PUBLIC_DOMAIN) gets at least
                        PUBLIC_SPACING_FLOOR seconds whatever this says; a lower value is raised and
@@ -78,8 +80,10 @@ import urllib.parse
 # The forecast (SIM_CMD empty): both sell scenarios of one update, one result (forecast.py).
 FORECAST_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "forecast.py")
 
-# The local node on loopback: the one deploy default, and the only node address in this repository.
-DEFAULT_NODE_URL = "http://127.0.0.1:9944"
+# The node on the Docker host, as the container reaches it (docker-compose.yml: extra_hosts maps the
+# name to the host's gateway): the one deploy default. tests/test_no_node_address.py allows this one
+# URL, exactly, once here, once in docker-compose.yml and once in README.md, and no other node address.
+DEFAULT_NODE_URL = "ws://host.docker.internal:9944"
 
 # Known public endpoints: every host under the main network's public domain (its entrypoint, its
 # archive host and any other), matched by suffix, so that this repository names no node host. This

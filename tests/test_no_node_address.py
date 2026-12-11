@@ -16,9 +16,10 @@ Exceptions, each with its reason, and nothing broader:
     default of its --network option names a network, not an address. That one exact line, once,
     is left out of the name check; URLs are still checked on it, and the rest of the file is
     checked in full.
-  - LOOPBACK_DEFAULT: tools/loop/config.py holds the block loop's default node URL, the local node
-    on loopback. That exact URL, once, in that one file, is the only node address allowed. A second
-    copy, another port, host or scheme, or the same URL in any other file is a finding.
+  - HOST_DEFAULT: the block loop's default node URL, the node's RPC port on the Docker host by the
+    name host.docker.internal (a ws URL). That exact URL is allowed once in each of HOST_DEFAULT_FILES
+    (tools/loop/config.py, docker-compose.yml, README.md) and nowhere else. A second copy, another
+    port, host or scheme, or the URL in any other file is a finding.
   - PUBLIC_HOSTS_LINE: tools/loop/config.py names the main network's public domain in one
     constant, written out in one line, so that the loop can slow its requests when pointed at a
     host under it (it is never a default). That one exact line, once, in that one file, is left out
@@ -52,8 +53,9 @@ NAME_RE = re.compile("|".join(re.escape(n) for n in NAMES), re.I)
 FIXTURE_DIR = "tests/fixtures/"
 SUBMIT_WORK = "submit_work.py"
 SUBMIT_WORK_LINE = '    parser.add_argument("--network", default="' + NAMES[1] + '", help="Subtensor network")'
-LOOPBACK_DEFAULT_FILE = "tools/loop/config.py"
-LOOPBACK_DEFAULT = "http" + SEP + "127.0.0.1:9944"
+HOST_DEFAULT_FILES = ("tools/loop/config.py", "docker-compose.yml", "README.md")
+HOST_DEFAULT = "ws" + SEP + "host.docker.internal:9944"
+HOST_DEFAULT_RE = re.compile(re.escape(HOST_DEFAULT) + r"(?![0-9A-Za-z.:/@_-])")  # exactly, not a prefix
 PUBLIC_HOSTS_FILE = "tools/loop/config.py"
 PUBLIC_HOSTS_LINE_SHA256 = "6146baedfc21e3df97ba03b515e192a1d7a372863047d3f9f2f02f6d99f7e2f2"
 FIXTURE_PLACEHOLDER = "archive-node-redacted"
@@ -117,15 +119,15 @@ def findings_in(path, data):
     out = []
     if bad_endpoint:
         out.append(f"{path}: the top-level endpoint is neither the public entrypoint nor {FIXTURE_PLACEHOLDER!r}")
-    loopback_left = 1 if path == LOOPBACK_DEFAULT_FILE else 0
+    default_left = 1 if path in HOST_DEFAULT_FILES else 0
     for i, ln in enumerate(lines, 1):
-        if WS_URL.search(ln):
+        for m in WS_URL.finditer(ln):
+            if default_left and HOST_DEFAULT_RE.match(ln, m.start()):
+                default_left = 0
+                continue
             out.append(f"{where}:{i}: ws/wss URL")
         for m in HTTP_URL.finditer(ln):
             host = url_host(m.group(1))
-            if loopback_left and m.group(0) == LOOPBACK_DEFAULT:
-                loopback_left = 0
-                continue
             if host not in ALLOWED_HOSTS:
                 out.append(f"{where}:{i}: http(s) URL to host {host!r} (not allowed)")
     for i, ln in name_lines:
@@ -258,20 +260,24 @@ class SelfTest(unittest.TestCase):
         self.put("tools/submit_work.py", SUBMIT_WORK_LINE + "\n")
         self.assert_check_fails("tools/submit_work.py:1: the string")
 
-    def test_the_loopback_default_is_allowed_once_in_its_one_file(self):
-        line = 'DEFAULT_NODE_URL = "' + LOOPBACK_DEFAULT + '"\n'
-        self.put(LOOPBACK_DEFAULT_FILE, "# settings\n" + line)
+    def test_the_host_default_is_allowed_once_in_each_of_its_files(self):
+        line = 'DEFAULT_NODE_URL = "' + HOST_DEFAULT + '"\n'
+        for path in HOST_DEFAULT_FILES:
+            self.put(path, "# settings\n" + line)
         check_repo(self, self.root)
-        self.put(LOOPBACK_DEFAULT_FILE, line + line)
-        self.assert_check_fails(LOOPBACK_DEFAULT_FILE + ":2: http(s) URL to host '127.0.0.1'")
-        for other in (LOOPBACK_DEFAULT + "5", LOOPBACK_DEFAULT.replace("127.0.0.1", "127.0.0.2"),
-                      LOOPBACK_DEFAULT.replace("http", "https", 1)):
+        self.put(HOST_DEFAULT_FILES[0], line + line)
+        self.assert_check_fails(HOST_DEFAULT_FILES[0] + ":2: ws/wss URL")
+        for other in (HOST_DEFAULT + "5", HOST_DEFAULT.replace("9944", "9945"), HOST_DEFAULT.replace("host.", "hostx."),
+                      HOST_DEFAULT.replace("ws", "wss", 1), HOST_DEFAULT + "/x", HOST_DEFAULT.upper()):
             with self.subTest(other=other):
-                self.put(LOOPBACK_DEFAULT_FILE, 'DEFAULT_NODE_URL = "' + other + '"\n')
-                self.assert_check_fails(LOOPBACK_DEFAULT_FILE + ":1: http(s) URL to host")
-        self.put(LOOPBACK_DEFAULT_FILE, line)
+                self.put(HOST_DEFAULT_FILES[0], 'DEFAULT_NODE_URL = "' + other + '"\n')
+                self.assert_check_fails(HOST_DEFAULT_FILES[0] + ":1: ws/wss URL")
+        self.put(HOST_DEFAULT_FILES[0], line)
+        self.put(HOST_DEFAULT_FILES[1], "x: " + HOST_DEFAULT + " " + HOST_DEFAULT + "\n")
+        self.assert_check_fails(HOST_DEFAULT_FILES[1] + ":1: ws/wss URL")
+        self.put(HOST_DEFAULT_FILES[1], line)
         self.put("tools/loop/loop.py", line)
-        self.assert_check_fails("tools/loop/loop.py:1: http(s) URL to host '127.0.0.1'")
+        self.assert_check_fails("tools/loop/loop.py:1: ws/wss URL")
 
     def public_hosts_line(self):
         """The pinned line, read from this repo's own config.py (this file does not hold it)."""
