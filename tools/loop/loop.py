@@ -459,8 +459,9 @@ class Loop:
                 return fn()
             except seeder.NodeRefused:
                 raise
-            except seeder.CallCap as e:
-                log.warning("%s: %s; the block is skipped", what, e)
+            except seeder.CallCap as e:  # one line with the fix (config.py MAX_CALLS_PER_BLOCK)
+                log.warning("%s: %s; the block is skipped: MAX_CALLS_PER_BLOCK is %d, raise it", what, e,
+                            self.rpc.max_calls)
                 return None
             except seeder.NodeError as e:
                 quiet = isinstance(e, (seeder.BlockMissing, seeder.NodeUnreachable))

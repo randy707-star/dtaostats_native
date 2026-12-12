@@ -38,7 +38,17 @@ empty value.)
   SIM_MAX_SECONDS      the wall-clock limit of one simulation run: a run still going after this many
                        seconds is stopped and counts as failed. Default 21600 (6 hours).
   POLL_SECONDS         seconds between two reads of the finalized head. Default 3.
-  MAX_CALLS_PER_BLOCK  HTTP posts allowed for one block; reaching it skips that block. Default 10.
+  MAX_CALLS_PER_BLOCK  HTTP posts allowed for one block; reaching it skips that block, with one WARN
+                       line that names this setting, its value and "raise it". Default 30: twice the
+                       most posts one block took on the main network, rounded up to the next 10:
+                       calls=14 on every block of the probe rec2a (6 blocks from 9702712, recording
+                       4f7ea1067f74, loop log 4edfe92274c3) and of the recording rec2b (30 blocks from
+                       9702809, recording 0beb5fdbb99c, loop log 676b50723cd5). A block of today's
+                       chain needs more posts than before: the root-only rule pages the two dividend
+                       maps (rec2b: AlphaDividendsPerSubnet 9096 keys, RootAlphaDividendsPerSubnet
+                       6334, 1000 keys a page; recpages out 711185f147c7), and the old default 10 ran
+                       out in those page rounds before the first storage post, so every block was
+                       skipped (seeder.read_seed: _pages, then the storage posts).
   CATCHUP_MAX_BLOCKS   when the new finalized head is at most this many blocks past the last block
                        read, every block in between is read and written, in order, each at its own
                        hash; further behind, the loop jumps to the head with one WARN line naming the
@@ -119,7 +129,7 @@ DEFAULTS = {
     "FORECAST_STEP": "1800",
     "SIM_MAX_SECONDS": "21600",
     "POLL_SECONDS": "3",
-    "MAX_CALLS_PER_BLOCK": "10",
+    "MAX_CALLS_PER_BLOCK": "30",  # twice rec2a's and rec2b's calls=14, rounded up to the next 10 (docstring)
     "CATCHUP_MAX_BLOCKS": "100",
     "BATCH_REQUESTS": "32",
     "LOG_LEVEL": "INFO",

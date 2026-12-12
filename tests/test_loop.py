@@ -491,8 +491,9 @@ class Seeder(unittest.TestCase):
         self.assertEqual(extra, {"0x" + k.hex() for k in extra_exact})
         self.assertTrue(all(rebuilt["kv"][k] is None for k in extra))
         c = rpc.counters
-        # 6 info reads + 5 key pages (4b: the two dividend maps, empty here) + K2's one request for the 4
-        # Lending items, then 24 storage reads (33 before K2 and 4b, 34 with K2 alone, 35 with 4b alone)
+        # the head read + 6 info reads + 4 first key pages (NetworksAdded and the 3 DMAP items; 4b: the two
+        # dividend maps, empty here) + K2's one request for the 4 Lending items, then 24 storage reads (33
+        # before K2 and 4b, 34 with K2 alone, 35 with 4b alone)
         self.assertEqual((c.calls, c.requests), (3, 36))
         for post in node.posts[1:]:  # every read after the head read names the head hash
             for method, params in post:
@@ -1241,10 +1242,10 @@ class TermsFailure(unittest.TestCase):
         plan = [missing, missing, None, guard_failed, guard_failed]
         now, real_fill = [None], terms.fill
 
-        def fill(parts, path):
+        def fill(parts, path, causes=None):
             if now[0] is not None:
                 now[0](path)
-            return real_fill(parts, path)
+            return real_fill(parts, path, causes)
 
         h = Harness(self, fake_node.chain_from_seed(seed, len(plan))).start()
         with mock.patch.object(terms, "fill", fill):
@@ -1298,10 +1299,10 @@ class RootOnly(unittest.TestCase):
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished"))
         real_fill = terms.fill
 
-        def fill(parts, path):
+        def fill(parts, path, causes=None):
             if change is not None:
                 change(parts, path)
-            return real_fill(parts, path)
+            return real_fill(parts, path, causes)
 
         with mock.patch.object(terms, "fill", fill):
             self.assertIsNotNone(h.at(1))  # written and checked: the schema, a reason for every null (check_file)
@@ -2592,6 +2593,90 @@ class SetupFaults(unittest.TestCase):
                 self.assertEqual(isinstance(e, seeder.BlockMissing), missing)
 
 
+# The main network's two dividend maps as the recording rec2b read them (recording 0beb5fdbb99c, recpages out
+# 711185f147c7: 30 blocks from 9702809, the same on each; the probe rec2a had 9095 and 6335), and the most posts
+# one block took (calls= on every INFO line: rec2a loop log 4edfe92274c3, 6 blocks; rec2b loop log
+# 676b50723cd5, 30 blocks). config.py's MAX_CALLS_PER_BLOCK default is the most x 2, rounded up to the next 10.
+REC_DIVIDEND_KEYS = {"AlphaDividendsPerSubnet": 9096, "RootAlphaDividendsPerSubnet": 6334}
+REC_MOST_CALLS = {"rec2a": 14, "rec2b": 14}
+OLD_MAX_CALLS_PER_BLOCK = 10  # the default up to commit 22: it skipped every block of today's chain
+
+
+def with_dividend_maps(seed, sizes):
+    """The seed with sizes[item] keys in each dividend map, as the chain keys them (netuid Identity, hotkey
+    Blake2_128Concat), spread over the seed's netuids, each 1 alpha (SCALE u64)."""
+    kv, netuids = dict(seed["kv"]), seed["netuids"]
+    for item, n in sizes.items():
+        pfx = seeder.prefix("SubtensorModule", item)
+        for i in range(n):
+            netuid = netuids[i % len(netuids)].to_bytes(2, "little")
+            hotkey = hashlib.sha256(f"{item} hotkey {i}".encode()).digest()
+            key = pfx + seeder.hashed("Identity", netuid) + seeder.hashed("Blake2_128Concat", hotkey)
+            kv["0x" + key.hex()] = "0x" + (1).to_bytes(8, "little").hex()
+    return {**seed, "kv": kv}
+
+
+def cap_line(what, cap):
+    """The one WARN line of a block skipped at the call cap: the setting, its value and the fix."""
+    return f"{what}: call cap {cap} reached; the block is skipped: MAX_CALLS_PER_BLOCK is {cap}, raise it"
+
+
+class SeedPages(unittest.TestCase):
+    """Commit 23: the call cap per block against the dividend maps of today's chain (no binary needed)."""
+
+    def read(self, seed, cap):
+        """(the seed read at this cap or the CallCap raised, the node's posts)."""
+        node = fake_node.FakeNode([fake_node.block_from_seed(seed)])
+        rpc = seeder.Rpc(fake_node.InProcessTransport(node), 0, cap, 32)
+        info = seeder.read_info(rpc, seeder.read_head(rpc), seeder.read_decls(), spec=seed["spec_version"])
+        try:
+            got = seeder.read_seed(rpc, info, seeder.read_decls(), "fake")
+        except seeder.CallCap as e:
+            got = e
+        return got, rpc, node.posts
+
+    def test_the_call_cap_default_is_twice_the_most_recorded_posts_rounded_up_to_ten(self):
+        most = max(REC_MOST_CALLS.values())
+        default = loop.settings([], {}).max_calls_per_block
+        self.assertEqual(default, -(-2 * most // 10) * 10)
+        self.assertEqual(config.DEFAULTS["MAX_CALLS_PER_BLOCK"], str(default))
+        self.assertGreater(default, OLD_MAX_CALLS_PER_BLOCK)
+
+    def test_the_recorded_dividend_maps_use_up_the_old_cap_in_page_rounds_and_fit_the_default(self):
+        seed = with_dividend_maps(golden_seed("golden2"), REC_DIVIDEND_KEYS)
+        rounds = -(-max(REC_DIVIDEND_KEYS.values()) // seeder.PAGE) - 1  # pages after the first, longest map
+        page_posts = lambda posts: [p for p in posts if all(m == "state_getKeysPaged" for m, _ in p)]
+        storage = lambda posts: [p for p in posts if any(m == "state_queryStorageAt" for m, _ in p)
+                                 and not any(m == "chain_getHeader" for m, _ in p)]
+        got, rpc, posts = self.read(seed, OLD_MAX_CALLS_PER_BLOCK)
+        self.assertIsInstance(got, seeder.CallCap)
+        # the head read and the info post, then page rounds until the cap: no storage post was made
+        self.assertEqual((len(posts), len(page_posts(posts)), len(storage(posts))),
+                         (OLD_MAX_CALLS_PER_BLOCK, OLD_MAX_CALLS_PER_BLOCK - 2, 0))
+        self.assertLess(OLD_MAX_CALLS_PER_BLOCK - 2, rounds)
+        default = loop.settings([], {}).max_calls_per_block
+        got, rpc, posts = self.read(seed, default)
+        self.assertIsInstance(got, dict)
+        n = sum(1 for k in got["kv"] if any(k.startswith("0x" + seeder.prefix("SubtensorModule", item).hex())
+                                            for item in REC_DIVIDEND_KEYS))
+        self.assertEqual(n, sum(REC_DIVIDEND_KEYS.values()))
+        self.assertTrue(set(seeder.DIVIDEND_MAPS) <= set(got["paged_prefixes"]))
+        self.assertEqual((len(page_posts(posts)), len(storage(posts))),
+                         (rounds, seeder.storage_posts(rpc, len(got["kv"]))))
+        self.assertEqual(len(posts), 2 + rounds + seeder.storage_posts(rpc, len(got["kv"])))
+        self.assertEqual(rpc.counters.calls, len(posts))
+        self.assertLessEqual(len(posts), default)
+
+    def test_a_read_stopped_by_the_call_cap_logs_one_line_with_the_setting_its_value_and_raise_it(self):
+        for env in ({}, {"MAX_CALLS_PER_BLOCK": str(OLD_MAX_CALLS_PER_BLOCK)}):
+            with self.subTest(env=env):
+                h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))], env=env)  # not started
+                cap = h.loop.rpc.max_calls
+                h.loop.rpc.counters.calls = cap  # this block's posts are used up: the next read is refused
+                self.assertIsNone(h.loop._tries("the seed of block 1", lambda: seeder.read_head(h.loop.rpc)))
+                self.assertEqual((h.capture.lines("WARN"), h.node.posts), ([cap_line("the seed of block 1", cap)], []))
+
+
 @needs_bin
 class Caps(unittest.TestCase):
     def run_loop(self, env):
@@ -2659,6 +2744,38 @@ class Caps(unittest.TestCase):
                 self.assertEqual((len(h.block_files()), len(h.node.posts)), (files, posts))
                 self.assertEqual(len(h.capture.lines("WARN", f"call cap {cap} reached; the block is skipped")),
                                  1 - files)
+
+    def test_a_block_with_the_recorded_dividend_maps_is_written_on_the_default_and_skipped_at_the_old_cap(self):
+        # commit 23 (cm 00:22Z item 6): the main network's map sizes, not typed ones (REC_DIVIDEND_KEYS)
+        seed = with_dividend_maps(golden_seed("golden2"), REC_DIVIDEND_KEYS)
+        B = GOLDEN["golden2"]
+        for env, files in (({}, 1), ({"MAX_CALLS_PER_BLOCK": str(OLD_MAX_CALLS_PER_BLOCK)}, 0)):
+            with self.subTest(env=env):
+                h = Harness(self, [fake_node.block_from_seed(seed)], env=env).start()
+                cap = h.loop.rpc.max_calls
+                h.at(0)
+                self.assertEqual(len(h.block_files()), files)
+                self.assertEqual(h.capture.lines("WARN", "call cap"),
+                                 [] if files else [cap_line(f"the seed of block {B}", cap)])
+                if files:
+                    self.assertEqual(cap, loop.settings([], {}).max_calls_per_block)
+                    self.assertTrue(OLD_MAX_CALLS_PER_BLOCK < len(h.node.posts) <= cap)
+                    info = h.capture.lines("INFO", f"block={B} ")
+                    self.assertEqual(len(info), 1)
+                    self.assertIn(f" calls={len(h.node.posts)} ", info[0])
+                else:
+                    self.assertEqual(len(h.node.posts), cap)
+
+    def test_a_block_past_the_default_cap_is_skipped_with_one_line_that_names_the_setting_and_the_fix(self):
+        default = loop.settings([], {}).max_calls_per_block
+        alpha = REC_DIVIDEND_KEYS["AlphaDividendsPerSubnet"]
+        k = -(-default * seeder.PAGE // alpha)  # that many times the recorded map: its pages alone pass the cap
+        seed = with_dividend_maps(golden_seed("golden2"), {**REC_DIVIDEND_KEYS, "AlphaDividendsPerSubnet": k * alpha})
+        h = Harness(self, [fake_node.block_from_seed(seed)]).start()
+        h.at(0)
+        self.assertEqual((h.block_files(), len(h.node.posts)), ([], default))
+        self.assertEqual(h.capture.lines("WARN", "MAX_CALLS_PER_BLOCK"),
+                         [cap_line(f"the seed of block {GOLDEN['golden2']}", default)])
 
     def test_the_command_line_options_override_the_settings(self):
         cfg = loop.settings(["--max-blocks", "3", "--max-calls", "90", "--no-sim"],
