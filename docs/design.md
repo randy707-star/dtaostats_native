@@ -86,10 +86,10 @@ observed four-week yield and `d` the four-week price drop; `sim.miners_sell.2016
 the same with `miners_sell`'s drop. Selling all root alpha credited at every epoch is an upper
 bound on claims. The site's four-week alpha yield is 28 times its opening day rate. The native
 four-week `alpha_yield_pct` is a new measure of alpha drained over simulated epochs. The original
-key `yield_4wpct` (the site's estimated four-week return) is filled from the forecast as the Python
-program picks it: `est_yield_pct` of `miners_sell` with `ROOT_SELL=all` and `MINER_SELL=all` (the
-defaults), `net_yield_pct` of `miners_hold` with `MINER_SELL=none`, and null with `ROOT_SELL=none`
-(no scenario without a sale is run); `meta.model_pending` names it while some row has it null.
+key `yield_4wpct` (the site's estimated four-week return) is filled from the forecast by one
+rule: `est_yield_pct` of `miners_sell` (the Python program's default pick); its two selling settings
+are not taken. `meta.model_pending` names it while some row has it null. In `dtaostats-v2.json` the
+same number is `est_yield_w4_pct`.
 
 In the selling scenarios (`root` and `root-miner`), a failed sale rolls back and the unsold lot
 carries to the next drain, except that root's lot is written off (burned) on a `ReservesTooLow`
@@ -211,7 +211,9 @@ process stays alive. `meta.stale_reason` gives the cause and `meta.stale_fix` th
 | The binary's `version` answer is missing or broken. | No block is read. The loop asks the binary again at every poll and logs one recovery line when it gets a usable answer. |
 
 A runtime spec change on the chain is not a stale case: the loop keeps writing files, each flagged
-with `meta.native_spec_mismatch`, and logs one warning naming `tools/bump.sh` (see the README's
-"Logs, and when something goes wrong").
+with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `git pull`, then
+`docker compose up -d --build` (see the README's "Logs, and when something goes wrong").
+
+`dtaostats-v2.json` carries no stale mark: a kept v2 file shows its age by its `block` and `time`.
 
 For the release procedure, see [Update for new chain logic](../README.md#update-for-new-chain-logic).
