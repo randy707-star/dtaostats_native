@@ -3,13 +3,14 @@
 tests/fixtures/p2-keys.json holds the key names that program writes, read from its writer source by
 tests/make_p2_keys.py, with the commit and the sha12 of that source. This file checks one output of the
 block loop (the golden-2 fixture: two blocks, a simulation result carried) against it:
-  - every row starts with today's 15 keys, in that program's order;
+  - every row starts with today's keys, that program's 15 less tao_dereg_excess (legacy.DROPPED_KEYS, never
+    written), in that program's order;
   - every row key and every meta key that program writes is here (but the two meta keys named in
     META_NOT_WRITTEN), the meta keys first and in its order, and every row's observed group has that
     program's observed keys, in its order; gate and gate_bits only on the rows that program gives them;
   - every null has a stated reason (meta.native_null_reasons, meta.model_pending, or a reason beside it);
   - the values this build computes equal that program's own golden-2 file, at the default choices and at
-    the eight choices flipped (pinned below);
+    the six choices flipped (pinned below);
   - drain_note is on every row, that program's text on the Null-consensus rows and null on the others;
   - the top-level keys are that program's, in its order; block_emission and dereg_next are the two
     runtime API answers of the info post (the fake node gives 1 TAO a block and no subnet to prune, so
@@ -52,15 +53,19 @@ REGISTERED_AFTER_REFUND = 24  # rows of the golden-2 seed registered after that 
 
 # The Python program's own golden-2 file (its golden test's run, main.run on its recorded node: dtaostats.json
 # sha256 f82439ca9add..., reproduced byte for byte from a git archive of the fixture commit), and the same run
-# with the eight choices flipped (FLIPPED; dtaostats.json sha256 e451bf39d891...). Pinned: the sha256 of the
-# canonical JSON ({netuid: {"legacy": {...}, "observed": {...}}}, sorted keys, no spaces) of today's keys but
-# yield_4wpct (14 a row) and the observed keys but the eleven this build leaves null (32 a row) on the 128
-# rows: 5,888 values.
-P2_GOLDEN2_SHA256 = "52c6eedb20807d0a0fbc6115db605df72330a8ce171e9287db05431b829c3075"
-P2_FLIPPED_SHA256 = "458eac021a8953a5e0538e1df688d9904baae3b7ae715e55d123e34b4bf84853"
+# with its eight choices flipped (dtaostats.json sha256 e451bf39d891...); FLIPPED holds the six this build keeps
+# (its two selling choices moved only yield_4wpct, which is not compared). Pinned: the sha256 of the canonical
+# JSON ({netuid: {"legacy": {...}, "observed": {...}}}, sorted keys, no spaces) of today's keys but yield_4wpct
+# (13 a row) and the observed keys but the eleven this build leaves null (32 a row) on the 128 rows: 5,760 values.
+# Commit 21 (h3, tao_dereg_excess dropped) re-pinned both from 14 keys a row to 13: the commit-20 code reproduced
+# the 14-key pins on the same rows, and the Python program's golden-2 file gives the same 13-key golden pin.
+P2_GOLDEN2_SHA256 = "4af7d086bc2e6efd3939bd3f8cb69bcbd752ab7cc3af463aa52e4d126118d5b0"
+P2_FLIPPED_SHA256 = "876b853bd56cbd650fb0e12e964b43645a64f4f62540aa084da0e0715ec1269b"
 FLIPPED = {"ALPHA_OUT": "site", "ALPHA_HELD": "unburned", "ALPHA_BURNED": "counter", "ROOT_PROP": "stored",
-           "BURN_PCT": "slot", "YIELD_BASE": "stake", "ROOT_SELL": "none", "MINER_SELL": "none"}
-COMPARED_LEGACY = [k for k in PY["legacy_keys"] if k not in legacy.NULL_REASONS and k != "yield_4wpct"]
+           "BURN_PCT": "slot", "YIELD_BASE": "stake"}
+COMPARED_LEGACY = [k for k in PY["legacy_keys"]
+                   if k not in legacy.NULL_REASONS and k != "yield_4wpct" and k not in legacy.DROPPED_KEYS]
+TODAYS_KEYS = [k for k in PY["legacy_keys"] if k not in legacy.DROPPED_KEYS]  # that program's, less the dropped
 COMPARED_OBSERVED = [k for k in PY["observed_keys"] if k not in legacy.OBSERVED_NULL_REASONS]
 # The rows that program writes without gate and gate_bits on golden 2 (no gate factor at H+1).
 GATELESS = [10, 23, 27, 47, 52, 69, 70, 72, 74, 78, 84, 87, 95, 100, 108, 115, 119, 126, 129, 130]
@@ -112,7 +117,9 @@ class Fixture(unittest.TestCase):
         self.assertEqual(PY["source"], {"repository": "dtaostats_python", "commit": "8c40dc8c0c49",
                                         "file": "dtaostats/writer.py", "sha12": "4ea3c84576dc"})
         self.assertEqual(PY["row_keys"], PY["legacy_keys"] + ["observed", "drain_note"])
-        self.assertEqual(tuple(PY["legacy_keys"]), legacy.LEGACY_KEYS)
+        self.assertEqual(tuple(TODAYS_KEYS), legacy.LEGACY_KEYS)
+        self.assertEqual(legacy.DROPPED_KEYS, ("tao_dereg_excess",))  # h3 (OPEN-8a DROP): that program writes it
+        self.assertEqual([k for k in legacy.DROPPED_KEYS if k in PY["legacy_keys"]], list(legacy.DROPPED_KEYS))
         self.assertEqual(tuple(PY["observed_keys"]), legacy.OBSERVED_KEYS)
         self.assertEqual(document.DRAIN_NOTE, DRAIN_NOTE_TEXT)
         self.assertEqual(PY["meta_keys"].count("**sim.meta()"), 1)
@@ -124,22 +131,22 @@ class Fixture(unittest.TestCase):
         self.assertTrue(all(why.strip() for why in legacy.OBSERVED_NULL_REASONS.values()))
         self.assertTrue(all(why.strip() for why in META_NOT_WRITTEN.values()))
         self.assertTrue(document.NO_DEREG.strip())
-        self.assertEqual((len(COMPARED_LEGACY), len(COMPARED_OBSERVED)), (14, 32))
+        self.assertEqual((len(COMPARED_LEGACY), len(COMPARED_OBSERVED)), (13, 32))
 
 
 @needs_bin
 class Parity(unittest.TestCase):
-    def test_every_row_starts_with_todays_15_keys_in_order(self):
+    def test_every_row_starts_with_todays_14_keys_in_order(self):
         rows = rows_of(output(self))
         self.assertEqual(len(rows), 128)
         for name, row in rows.items():
-            self.assertEqual(list(row)[:15], PY["legacy_keys"], name)
+            self.assertEqual(list(row)[:14], TODAYS_KEYS, name)
 
-    def test_every_row_key_meta_key_and_observed_key_of_the_python_program_is_written(self):
+    def test_every_row_key_meta_key_and_observed_key_of_the_python_program_is_written_but_the_dropped(self):
         doc = output(self)
         for name, row in rows_of(doc).items():
-            self.assertEqual([k for k in PY["row_keys"] if k not in row], [], name)
-            self.assertEqual(list(row)[15:17], ["observed", "drain_note"], name)
+            self.assertEqual([k for k in PY["row_keys"] if k not in row], list(legacy.DROPPED_KEYS), name)
+            self.assertEqual(list(row)[14:16], ["observed", "drain_note"], name)
             gateless = int(name[2:]) in GATELESS
             self.assertEqual(list(row["observed"]),
                              [k for k in PY["observed_keys"] if not (gateless and k in legacy.GATE_KEYS)], name)
@@ -193,7 +200,7 @@ class Parity(unittest.TestCase):
             self.assertAlmostEqual(row["liq_price"] * (row["alpha_in"] + row["alpha_held"]) / row["tao_in"], 1.0,
                                    places=12, msg=name)
 
-    def test_with_the_eight_choices_flipped_the_values_equal_the_python_programs_file_made_the_same_way(self):
+    def test_with_the_six_choices_flipped_the_values_equal_the_python_programs_file_made_the_same_way(self):
         h = Harness(self, fake_node.chain_from_seed(served_seed(), 1), env=FLIPPED).start()
         doc, _ = check_file(self, h.at(0))
         self.assertEqual(subset_sha256(doc), P2_FLIPPED_SHA256)

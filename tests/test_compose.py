@@ -1,6 +1,6 @@
 """The one-command start and its fake nodes, checked as files: no docker, no network.
 
-  - docker-compose.yml passes every setting of tools/loop/config.py (DEFAULTS), then its eight
+  - docker-compose.yml passes every setting of tools/loop/config.py (DEFAULTS), then its six
     modelling choices (CHOICES), to the loop, in config.py's order, and nothing else;
   - every name there is a bare name (passed only when the shell sets it, so config.py's default
     applies otherwise) except OUT_DIR and BIN, which are ${NAME:-<the Dockerfile's ENV value>}: the
@@ -247,8 +247,9 @@ class ComposeEnvironment(unittest.TestCase):
                 compose_keys(bad)
 
     def test_every_setting_and_choice_is_passed_in_config_order_and_nothing_else(self):
-        self.assertEqual(len(config.CHOICES), 8)
+        self.assertEqual(len(config.CHOICES), 6)
         self.assertEqual(list(self.env), list(config.DEFAULTS) + list(config.CHOICES))
+        self.assertEqual([name for name in config.REMOVED_SELL if name in self.env], [])  # h2: neither is passed
 
     def test_the_node_line_is_config_py_default(self):
         # The one node URL, written out exactly as config.py holds it: the reader sees host and port.

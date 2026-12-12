@@ -78,7 +78,6 @@
         "alpha_burned",
         "alpha_ratio",
         "tao_locked",
-        "tao_dereg_excess",
         "liq_price",
         "root_prop",
         "yield_4wpct",
@@ -124,10 +123,6 @@
         "tao_locked": {
           "type": "number",
           "description": "TAO. [site] What remains in the pool if all holders sell their alpha = tao_in x alpha_in / (alpha_in + alpha_held - alpha_protocol). csv: tao_locked."
-        },
-        "tao_dereg_excess": {
-          "type": "number",
-          "description": "TAO. [site] Dereg excess in TAO. Today's file writes the int 0 when it is zero (81 of 128 rows) and a float otherwise. csv: tao_dereg_excess."
         },
         "liq_price": {
           "type": "number",

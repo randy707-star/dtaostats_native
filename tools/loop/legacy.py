@@ -12,7 +12,6 @@ are the same numbers:
     negative, and a ratio of an undefined output, are undefined: 0.0 in today's keys (these keys are
     never null), null in the observed group, and named in `undefined` (output: its first cause);
     root_prop with ROOT_PROP=site and a zero denominator is 0.0 and named the same way;
-  - tao_dereg_excess is the integer 0 when alpha_in is not above alpha_held, as the site writes it;
   - trading_price is the chain's own spot price of the pool (U64F64 bits / 2^64): 1.0 on a subnet
     whose mechanism is not 1;
   - liq_price is tao_in / alpha_held for a subnet registered at or before TaoInRefundDeploymentBlock,
@@ -33,12 +32,15 @@ U64_MAX = FRAC64 - 1
 U128_MAX = (1 << 128) - 1
 PERQUINTILL = 10**18  # Swap.SwapBalancer: the quote weight in parts of 10^18
 
-# Today's 15 keys, in today's order.
+# Today's keys, in today's order: the Python program's 15 less tao_dereg_excess (DROPPED_KEYS).
 LEGACY_KEYS = (
     "price", "trading_price", "low_price", "tao_in", "alpha_in", "alpha_out", "alpha_held",
-    "alpha_burned", "alpha_ratio", "tao_locked", "tao_dereg_excess", "liq_price", "root_prop",
+    "alpha_burned", "alpha_ratio", "tao_locked", "liq_price", "root_prop",
     "yield_4wpct", "burnpct",
 )
+# The Python program's legacy keys this file does not write (OPEN-8a DROP): no chain rule defines a
+# deregistration excess, so the key is left out, not written as a guess.
+DROPPED_KEYS = ("tao_dereg_excess",)
 # The observed group, in the Python program's order.
 OBSERVED_KEYS = (
     "moving_price", "registered_at", "alpha_protocol", "balancer_weight", "fee_rate", "emission_enabled",
@@ -85,12 +87,12 @@ ROOT_ZERO = "root weight + alpha_in + alpha_out = 0"
 TAO_WEIGHT_DEFAULT = 971_718_665_099_567_868
 # The choices as the Python program defaults them (config.CHOICES holds the settings themselves).
 DEFAULT_CHOICES = {"ALPHA_OUT": "chain", "ALPHA_HELD": "site", "ALPHA_BURNED": "site", "ROOT_PROP": "site",
-                   "BURN_PCT": "site", "YIELD_BASE": "site", "ROOT_SELL": "all", "MINER_SELL": "all"}
+                   "BURN_PCT": "site", "YIELD_BASE": "site"}
 
 DUMP = "alpha_in + alpha_held - alpha_protocol <= 0"
 HELD = "alpha_held < 0"
 # alpha_held itself and every output that uses it
-USES_HELD = ("alpha_held", "low_price", "tao_locked", "eq_price", "alpha_ratio", "tao_dereg_excess", "liq_price",
+USES_HELD = ("alpha_held", "low_price", "tao_locked", "eq_price", "alpha_ratio", "liq_price",
              "low_ratio_pct", "liq_ratio_pct")
 
 
@@ -231,8 +233,6 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
     regime_b = registered_at > refund_block
     liq_price = (ratio("liq_price", T, A + Hd, "alpha_in + alpha_held") if regime_b
                  else ratio("liq_price", T, Hd, "alpha_held"))
-    # T - Hd x eq_price when A > Hd, else 0; = T (A - Hd)^2 / (A + Hd)^2 without the float cancellation
-    excess = T * (A - Hd) ** 2 if A > Hd else 0
     return {
         "price": price,
         "w2": quote / scale,
@@ -240,8 +240,6 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
         "eq_price": eq_price,
         "alpha_ratio": ratio("alpha_ratio", A, Hd, "alpha_held"),
         "tao_locked": tao_locked,
-        "tao_dereg_excess": (ratio("tao_dereg_excess", excess, (A + Hd) ** 2 * unit, "alpha_in + alpha_held")
-                             if excess else 0),
         "liq_price": liq_price,
         "dissolve_regime_b": regime_b,
         "burnpct": miner_slot * miner_burned,
@@ -253,7 +251,7 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
 
 
 def subnet_row(raw, netuid=0, chosen=None, weighted_root=0.0, gated=True):
-    """(today's 15 keys, the observed group, the undefined outputs) of one subnet from its raw chain
+    """(today's keys (LEGACY_KEYS), the observed group, the undefined outputs) of one subnet from its raw chain
     values at H, as integers (rao, fixed-point bits, parts):
       tao_in, alpha_in, alpha_out (SubnetTAO, SubnetAlphaIn, SubnetAlphaOut), alpha_burned
       (AlphaAssets.AlphaBurned), alpha_protocol (SubnetProtocolAlpha), alpha_staked (TotalAlphaStaked),
@@ -295,7 +293,6 @@ def subnet_row(raw, netuid=0, chosen=None, weighted_root=0.0, gated=True):
         "alpha_burned": inputs["alpha_burned"] / RAO,
         "alpha_ratio": site["alpha_ratio"],
         "tao_locked": site["tao_locked"],
-        "tao_dereg_excess": site["tao_dereg_excess"],
         "liq_price": site["liq_price"],
         "root_prop": 0.0 if inputs["root_prop"] is None else inputs["root_prop"],
         "yield_4wpct": None,

@@ -4,7 +4,7 @@ Layout (keys in this order; groups and meta in a fixed order too, so the bytes a
   time            when the file was written (seconds since 1970, UTC)
   block           block number H
   sn<netuid>      one row per started non-root subnet, in ascending price (then netuid), as today:
-                    today's 15 keys first, in today's order, as the modelling choices count them
+                    today's keys (legacy.LEGACY_KEYS) first, in today's order, as the modelling choices count them
                       (legacy.py; config.CHOICES);
                     observed: the Python program's observed keys at H, in its order (legacy.py);
                       the ones this build does not compute are null with their reason; gate and
@@ -244,7 +244,7 @@ def gated(seed):
 
 def rows_at_h(seed, refund_block=0, chosen=None):
     """({netuid: row parts}, not-started netuids, {netuid: undefined outputs}) of the started non-root
-    subnets. Row parts: legacy (the 15 keys), observed, drain_note (or None). refund_block is
+    subnets. Row parts: legacy (today's keys), observed, drain_note (or None). refund_block is
     TaoInRefundDeploymentBlock at H (a value of the info post, not of the seed); chosen = the run's
     modelling choices ({setting: value}; the defaults when None)."""
     sv = SeedValues(seed)
@@ -419,25 +419,18 @@ def forecast_yield(cell, key, observed_4w):
     return out
 
 
-def yield_4wpct_source(choices):
-    """(forecast name, key) of the legacy yield_4wpct under the selling choices, as the Python program picks
-    it: ROOT_SELL=all and MINER_SELL=all (the defaults) -> miners_sell's est_yield_pct; ROOT_SELL=all and
-    MINER_SELL=none -> miners_hold's net_yield_pct. None for ROOT_SELL=none (with MINER_SELL=none): that
-    scenario has no sale, and the forecast does not run one."""
-    chosen = {**legacy.DEFAULT_CHOICES, **(choices or {})}
-    if chosen["ROOT_SELL"] != "all":
-        return None
-    return ("miners_sell", "est_yield_pct") if chosen["MINER_SELL"] == "all" else ("miners_hold", "net_yield_pct")
+# (forecast name, key) of the legacy yield_4wpct, by the one selling rule (root alpha sold in both scenarios,
+# the miner's alpha in miners_sell): miners_sell's est_yield_pct. No setting changes it.
+YIELD_4WPCT_SOURCE = ("miners_sell", "est_yield_pct")
 
 
-def yield_4wpct(sim_group, choices):
-    """The row's yield_4wpct: the value of yield_4wpct_source's key in the 4-week (FOUR_WEEKS) cell of the
-    row's sim group. None when there is no source or no group, when no 4-week cell holds that key (the
-    201600 horizon is not configured, or is not the last one) or when the value is null."""
-    src = yield_4wpct_source(choices)
-    if src is None or not sim_group:
+def yield_4wpct(sim_group):
+    """The row's yield_4wpct: the value of YIELD_4WPCT_SOURCE's key in the 4-week (FOUR_WEEKS) cell of the
+    row's sim group. None when there is no group, when no 4-week cell holds that key (the 201600 horizon is
+    not configured, or is not the last one) or when the value is null."""
+    if not sim_group:
         return None
-    name, key = src
+    name, key = YIELD_4WPCT_SOURCE
     return ((sim_group.get(name) or {}).get(FOUR_WEEKS) or {}).get(key)
 
 
@@ -500,7 +493,7 @@ def sim_columns(horizons):
 
 
 def csv_header(horizons):
-    """netuid, today's 15 keys, the shared sim columns, then block and sim.run_id."""
+    """netuid, today's keys (legacy.LEGACY_KEYS), the shared sim columns, then block and sim.run_id."""
     return ["netuid", *legacy.LEGACY_KEYS, *sim_columns(horizons), "block", "sim.run_id"]
 
 
@@ -536,12 +529,12 @@ def csv_bytes(doc, horizons):
     return buf.getvalue().encode()
 
 
-def assemble_row(parts, nxt, sim_group, choices=None):
-    """Today's 15 keys first, in today's order, then observed and drain_note (the note or null), as the
-    Python program writes them, then next and sim. yield_4wpct comes from the sim group under the selling
-    choices (yield_4wpct)."""
+def assemble_row(parts, nxt, sim_group):
+    """Today's keys (legacy.LEGACY_KEYS) first, in today's order, then observed and drain_note (the note or
+    null), as the Python program writes them, then next and sim. yield_4wpct comes from the sim group by the
+    one selling rule (yield_4wpct)."""
     row = dict(parts["legacy"])
-    row["yield_4wpct"] = yield_4wpct(sim_group, choices)
+    row["yield_4wpct"] = yield_4wpct(sim_group)
     row["observed"] = parts["observed"]
     row[DRAIN_NOTE_KEY] = parts["drain_note"]
     row["next"] = nxt

@@ -104,13 +104,13 @@ def check_file(test, path):
         if v is None:
             test.assertIn(k, reasons["meta"], f"meta.{k} is null without a reason")
     for row in rows.values():
-        test.assertEqual(tuple(row)[:15], legacy.LEGACY_KEYS)
+        test.assertEqual(tuple(row)[:14], legacy.LEGACY_KEYS)
         for k, v in row.items():
             if v is None:
                 test.assertTrue(k in reasons["rows"] or k in meta["model_pending"], f"{k} is null without a reason")
         gateless = tuple(k for k in legacy.OBSERVED_KEYS if k not in legacy.GATE_KEYS)
         test.assertIn(tuple(row["observed"]), (legacy.OBSERVED_KEYS, gateless))  # both gate keys, or neither
-        test.assertEqual(list(row)[15:17], ["observed", "drain_note"])
+        test.assertEqual(list(row)[14:16], ["observed", "drain_note"])
         test.assertIn(row["drain_note"], (None, document.DRAIN_NOTE))
         for k, v in row["observed"].items():
             if v is None:
@@ -218,14 +218,14 @@ class Settings(unittest.TestCase):
         changes = {"NODE_URL": local_url(9955), "REQUEST_SPACING": "0.5", "RETENTION_BLOCKS": "5", "HORIZONS": "10,20",
                    "OUT_DIR": "/elsewhere", "BIN": "/other/bin", "SIM_CMD": "sim --x", "POLL_SECONDS": "1.5",
                    "MAX_CALLS_PER_BLOCK": "7", "BATCH_REQUESTS": "4", "LOG_LEVEL": "debug", "MAX_BLOCKS": "3",
-                   "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "1800"}
+                   "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "720"}
         self.assertEqual(set(changes), set(config.DEFAULTS))
         default = config.load({})
         self.assertEqual((default.request_spacing, default.retention_blocks, default.horizons, default.out_dir,
                           default.sim_cmd, default.max_blocks, default.max_calls, default.log_level),
                          (0.0, 7200, (7200, 50400, 201600), "/data",
-                          (sys.executable or "python3", "-I", config.FORECAST_PY, default.bin, "360"), 0, 0, "INFO"))
-        self.assertEqual((default.forecast, default.forecast_step), (True, 360))
+                          (sys.executable or "python3", "-I", config.FORECAST_PY, default.bin, "1800"), 0, 0, "INFO"))
+        self.assertEqual((default.forecast, default.forecast_step), (True, 1800))
         self.assertEqual(config.load({"SIM_CMD": "sim --x"}).forecast, False)
         self.assertEqual((default.catchup_max_blocks, default.sim_max_seconds), (100, 21600))
         fields = {"NODE_URL": "node_url", "REQUEST_SPACING": "request_spacing", "RETENTION_BLOCKS": "retention_blocks",
@@ -283,7 +283,7 @@ class Settings(unittest.TestCase):
         # The modelling choices too: a blank ALPHA_OUT= takes its default, as a blank setting does.
         default = config.load({})
         names = list(config.DEFAULTS) + list(config.CHOICES)
-        self.assertEqual(len(names), 24)
+        self.assertEqual(len(names), 22)
         for name in names:
             for empty in ("", "  ", "\t"):
                 with self.subTest(name=name, value=empty):
@@ -294,7 +294,16 @@ class Settings(unittest.TestCase):
         self.assertEqual(loop.settings([], every_empty), default)
         self.assertEqual(loop.settings(["--max-blocks", "3"], every_empty).max_blocks, 3)
         self.assertEqual(loop.settings(["--alpha-held", "unburned"], every_empty).chosen["ALPHA_HELD"], "unburned")
-        self.assertEqual(config.load({"ROOT_SELL": " ", "MINER_SELL": "none"}).chosen["ROOT_SELL"], "all")
+        self.assertEqual(config.load({**every_empty, **dict.fromkeys(config.REMOVED_SELL, " ")}), default)
+
+    def test_the_default_forecast_step_is_1800(self):
+        # C4 (cm 18:13Z, 23:39Z item 2): the default step is 1800 in DEFAULTS, in the Config field and in the
+        # forecast command config.load builds with nothing set.
+        self.assertEqual(config.DEFAULTS["FORECAST_STEP"], "1800")
+        self.assertEqual(config.Config.__dataclass_fields__["forecast_step"].default, 1800)
+        cfg = config.load({})
+        self.assertEqual((cfg.forecast_step, cfg.sim_cmd[-1]), (1800, "1800"))
+        self.assertEqual(config.load({"FORECAST_STEP": ""}).forecast_step, 1800)
 
     def test_a_bad_value_stops_the_loop_at_start_with_one_line(self):
         for name, value in (("NODE_URL", "no scheme"), ("REQUEST_SPACING", "-1"), ("RETENTION_BLOCKS", "0"),
@@ -311,6 +320,83 @@ class Settings(unittest.TestCase):
                 self.assertEqual(rc, loop.EXIT_SETUP)
                 self.assertEqual(len(lines), 1, lines)
                 self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR STOP BAD_SETTING: " + name + "\\b")
+
+    def test_a_leftover_root_sell_or_miner_sell_stops_the_start_with_one_line_and_exit_2(self):
+        # A1 (cm 23:49Z): the selling choices are removed (one rule). Either one set in the environment stops the
+        # start: exit 2 and one BAD_SETTING line that names it. Blank is unset: a normal start. (The flags: the
+        # next test.)
+        self.assertEqual(config.REMOVED_SELL, ("ROOT_SELL", "MINER_SELL"))
+        self.assertEqual(config.removed_sell("ROOT_SELL"),
+                         "ROOT_SELL was removed: the forecast sells by one rule (root alpha in both scenarios, the "
+                         "miner's alpha in miners_sell; yield_4wpct is miners_sell's 4-week est_yield_pct); unset "
+                         "ROOT_SELL")
+        cases = [({name: value}, [], name) for name in config.REMOVED_SELL for value in ("all", "none", "x")]
+        cases.append(({"ROOT_SELL": "all", "MINER_SELL": "all"}, [], "ROOT_SELL"))  # both: one line, the first
+        for env, argv, name in cases:
+            with self.subTest(env=env, argv=argv):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                        mock.patch.object(loop, "setup_logging", side_effect=AssertionError("logging set up")), \
+                        mock.patch.object(loop, "Loop", side_effect=AssertionError("the loop started")):
+                    rc = loop.main(argv, env)
+                lines = out.getvalue().splitlines()
+                self.assertEqual(rc, loop.EXIT_SETUP)
+                self.assertEqual(len(lines), 1, lines)
+                self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR STOP BAD_SETTING: ")
+                self.assertEqual(lines[0].split(" ERROR STOP BAD_SETTING: ", 1)[1], config.removed_sell(name))
+        default = config.load({})
+        for env in ({}, {"ROOT_SELL": "", "MINER_SELL": "  "}, {"MINER_SELL": "\t"}):  # neither set: a normal start
+            with self.subTest(env=env):
+                self.assertEqual(config.load(env), default)
+                self.assertEqual(loop.settings([], env), default)
+                started = AssertionError("the loop started")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), mock.patch.object(loop, "setup_logging"), \
+                        mock.patch.object(loop, "Loop", side_effect=started), self.assertRaises(AssertionError) as e:
+                    loop.main([], env)
+                self.assertIs(e.exception, started)
+                self.assertEqual(out.getvalue(), "")
+
+    def test_a_removed_selling_flag_is_argparses_unknown_option_exit_2_naming_it(self):
+        # cm 00:22Z item 9 (the CLI form of cm 23:51Z): no code of ours for the removed flags; argparse refuses
+        # them as unknown options: exit 2, its usage error names the flag, nothing logged, no loop.
+        flags = ["--" + name.lower().replace("_", "-") for name in config.REMOVED_SELL]
+        self.assertEqual(flags, ["--root-sell", "--miner-sell"])
+        cases = [[flag, value] for flag in flags for value in ("all", "none")] + [[flags[0] + "=all"], [flags[1]]]
+        cases.append(["--max-blocks", "3", flags[1], "all"])  # among known options: the same
+        for argv in cases:
+            with self.subTest(argv=argv):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                        mock.patch.object(loop, "setup_logging", side_effect=AssertionError("logging set up")), \
+                        mock.patch.object(loop, "Loop", side_effect=AssertionError("the loop started")), \
+                        self.assertRaises(SystemExit) as e:
+                    loop.main(argv, {})
+                self.assertEqual(e.exception.code, 2)
+                self.assertEqual(out.getvalue(), "")
+                named = [a for a in argv if a.startswith(tuple(flags))]
+                self.assertEqual(len(named), 1)
+                lines = err.getvalue().splitlines()
+                self.assertTrue(lines[0].startswith("usage: "), lines)
+                rest = " ".join(argv[argv.index(named[0]):])
+                self.assertTrue(lines[-1].endswith(": error: unrecognized arguments: " + rest), lines[-1])
+                self.assertNotIn("BAD_SETTING", err.getvalue())
+        self.assertFalse(any(a.option_strings and a.option_strings[0] in flags
+                             for a in self._parser_actions()))
+
+    def _parser_actions(self):
+        """The options settings() declares, read from its parser by a spy on parse_args."""
+        import argparse
+        seen = []
+        real = argparse.ArgumentParser.parse_args
+
+        def spy(parser, args=None, namespace=None):
+            seen.extend(parser._actions)
+            return real(parser, args, namespace)
+        with mock.patch.object(argparse.ArgumentParser, "parse_args", spy):
+            loop.settings([], {})
+        self.assertTrue(seen)
+        return seen
 
     def test_the_public_domain_and_floor_are_pinned(self):
         self.assertEqual(hashlib.sha256(config.PUBLIC_DOMAIN.encode()).hexdigest(), PUBLIC_DOMAIN_SHA256)
@@ -659,7 +745,7 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual(row, {
             "price": 0.3, "trading_price": 0.45, "low_price": 300_000 / 1495**2, "tao_in": 300.0,
             "alpha_in": 1000.0, "alpha_out": 600.0, "alpha_held": 500.0, "alpha_burned": 100.0, "alpha_ratio": 2.0,
-            "tao_locked": 300_000 / 1495, "tao_dereg_excess": 300 / 9, "liq_price": 0.6, "root_prop": 0.5,
+            "tao_locked": 300_000 / 1495, "liq_price": 0.6, "root_prop": 0.5,
             "yield_4wpct": None, "burnpct": 0.41})
         self.assertEqual((undefined, legacy.NULL_REASONS), ({}, {}))
         chain, chain_observed, _ = legacy.subnet_row(RAW_ROW, 4, CHAIN_FORMS, WEIGHTED_ROOT)
@@ -756,7 +842,7 @@ class LegacyKeys(unittest.TestCase):
         for registered_at in (1, 3):
             m = legacy.site_metrics(**{**SITE_ROW, "alpha_held": -1.0, "registered_at": registered_at})
             self.assertEqual(m["undefined"], held)
-            self.assertEqual([m[key] for key in legacy.USES_HELD[1:]], [0.0] * 8)
+            self.assertEqual([m[key] for key in legacy.USES_HELD[1:]], [0.0] * 7)
             self.assertEqual((m["price"], m["alpha_burned_pct"]), (0.3, 100 / 6))
         self.assertEqual(legacy.site_metrics(**{**SITE_ROW, "alpha_held": -20.0})["undefined"], held)
         self.assertNotIn("alpha_held", legacy.site_metrics(**{**SITE_ROW, "alpha_held": 0.0})["undefined"])
@@ -771,13 +857,21 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual(reasons["alpha_held_rao"], "undefined on these rows: sn7 alpha_held < 0")
         self.assertEqual(reasons["etao"], legacy.OBSERVED_NULL_REASONS["etao"])
 
-    def test_the_dereg_excess_is_int_zero_when_alpha_in_is_not_above_alpha_held(self):
-        row, *_ = legacy.subnet_row({**RAW_ROW, "alpha_out": 1200 * RAO, "alpha_staked": 1095 * RAO})  # Hd 1100
-        self.assertTrue(row["tao_dereg_excess"] == 0 and type(row["tao_dereg_excess"]) is int)
+    def test_tao_dereg_excess_is_written_nowhere(self):
+        # h3 (OPEN-8a DROP; cm 23:39Z item 2): no chain rule defines it, so it leaves both shapes: the rows
+        # (alpha_in above alpha_held or not), the observed group, the undefined outputs and both schemas.
+        self.assertEqual(legacy.DROPPED_KEYS, ("tao_dereg_excess",))
+        self.assertNotIn("tao_dereg_excess", legacy.LEGACY_KEYS + legacy.OBSERVED_KEYS + legacy.USES_HELD)
+        for raw in (RAW_ROW, {**RAW_ROW, "alpha_out": 1200 * RAO, "alpha_staked": 1095 * RAO}):  # A > Hd, A < Hd
+            row, observed, undefined = legacy.subnet_row(raw)
+            self.assertEqual([k for k in ("tao_dereg_excess",) if k in row or k in observed or k in undefined], [])
+        for path in (SCHEMA_PATH, os.path.join(REPO, "schema", "dtaostats.schema.json")):
+            with open(path) as f:
+                self.assertNotIn("tao_dereg_excess", f.read(), path)
 
     def test_an_empty_pool_keeps_numbers(self):
         row, *_ = legacy.subnet_row({**RAW_ROW, "alpha_in": 0})
-        self.assertEqual((row["price"], row["trading_price"], row["tao_dereg_excess"]), (0, 0, 0))
+        self.assertEqual((row["price"], row["trading_price"]), (0, 0))
         self.assertEqual([k for k, v in row.items() if v is None], ["yield_4wpct"])
 
     def test_the_observed_keys_follow_the_schema(self):
@@ -796,15 +890,15 @@ def chosen_row(changes, netuid=4, **raw):
 
 
 class Choices(unittest.TestCase):
-    """The eight modelling choices, each at its default and at its other value, on the Python program's
+    """The six modelling choices, each at its default and at its other value, on the Python program's
     writer vector (T 300, A 1000, alpha_out 600, AlphaBurned 100, P 5, R w 1600)."""
 
-    def test_the_eight_settings_are_the_python_programs(self):
+    def test_the_six_settings_are_the_python_programs_less_its_two_selling_choices(self):
         self.assertEqual(config.CHOICES, {
             "ALPHA_OUT": (("chain", "site"), "chain"), "ALPHA_HELD": (("site", "unburned"), "site"),
             "ALPHA_BURNED": (("site", "counter"), "site"), "ROOT_PROP": (("site", "stored"), "site"),
-            "BURN_PCT": (("site", "slot"), "site"), "YIELD_BASE": (("site", "stake"), "site"),
-            "ROOT_SELL": (("all", "none"), "all"), "MINER_SELL": (("all", "none"), "all")})
+            "BURN_PCT": (("site", "slot"), "site"), "YIELD_BASE": (("site", "stake"), "site")})
+        self.assertFalse(set(config.REMOVED_SELL) & set(config.CHOICES))
         self.assertEqual(list(config.CHOICES), list(legacy.DEFAULT_CHOICES))
         self.assertEqual(legacy.DEFAULT_CHOICES, {k: d for k, (_, d) in config.CHOICES.items()})
         self.assertEqual(config.load({}).chosen, legacy.DEFAULT_CHOICES)
@@ -869,30 +963,23 @@ class Choices(unittest.TestCase):
         self.assertEqual((site["burnpct"], slot["burnpct"]), (0.41 * 0.5, 0.5 * 0.5))
         self.assertEqual((site_observed["burn_share"], slot_observed["burn_share"]), (0.25, 0.25))
 
-    def test_yield_base_and_the_selling_choices_change_no_key_of_the_rows(self):
+    def test_yield_base_changes_no_key_of_the_rows(self):
         seed = golden_seed("golden2")
         default = document.rows_at_h(seed, 8_334_450)
-        for changes in ({"YIELD_BASE": "stake"}, {"MINER_SELL": "none"}, {"ROOT_SELL": "none", "MINER_SELL": "none"}):
-            with self.subTest(changes=changes):
-                self.assertEqual(document.rows_at_h(seed, 8_334_450, {**legacy.DEFAULT_CHOICES, **changes}), default)
+        self.assertEqual(document.rows_at_h(seed, 8_334_450, {**legacy.DEFAULT_CHOICES, "YIELD_BASE": "stake"}),
+                         default)
         flipped = document.rows_at_h(seed, 8_334_450, {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned"})
         self.assertNotEqual(flipped, default)
 
     def test_each_choice_takes_its_two_values_and_a_bad_one_stops_the_start(self):
         for name, (allowed, default) in config.CHOICES.items():
             for value in allowed:
-                env = {name: value, **({"MINER_SELL": "none"} if (name, value) == ("ROOT_SELL", "none") else {})}
                 with self.subTest(name=name, value=value):
-                    self.assertEqual(config.load(env).chosen[name], value)
+                    self.assertEqual(config.load({name: value}).chosen[name], value)
             for bad in ("x", allowed[1].upper(), f" {allowed[1]}"):  # a blank one is unset (Settings)
                 with self.subTest(name=name, bad=bad), self.assertRaises(config.ConfigError) as e:
                     config.load({name: bad})
                 self.assertEqual(str(e.exception), f"{name} must be one of {', '.join(allowed)}, not {bad!r}")
-        with self.assertRaises(config.ConfigError) as e:
-            config.load({"ROOT_SELL": "none"})  # with MINER_SELL all, the default
-        self.assertEqual(str(e.exception), "ROOT_SELL=none with MINER_SELL=all has no forecast scenario; use "
-                                           "all/all, all/none or none/none")
-        self.assertEqual(config.load({"MINER_SELL": "none"}).chosen["ROOT_SELL"], "all")
 
     def test_a_flag_wins_over_the_environment_and_a_bad_flag_stops_the_start_with_one_line(self):
         cfg = loop.settings(["--alpha-held", "unburned", "--burn-pct", "slot"],
@@ -903,10 +990,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(names[0], "--alpha-out")
         for flag, name in zip(names, config.CHOICES):
             value = config.CHOICES[name][0][1]
-            extra = ["--miner-sell", "none"] if name == "ROOT_SELL" else []
-            self.assertEqual(loop.settings([flag, value, *extra], {}).chosen[name], value)
-        with self.assertRaises(config.ConfigError):  # the flag wins, and the pair none / all is refused
-            loop.settings(["--root-sell", "none"], {"ROOT_SELL": "all", "MINER_SELL": "all"})
+            self.assertEqual(loop.settings([flag, value], {}).chosen[name], value)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = loop.main(["--alpha-held", "x"], {"ALPHA_HELD": "site"})
@@ -972,9 +1056,10 @@ class ChoicesInTheFile(unittest.TestCase):
             self.assertEqual(row["burnpct"], row["observed"]["burn_share"], name)
             if row["observed"]["alpha_held_rao"] is not None:
                 self.assertEqual(row["alpha_held"], row["observed"]["alpha_out_unburned"], name)
-        self.assertEqual(len(h.capture.lines("INFO", "choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
-                                                     "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site,ROOT_SELL=all,"
-                                                     "MINER_SELL=all")), 1)
+        start = h.capture.lines("INFO", "start version=")
+        self.assertEqual(len(start), 1)
+        self.assertTrue(start[0].endswith(" choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
+                                          "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site"), start[0])
         h2 = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
         doc2, _ = check_file(self, h2.at(0))
         self.assertEqual(doc2["meta"]["choices"], legacy.DEFAULT_CHOICES)
@@ -1657,7 +1742,7 @@ def capture_log():
     return capture
 
 
-SPEC_FIX = loop.SPEC_FIX  # .format(spec=the node's spec)
+SPEC_FIX = loop.SPEC_FIX  # one text for every node spec (a4)
 
 
 @needs_bin
@@ -1666,7 +1751,7 @@ class SpecChange(unittest.TestCase):
     runs the step and the simulation with NATIVE_NODE_SPEC set to the node's spec."""
 
     def mismatch(self, node, build, since):
-        return {"node_spec": node, "build_spec": build, "since_block": since, "fix": SPEC_FIX.format(spec=node)}
+        return {"node_spec": node, "build_spec": build, "since_block": since, "fix": SPEC_FIX}
 
     def test_the_test_chain_holds_the_new_spec_in_the_upgrade_marker(self):
         seed = golden_seed("golden2")
@@ -1701,7 +1786,7 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(h.capture.lines("WARN"), [])
         self.assertEqual(h.capture.lines("ERROR"), [
             f"SPEC_MISMATCH: node spec {other}, build spec {ours} (first block {B + 2}); output continues with the "
-            f"spec {ours} rules; fix: tools/bump.sh {other}, then rebuild"])
+            f"spec {ours} rules; fix: {SPEC_FIX}"])
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 1)
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
@@ -2280,6 +2365,23 @@ class SetupFaults(unittest.TestCase):
         self.assertEqual((h.loop.primary.posts, gateway.posts), (7, 0))
         self.assertFalse(os.path.exists(os.path.join(h.out, "dtaostats.json")))
 
+    def test_a_node_url_with_a_user_password_query_and_fragment_shows_none_of_them_in_any_log_line(self):
+        # c6: NODE_URL may carry credentials. config keeps them for the posts; every log line names the node by
+        # config.redact (scheme, host, port, path). The start line and the STOP line are both checked here.
+        sep = ":" + "//"
+        url = "http" + sep + "c6user:c6secret@node.invalid:9944/rpc?token=c6token#c6frag"
+        self.assertEqual(config.load({"NODE_URL": url}).node_url, url)  # kept for the posts
+        self.assertEqual(config.redact(url), "http" + sep + "node.invalid:9944/rpc")
+        h = Harness(self, [], env={"NODE_URL": url}, transport=NoNode(), fallback=NoNode(), clock=StepClock())
+        self.assertEqual(h.loop.run(), loop.EXIT_SETUP)
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"STOP NODE_UNREACHABLE: {'http' + sep + 'node.invalid:9944/rpc'} gave no answer in 60 s (connection "
+            f"refused); fix: {loop.NODE_FIX}"])
+        self.assertEqual(len(h.capture.lines("INFO", f"node={'http' + sep + 'node.invalid:9944/rpc'} ")), 1)
+        lines = [m for _, m in h.capture.records]
+        for part in ("c6user", "c6secret", "c6token", "c6frag"):
+            self.assertEqual([m for m in lines if part in m], [], part)
+
     def test_a_loopback_url_that_answers_is_used_and_the_docker_host_is_never_asked(self):
         gateway = NoNode()
         h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), env={"NODE_URL": local_url(9944)},
@@ -2465,11 +2567,14 @@ class SetupFaults(unittest.TestCase):
         flags = []
         for theirs, block in ((498, 10), (498, 11), (499, 12)):
             h.loop._check_spec({"block": block, "spec_version": theirs}, flags)
+        # a4 (cm 18:06Z item 1): the ruled fix text, the same for every node spec
+        fix = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
+        self.assertEqual(loop.SPEC_FIX, fix)
         line = ("SPEC_MISMATCH: node spec {n}, build spec 497 (first block {b}); output continues with the spec 497 "
-                "rules; fix: tools/bump.sh {n}, then rebuild")
+                "rules; fix: " + fix)
         self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, b=10), line.format(n=499, b=12)])
         self.assertEqual(h.loop._mismatch_meta(), {"node_spec": 499, "build_spec": 497, "since_block": 12,
-                                                   "fix": "tools/bump.sh 499, then rebuild"})
+                                                   "fix": fix})
         h.loop._check_spec({"block": 13, "spec_version": 497}, flags)
         self.assertEqual(flags, ["spec_mismatch"] * 3)
         self.assertEqual((h.capture.lines("WARN"), len(h.capture.lines("INFO", "again, this build's"))), ([], 1))
@@ -3433,7 +3538,7 @@ class Forecast(unittest.TestCase):
         self.assertEqual(cols[6], "sim.miners_sell.7200.price_drop_pct")
         self.assertEqual(cols[-2:], ["sim.miners_hold.201600.net_yield_pct", "sim.miners_sell.201600.est_yield_pct"])
         header = document.csv_header((7200, 50400, 201600))
-        self.assertEqual(header[:16], ["netuid", *legacy.LEGACY_KEYS])
+        self.assertEqual(header[:15], ["netuid", *legacy.LEGACY_KEYS])
         self.assertEqual(header[-2:], ["block", "sim.run_id"])
 
     def test_the_run_id_hash_is_the_agreed_one(self):
@@ -3454,19 +3559,18 @@ class Forecast(unittest.TestCase):
         self.assertEqual(none["reason"], document.NO_OBSERVED_4W)
         self.assertNotIn("net_yield_pct", cell)  # the carried cell is not changed
 
-    def test_yield_4wpct_is_the_4_week_yield_of_the_scenario_the_selling_choices_name(self):
+    def test_yield_4wpct_is_miners_sells_4_week_est_yield_by_the_one_selling_rule(self):
         group = {"miners_hold": {"7200": {"price_drop_pct": 1.0},
                                  "201600": {"price_drop_pct": 3.0, "net_yield_pct": -1.5}},
                  "miners_sell": {"7200": {"price_drop_pct": 2.0},
                                  "201600": {"price_drop_pct": 5.0, "est_yield_pct": -3.25}}}
-        self.assertEqual(document.yield_4wpct(group, None), -3.25)  # the defaults: all and all
-        self.assertEqual(document.yield_4wpct(group, {"ROOT_SELL": "all", "MINER_SELL": "all"}), -3.25)
-        self.assertEqual(document.yield_4wpct(group, {"ROOT_SELL": "all", "MINER_SELL": "none"}), -1.5)
-        self.assertIsNone(document.yield_4wpct(group, {"ROOT_SELL": "none", "MINER_SELL": "none"}))
-        self.assertIsNone(document.yield_4wpct(None, None))
-        self.assertIsNone(document.yield_4wpct({"miners_sell": {"7200": {"price_drop_pct": 2.0}}}, None))
+        self.assertEqual(document.YIELD_4WPCT_SOURCE, ("miners_sell", "est_yield_pct"))
+        self.assertEqual(document.yield_4wpct(group), -3.25)
+        self.assertIsNone(document.yield_4wpct(None))
+        self.assertIsNone(document.yield_4wpct({"miners_hold": group["miners_hold"]}))  # never the hold scenario
+        self.assertIsNone(document.yield_4wpct({"miners_sell": {"7200": {"price_drop_pct": 2.0}}}))
         self.assertIsNone(document.yield_4wpct({"miners_sell": {"201600": {"price_drop_pct": None,
-                                                                           "est_yield_pct": None}}}, None))
+                                                                           "est_yield_pct": None}}}))
 
     def test_a_row_takes_yield_4wpct_from_its_forecast_and_keeps_the_key_in_its_place(self):
         cells = {"7200": {"alpha_yield_pct": 0.1, "price_drop_pct": 1.0},
@@ -3477,14 +3581,13 @@ class Forecast(unittest.TestCase):
         groups, carried = document.sim_groups(sim, [1, 2], (7200, 201600), 100, {1: 5.0, 2: None})
         self.assertTrue(carried)
         part = {"legacy": dict.fromkeys(legacy.LEGACY_KEYS, 0.0), "observed": {}, "drain_note": None}
-        row = document.assemble_row(part, None, groups[1], dict(legacy.DEFAULT_CHOICES))
+        row = document.assemble_row(part, None, groups[1])
         self.assertAlmostEqual(row["yield_4wpct"], 105 * 0.9 - 100)
         self.assertEqual(row["yield_4wpct"], row["sim"]["miners_sell"]["201600"]["est_yield_pct"])
-        self.assertEqual(tuple(row)[:15], legacy.LEGACY_KEYS)
-        hold = document.assemble_row(part, None, groups[1], {**legacy.DEFAULT_CHOICES, "MINER_SELL": "none"})
-        self.assertAlmostEqual(hold["yield_4wpct"], 105 * 0.96 - 100)
-        self.assertIsNone(document.assemble_row(part, None, groups[2], None)["yield_4wpct"])  # no result
-        self.assertIsNone(document.assemble_row(part, None, None, None)["yield_4wpct"])  # no forecast
+        self.assertNotEqual(row["yield_4wpct"], row["sim"]["miners_hold"]["201600"]["net_yield_pct"])  # not hold's
+        self.assertEqual(tuple(row)[:14], legacy.LEGACY_KEYS)
+        self.assertIsNone(document.assemble_row(part, None, groups[2])["yield_4wpct"])  # no result
+        self.assertIsNone(document.assemble_row(part, None, None)["yield_4wpct"])  # no forecast
         self.assertEqual(part["legacy"]["yield_4wpct"], 0.0)  # the parts are not changed
 
     @needs_bin

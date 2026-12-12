@@ -31,8 +31,8 @@ empty value.)
                        simulation. Any other value = that command prefix, given the arguments a
                        simulate command takes, with --scenario none (one run, no forecast group
                        names; for tests and checks).
-  FORECAST_STEP        the forecast's step in blocks. Default 360: the fast engine (--engine fast
-                       --step 360), both scenarios in about 60 s on one core. 1 = the exact engine
+  FORECAST_STEP        the forecast's step in blocks. Default 1800: the fast engine (--engine fast
+                       --step 1800), both scenarios on one core. 1 = the exact engine
                        (the runtime's whole block hook every block; one scenario of four weeks took
                        1 h 46 min on one core): the verify mode.
   SIM_MAX_SECONDS      the wall-clock limit of one simulation run: a run still going after this many
@@ -51,8 +51,8 @@ empty value.)
   MAX_CALLS            a cap on the HTTP posts of the whole run, every post counted. The loop never
                        sends a post past it: when the next reads would pass it, it stops before
                        sending them. Default 0 = no limit.
-  ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE, ROOT_SELL, MINER_SELL
-                       the Python program's eight modelling choices, with its names, values and
+  ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE
+                       six of the Python program's eight modelling choices, with its names, values and
                        defaults (CHOICES below). The first five pick how the legacy keys alpha_out,
                        alpha_held, alpha_burned, root_prop and burnpct are counted, and every key made
                        from them (legacy.py), five observed keys included: alpha_held_rao, eq_price,
@@ -60,15 +60,16 @@ empty value.)
                        No other observed key follows them: the rest are the chain's own numbers
                        (alpha_out_rao, alpha_out_unburned, alpha_burned_counter, root_prop_stored and
                        burn_share among them) or null. YIELD_BASE changes no key of this file: the
-                       Python program uses it for its CSV yield columns. ROOT_SELL and MINER_SELL pick
-                       the forecast value of yield_4wpct, as in the Python program: all and all (the
-                       defaults) take sim.miners_sell's 4-week est_yield_pct; all and none take
-                       sim.miners_hold's 4-week net_yield_pct; none and none leave it null (the
-                       forecast runs no scenario without a sale). All eight are recorded in
-                       meta.choices. A value not listed stops the start, and so does ROOT_SELL=none
-                       with MINER_SELL=all, as in the Python program.
+                       Python program uses it for its CSV yield columns. All six are recorded in
+                       meta.choices. A value not listed stops the start.
+  ROOT_SELL, MINER_SELL
+                       removed (REMOVED_SELL): the forecast sells by one rule, root alpha in both
+                       scenarios and the miner's alpha in miners_sell, and yield_4wpct is miners_sell's
+                       4-week est_yield_pct. Either one set in the environment (not blank) stops the
+                       start with one BAD_SETTING line; --root-sell / --miner-sell is an unknown
+                       option (argparse's usage error, exit 2).
 loop.py also takes --max-blocks N, --max-calls N, --no-sim (= SIM_CMD off: no simulation and no
-read for it) and one option per choice (--alpha-out VALUE ... --miner-sell VALUE); a flag wins over
+read for it) and one option per choice (--alpha-out VALUE ... --yield-base VALUE); a flag wins over
 the environment.
 """
 import dataclasses
@@ -115,7 +116,7 @@ DEFAULTS = {
     "OUT_DIR": "/data",
     "BIN": "/usr/local/bin/dtaostats-native-s3",
     "SIM_CMD": "",
-    "FORECAST_STEP": "360",
+    "FORECAST_STEP": "1800",
     "SIM_MAX_SECONDS": "21600",
     "POLL_SECONDS": "3",
     "MAX_CALLS_PER_BLOCK": "10",
@@ -126,9 +127,10 @@ DEFAULTS = {
     "MAX_CALLS": "0",
 }
 LOG_LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
-# The modelling choices, as the Python program defines them (its dtaostats/choices.py OPTIONS): setting ->
-# (allowed values, default), in its order. "site" is today's site definition; the other value is the chain's
-# own number. ALPHA_OUT defaults to the chain's: the site's patch counts the chain's own correction twice.
+# The modelling choices, as the Python program defines them (its dtaostats/choices.py OPTIONS), less its two
+# selling choices (REMOVED_SELL): setting -> (allowed values, default), in its order. "site" is today's site
+# definition; the other value is the chain's own number. ALPHA_OUT defaults to the chain's: the site's patch
+# counts the chain's own correction twice.
 CHOICES = {
     "ALPHA_OUT": (("chain", "site"), "chain"),
     "ALPHA_HELD": (("site", "unburned"), "site"),
@@ -136,12 +138,16 @@ CHOICES = {
     "ROOT_PROP": (("site", "stored"), "site"),
     "BURN_PCT": (("site", "slot"), "site"),
     "YIELD_BASE": (("site", "stake"), "site"),
-    "ROOT_SELL": (("all", "none"), "all"),
-    "MINER_SELL": (("all", "none"), "all"),
 }
 DEFAULT_CHOICES = tuple((name, default) for name, (_, default) in CHOICES.items())
-# The Python program's line for the one pair of selling choices it has no forecast scenario for.
-REFUSED_SELL = "ROOT_SELL=none with MINER_SELL=all has no forecast scenario; use all/all, all/none or none/none"
+# The Python program's two selling choices, removed: the forecast sells by one rule. Either one set stops the start.
+REMOVED_SELL = ("ROOT_SELL", "MINER_SELL")
+
+
+def removed_sell(name):
+    """The one BAD_SETTING text for a removed selling choice that is set."""
+    return (f"{name} was removed: the forecast sells by one rule (root alpha in both scenarios, the miner's alpha "
+            f"in miners_sell; yield_4wpct is miners_sell's 4-week est_yield_pct); unset {name}")
 
 
 class ConfigError(ValueError):
@@ -165,7 +171,7 @@ class Config:
     max_calls: int = 0
     catchup_max_blocks: int = 100
     sim_max_seconds: int = 21600
-    forecast_step: int = 360  # FORECAST_STEP: the forecast's step (1 = the exact engine)
+    forecast_step: int = 1800  # FORECAST_STEP: the forecast's step (1 = the exact engine)
     forecast: bool = False  # True when SIM_CMD is empty: the simulation is the two-scenario forecast
     warnings: tuple = ()  # WARN lines the loop prints once at start
     choices: tuple = DEFAULT_CHOICES  # ((setting, value), ...) in CHOICES order
@@ -315,8 +321,10 @@ def load(env):
         if value not in allowed:
             raise ConfigError(f"{name} must be one of {', '.join(allowed)}, not {value!r}")
         chosen.append((name, value))
-    if dict(chosen)["ROOT_SELL"] == "none" and dict(chosen)["MINER_SELL"] == "all":
-        raise ConfigError(REFUSED_SELL)
+    for name in REMOVED_SELL:  # a leftover selling choice: blank is unset, any other value stops the start
+        raw = env.get(name)
+        if raw is not None and raw.strip():
+            raise ConfigError(removed_sell(name))
 
     return Config(
         node_url=url,

@@ -76,7 +76,6 @@
         "alpha_burned",
         "alpha_ratio",
         "tao_locked",
-        "tao_dereg_excess",
         "liq_price",
         "root_prop",
         "yield_4wpct",
@@ -126,10 +125,6 @@
           "type": "number",
           "description": "TAO left in the pool if every holder but the protocol sold: tao_in x alpha_in / (alpha_in + alpha_held - alpha_protocol); 0.0 when undefined."
         },
-        "tao_dereg_excess": {
-          "type": "number",
-          "description": "TAO: tao_in x (alpha_in - alpha_held)^2 / (alpha_in + alpha_held)^2 when alpha_in > alpha_held, else the integer 0."
-        },
         "liq_price": {
           "type": "number",
           "description": "TAO per alpha: the liquidation price. tao_in / alpha_held for a subnet registered at or before SubtensorModule.TaoInRefundDeploymentBlock (0 when absent), tao_in / (alpha_in + alpha_held) for one registered after it; 0.0 where undefined."
@@ -143,7 +138,7 @@
             "number",
             "null"
           ],
-          "description": "Percent: the 4-week yield after the forecast price change, as the Python program fills it. With ROOT_SELL=all and MINER_SELL=all (the defaults) it is sim.miners_sell.201600.est_yield_pct; with MINER_SELL=none, sim.miners_hold.201600.net_yield_pct. Null when the row has no such value (no forecast carried, the 201600 horizon not configured or not the last one, a null observed 4-week yield) and with ROOT_SELL=none (no scenario without a sale is run); meta.model_pending lists yield_4wpct while some row has it null."
+          "description": "Percent: the 4-week yield after the forecast price change, by the one selling rule (root alpha sold in both scenarios, the miner's alpha in miners_sell): sim.miners_sell.201600.est_yield_pct. Null when the row has no such value (no forecast carried, the 201600 horizon not configured or not the last one, a null observed 4-week yield); meta.model_pending lists yield_4wpct while some row has it null."
         },
         "burnpct": {
           "type": "number",
@@ -715,7 +710,7 @@
             "yield_4wpct": "root_miner",
             "new_default": "none"
           },
-          "description": "The fixed object the shared schema pins (schema/dtaostats.schema.json), written in the Python program's words for that shape only. This program does not run that object: its forecast always runs both sell cases (sim.miners_hold and sim.miners_sell), and ROOT_SELL and MINER_SELL only pick the forecast that fills yield_4wpct (see yield_4wpct). meta.model_pending always lists sell_scenario, and yield_4wpct while some row has it null."
+          "description": "The fixed object the shared schema pins (schema/dtaostats.schema.json), written in the Python program's words for that shape only. This program does not run that object: its forecast always runs both sell cases (sim.miners_hold and sim.miners_sell), and yield_4wpct is miners_sell's by the one selling rule (see yield_4wpct). meta.model_pending always lists sell_scenario, and yield_4wpct while some row has it null."
         },
         "oracle": {
           "type": [
@@ -791,16 +786,14 @@
         },
         "choices": {
           "type": "object",
-          "description": "The modelling choices this run used, the Python program's eight settings, read at start (environment, or a flag that wins), as {name: value} in its order; an unset one is recorded with its default. ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP and BURN_PCT set the legacy keys; YIELD_BASE, ROOT_SELL and MINER_SELL change no key of this file (that program uses them for its CSV yields and its forecast's yield_4wpct, which is null here).",
+          "description": "The modelling choices this run used, six of the Python program's eight settings (its ROOT_SELL and MINER_SELL are removed: the forecast sells by one rule), read at start (environment, or a flag that wins), as {name: value} in its order; an unset one is recorded with its default. ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP and BURN_PCT set the legacy keys; YIELD_BASE changes no key of this file (that program uses it for its CSV yields).",
           "required": [
             "ALPHA_OUT",
             "ALPHA_HELD",
             "ALPHA_BURNED",
             "ROOT_PROP",
             "BURN_PCT",
-            "YIELD_BASE",
-            "ROOT_SELL",
-            "MINER_SELL"
+            "YIELD_BASE"
           ],
           "properties": {
             "ALPHA_OUT": {
@@ -843,20 +836,6 @@
               "enum": [
                 "site",
                 "stake"
-              ]
-            },
-            "ROOT_SELL": {
-              "type": "string",
-              "enum": [
-                "all",
-                "none"
-              ]
-            },
-            "MINER_SELL": {
-              "type": "string",
-              "enum": [
-                "all",
-                "none"
               ]
             }
           },
