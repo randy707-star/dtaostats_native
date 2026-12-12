@@ -170,6 +170,28 @@ class Reader(unittest.TestCase):
         self.assertEqual(why["etao"], doc["null_reasons"]["etao_rao"])
         self.assertEqual(why["tao_emission"], "the step's emission-terms file has no row for this subnet")  # sn3
 
+    def test_fill_gives_each_null_its_cause_per_row_and_the_rows_and_reasons_do_not_move(self):
+        # commit 22 r1 (worker4 SHOULD-1 00:34Z, cm 00:38Z item 6): one reason a key names its first cause only;
+        # the causes argument tells the rows apart, and dtaostats.json (the rows, the reasons) stays the same
+        doc = json.loads(json.dumps(GOOD))
+        doc["per_netuid"]["1"]["etao_rao"] = None
+        doc["null_reasons"] = {"etao_rao": "a null of the file's own"}
+        doc["per_netuid"]["2"]["stake_base_rao"] = "0"
+        path = write(self.dir, doc)
+        plain, given, causes = rows(1, 2, 3), rows(1, 2, 3), {}
+        why = terms.fill(plain, path)
+        self.assertEqual(terms.fill(given, path, causes), why)
+        self.assertEqual(given, plain)
+        self.assertEqual(causes[1], {"etao": terms.CAUSE_OTHER})
+        self.assertEqual(causes[2], dict.fromkeys(terms.YIELDS, terms.CAUSE_S0))
+        self.assertEqual(set(causes[3].values()), {terms.CAUSE_NO_ROW})  # sn3: no row in the file
+        self.assertEqual(sorted(causes[3]), sorted(k for k, v in given[3]["observed"].items()
+                                                   if v is None and k in terms.KEYS))
+        self.assertTrue(set(terms.YIELDS) <= set(causes[3]))
+        # the reason names the first cause only: sn3's (no row); the S0 row sn2 is not in it
+        self.assertEqual(why["yield_per_day"], "the step's emission-terms file has no row for this subnet")
+        self.assertEqual(sorted(causes), [1, 2, 3])
+
     def test_a_root_only_row_has_its_four_yields_at_0_and_a_null_flag_is_todays_row(self):
         today = rows(1, 2)
         self.assertEqual(terms.fill(today, write(self.dir, GOOD)), {})  # GOOD has no flag: a step before 4b

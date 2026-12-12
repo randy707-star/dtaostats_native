@@ -62,6 +62,10 @@ _FILE_KEYS = ("tao_emission_rao", "etao_rao", "validator_pending_rao", "stake_ba
               "gate_bits", ROOT_ONLY)
 # null reasons that come from the data, not from a failure: the loop logs no WARN for them
 DATA_NULLS = ("no gate factor", "the staked alpha base S0 is not above 0")
+# fill's cause of one null key on one row (its causes argument; dtaostats.json keeps one reason a key)
+CAUSE_NO_ROW = "no_terms_row"  # the file has rows, but none for this subnet
+CAUSE_S0 = "no_stake_base"  # a yield: the staked alpha base S0 is not above 0
+CAUSE_OTHER = "no_value"  # the file gives no value (no file, a bad file, a null of its own)
 
 
 def _rao(value):
@@ -167,13 +171,16 @@ def observed(row):
     return out
 
 
-def fill(parts, path):
+def fill(parts, path, causes=None):
     """Put the terms file's values into each row's observed group (parts[n]["observed"], the row
     parts of document.rows_at_h), the yields after alpha_burned_pct, and return {key: reason} for
-    each of KEYS left null on some row."""
+    each of KEYS left null on some row. When causes is a dict, it also gets {netuid: {key: cause}} for
+    each null key of each row, one cause each (CAUSE_NO_ROW, CAUSE_S0, CAUSE_OTHER): the reason of a
+    key names its first cause only. The rows and the return value are the same with or without it."""
     rows, reasons = load(path)
     missing = "the step's emission-terms file has no row for this subnet"
     out, not_above_0 = {}, {}
+    cause_of = {} if causes is None else causes
     for n in sorted(parts):
         row = rows.get(n, {})
         group = parts[n]["observed"]
@@ -186,8 +193,9 @@ def fill(parts, path):
         for key, value in values.items():
             if value is not None:
                 continue
+            cause = CAUSE_OTHER
             if rows and n not in rows:
-                why = missing
+                why, cause = missing, CAUSE_NO_ROW
             elif key not in YIELDS:
                 why = reasons.get(_SOURCE[key])
             elif validator_alpha(row) is None:
@@ -196,7 +204,9 @@ def fill(parts, path):
                 why = reasons.get("stake_base_rao")
             else:
                 not_above_0.setdefault(key, []).append(f"sn{n} S0 {row['stake_base_rao']}")
+                cause_of.setdefault(n, {})[key] = CAUSE_S0
                 continue
+            cause_of.setdefault(n, {})[key] = cause
             out.setdefault(key, why or "the step's emission-terms file gives no value and no reason")
     for key, where in not_above_0.items():
         out.setdefault(key, "the staked alpha base S0 is not above 0 on these rows: " + "; ".join(where))

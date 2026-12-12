@@ -78,6 +78,7 @@ import gamma  # noqa: E402
 import seeder  # noqa: E402
 import simrunner  # noqa: E402
 import terms  # noqa: E402
+import v2  # noqa: E402
 import verify  # noqa: E402
 
 VERSION = "0.1.0"
@@ -601,7 +602,8 @@ class Loop:
         refund_block = document.info_values(info)[0]
         parts, not_started, undefined = document.rows_at_h(seed, refund_block, self.cfg.chosen)
         terms_path = os.path.join(tmpdir, f"s3-terms-b{H}.json")
-        terms_nulls = terms.fill(parts, terms_path)  # the step's emission terms
+        row_causes = {}  # fill's cause of each null key on each row, for v2 (dtaostats.json does not carry it)
+        terms_nulls = terms.fill(parts, terms_path, row_causes)  # the step's emission terms
         root_only = terms.root_only(terms_path, parts)  # meta.root_only (4b), read after fill
         failed = terms.failed_keys(terms_nulls)
         if failed != self.terms_failed:
@@ -650,6 +652,7 @@ class Loop:
         data = document.render(doc)
         t_write = self.clock()
         path = document.write_block(self.cfg.out_dir, H, data)
+        v2.write(self.cfg.out_dir, doc, log, row_causes)  # dtaostats-v2.json from the same doc; never raises (v2.py)
         document.write_csv(self.cfg.out_dir, document.csv_bytes(doc, self.cfg.horizons))
         document.prune(self.cfg.out_dir, self.cfg.retention_blocks)
         log.debug("block %d written: %d bytes, render %.3f s, block file and latest file %.3f s", H, len(data),
