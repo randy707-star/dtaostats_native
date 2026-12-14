@@ -918,7 +918,7 @@ those rebuilds are what to review against the new source:
 | `tools/verify/verify.py` | The offline check of a replayed block against the chain's record, on the 13 counters | the emit-set and drained-set rules (`coinbase/subnet_emissions.rs`, `coinbase/run_coinbase.rs`), written from the spec-497 source; `tools/bump.sh` lists the lines that name the spec |
 | `src/terms.rs` | The emission terms of H+1, from the runtime's public functions | `mod port`: a line-for-line port of the private share and gate code (`coinbase/subnet_emissions.rs`) |
 | `src/sim.rs` | The exact engine: the whole block hook every block, the forecast corrections and the root and miner sales | the miner sale's author fee settlement (`settle_alpha_fee_to_author`); the root sale's credit of the root reserves (`SubnetRootSellTao`, root's `SubnetTAO` and `SubnetAlphaOut`, `TotalStake`); the drain corrections: the undo of the root recycle and the `MinerBurned` write |
-| `src/ff.rs` | The fast engine: the chain's coinbase pieces once per step | the alpha-out split of `emit_to_subnets` (`coinbase/run_coinbase.rs` lines 289-410); the epoch bookkeeping writes (`LastEpochBlock`, `LastMechansimStepBlock`, `PendingEpochAt`, `BlocksSinceLastStep`); the root sale's credit of the root reserves (the same writes as in `src/sim.rs`); the gamma conversion (`subnets/gamma.rs`); the gate bar's grid read; the closed-form moving price (`staking/stake_utils.rs`) |
+| `src/ff.rs` | The fast engine: the chain's coinbase pieces once per step | the alpha-out split of `emit_to_subnets` (`coinbase/run_coinbase.rs` lines 289-410); the epoch bookkeeping writes (`LastEpochBlock`, `LastMechansimStepBlock`, `PendingEpochAt`, `BlocksSinceLastStep`); the root sale's credit of the root reserves (the same writes as in `src/sim.rs`); the gamma conversion (`subnets/gamma.rs`); the gate bar's grid read; the closed-form moving price (`staking/stake_utils.rs`); the recycle of a root-only epoch's validator alpha (`distribute_emission`, `coinbase/run_coinbase.rs` lines 980-981) |
 
 **The bump.** `tools/bump.sh` moves this crate to a new subtensor release, and
 `tools/drill/version-change.sh` rehearses what the service does when the node moves first.
@@ -950,6 +950,14 @@ image). Its steps, each printed as one `STEP <x> ok` line:
   decls files), and stops if an item changed its kind, hasher or key type, or is gone. This runs
   before any file of ours changes. System, Balances and Scheduler items and lines marked SKIP are
   listed as unchecked; the gamma add-on's keys, which the loop builds in code, are not checked.
+  Then it hashes, at the new commit, each subtensor function that `src/ff.rs` rebuilds (every piece
+  its row in the table above names; the list, with each body's sha12 at the pinned release and
+  where our code mirrors it, is `tools/bump/mirror.txt`), and stops if one changed or is gone. The
+  list includes the 2 per-block drivers, `block_step` and `run_coinbase_weighing_null_epochs`:
+  `src/ff.rs` calls neither but re-creates their order of a block, so a step a release adds to a
+  block, or a new order, stops the bump too. A comment, a blank line or an indent changes no hash;
+  any change to the code does. Exit 0 counts only with the summary `changed 0 gone 0`. A list or
+  source it cannot read stops the bump too (`tools/bump/mirror.py check` exit 2).
 - c. It rewrites `Cargo.toml`: every subtensor revision becomes the new commit, the polkadot-sdk
   fork and revision follow subtensor's, and the `[patch]` tables are regenerated from subtensor's.
   Our own `[patch]` for `vendor/safe-bigmath` sits above them and stays as it is.

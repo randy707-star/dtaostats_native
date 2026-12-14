@@ -29,7 +29,10 @@
 #      (tools/bump/decls.py) and stop if any item we read changed its kind, hasher or key type,
 #      or is gone. This runs before any file of ours is changed. Items whose pallet is not in
 #      subtensor's tree (System, Balances, Scheduler: their source is in polkadot-sdk) cannot be
-#      re-derived here; they are listed as UNCHECKED.
+#      re-derived here; they are listed as UNCHECKED. Then hash, at the new commit, each subtensor
+#      function that our code rebuilds instead of calling (tools/bump/mirror.py on the list
+#      tools/bump/mirror.txt: comments and layout do not count) and stop if one changed or is gone,
+#      or if the check cannot finish.
 #   c  Rewrite our Cargo.toml (tools/bump/manifest.py): every subtensor rev becomes the new commit,
 #      the polkadot-sdk fork URL and rev follow subtensor's own, and the [patch] tables are
 #      regenerated from subtensor's. Which patch entries our graph uses comes from a trial: a
@@ -373,7 +376,24 @@ UNCHECKED=$(grep '^DECLS UNCHECKED ' "$WD/decls.log" | cut -d' ' -f3 | sort -u |
 UNCHECKED_N=$(grep -c '^DECLS UNCHECKED ' "$WD/decls.log")
 DECLS_DIR=$(printf '%s\n' $DECLS_FILES | grep -m 1 '/decls\.txt$')
 DECLS_DIR=target/bump/${SHA:0:12}/decls/${DECLS_DIR%/decls.txt}
-done_step "${DECLS_SUMMARY#DECLS_SUMMARY }; re-derived files byte-equal to ours: $DECLS_EQUAL of $DECLS_N (in $WD/decls)"
+# The mirrored code (tools/bump/mirror.py): the subtensor functions that src/ff.rs and src/sim.rs rebuild,
+# each hashed at the new commit against its sha12 in tools/bump/mirror.txt. Fail closed: a changed or gone
+# function stops here, and so does a check that cannot finish or gives no summary.
+py "$HERE/mirror.py" check --tree "$WD/tree" --list "$HERE/mirror.txt" > "$WD/mirror.log" 2>&1
+rc=$?
+grep -v '^MIRROR SAME ' "$WD/mirror.log"
+MIRROR_SUMMARY=$(grep '^MIRROR_SUMMARY same ' "$WD/mirror.log")
+case $rc in
+  0) [ -n "$MIRROR_SUMMARY" ] || stop "the mirrored-code check gave no summary line (see $WD/mirror.log)"
+     # exit 0 counts only with one summary line that says every listed function is the same
+     [[ $MIRROR_SUMMARY =~ ^MIRROR_SUMMARY\ same\ ([0-9]+)\ changed\ 0\ gone\ 0\ of\ ([0-9]+)$ ]] \
+       && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] \
+       || stop "the mirrored-code check gave exit 0 but its summary is not every function the same: $MIRROR_SUMMARY" ;;
+  1) [ -n "$MIRROR_SUMMARY" ] || stop "the mirrored-code check failed before its result (exit 1): $(last "$WD/mirror.log")"
+     stop "a subtensor function that our code rebuilds changed or is gone (lines above); read it against the new release, change our code to match, then its sha12 in tools/bump/mirror.txt, before this release is used" ;;
+  *) stop "the mirrored-code check could not finish (exit $rc): it could not read the list or a source, or its reader met a source shape it does not know; check the functions in tools/bump/mirror.txt by hand: $(last "$WD/mirror.log")" ;;
+esac
+done_step "${DECLS_SUMMARY#DECLS_SUMMARY }; re-derived files byte-equal to ours: $DECLS_EQUAL of $DECLS_N (in $WD/decls); mirrored functions: ${MIRROR_SUMMARY#MIRROR_SUMMARY }"
 
 # ---- c: our Cargo.toml -------------------------------------------------------------------------
 STEP=c
