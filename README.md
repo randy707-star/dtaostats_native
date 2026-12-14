@@ -70,6 +70,9 @@ binary's `simulate` twice, from the same block and the same seed, one scenario a
 | `sim.miners_hold` | `--scenario root` | Root sells its whole root dividend bucket into the subnet's pool, fee-free, as the root claim sells. Validators and miners keep their alpha. |
 | `sim.miners_sell` | `--scenario root-miner` | Root sells as above. Then the miners' held alpha is sold as `remove_stake` sells it: one swap with the swap fee, per subnet and drain. Validators keep their alpha. |
 
+In both scenarios the validators keep setting weights: no validator goes inactive (see the activity cutoff
+under [What is in the file](#what-is-in-the-file)).
+
 **The sale model as built.** Root's lot is sold fee-free, in chunks (rule 13 under
 [Default projection](#default-projection)); in `miners_sell` the miners' lot is one swap with the swap
 fee per subnet and drain, after the withheld share is recycled or burned (rule 11). A next step
@@ -605,10 +608,10 @@ Definitions that differ between teams, and this program's choice:
   validators, taken from the start block's record. On an earlier build, in a 7,200-block run from block 9,631,888 it
   paid 2,563 root drains into baskets and the queue went from 5,480 to 3,279 credits; yields moved
   by at most 0.0000045 percentage points against `none` on the same inputs.
-- **The activity cutoff** (validators go inactive when nobody sets weights). The seed carries no
-  neuron state (no keys, weights or last-update blocks) and nothing in this program writes any. Its
-  yield counts the validator share that the runtime drains each epoch; it does not model validators
-  going inactive.
+- **The activity cutoff** (validators go inactive when nobody sets weights). This program's choice:
+  validators keep setting weights, so no validator goes inactive. The seed carries no neuron state
+  (no keys, weights or last-update blocks) and nothing in this program writes any. Its yield counts
+  the validator share that the runtime drains each epoch.
 - **Root-only subnets** (4b). Subtensor 502 recycles the whole validator alpha of a subnet whose
   epoch is root-only (`coinbase/run_coinbase.rs` lines 970-982 at v502). The rule: a netuid is
   root-only when, at its last epoch as the seed stores it, `AlphaDividendsPerSubnet(netuid, *)` sums
@@ -1078,6 +1081,8 @@ vendor/safe-bigmath = upstream c37eadb + 3 exact speed patches + a test-only che
 - No recorded pair has an epoch drain, so the pairs do not test the drain rules; at any
   spec other than 497 `tools/verify/verify.py` warns that its emit and drain rules were written for
   spec 497.
+- Validators keep setting weights in every forecast: a validator that stops setting weights and goes
+  inactive (the activity cutoff) is not modelled.
 - Yields count aggregate drains: individual validator payouts, changes in activity and user trades
   can make a realized return differ. The miners' sale is one lot per subnet and drain, not one per
   miner.
