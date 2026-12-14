@@ -467,14 +467,18 @@ def sim_groups(sim, netuids, horizons, block, observed_4w=None):
 
 def forecast_meta(sim, horizons):
     """meta.forecast (the shared format) of a carried forecast result, else None: run_id =
-    "<base block>-<step>-<the first 12 hex of sha256 of the scenario names joined by commas>"."""
+    "<base block>-<step>-<the first 12 hex of sha256 of the scenario names joined by commas>", and last,
+    only when the result names one, root_sell_rule (ROOT_SELL_RULE, the rule both scenarios sold by)."""
     fc = (sim or {}).get("forecast")
     if not fc:
         return None
     names = list(fc["scenarios"])
-    return {"run_id": f"{sim['sim_block']}-{fc['step_k']}-{scenario_set_hash12(names)}",
-            "base_block": sim["sim_block"], "step_k": fc["step_k"], "mode": fc["mode"],
-            "seconds": float(sim["sim_s"]), "scenarios": names, "horizons": list(horizons)}
+    out = {"run_id": f"{sim['sim_block']}-{fc['step_k']}-{scenario_set_hash12(names)}",
+           "base_block": sim["sim_block"], "step_k": fc["step_k"], "mode": fc["mode"],
+           "seconds": float(sim["sim_s"]), "scenarios": names, "horizons": list(horizons)}
+    if fc.get("root_sell_rule") is not None:
+        out["root_sell_rule"] = fc["root_sell_rule"]
+    return out
 
 
 def scenario_set_hash12(names):

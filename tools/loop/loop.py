@@ -245,11 +245,13 @@ class Loop:
         self.sims = simrunner.SimRunner(self.cfg, self.nonet, seeder.DECLS, log, clock=self.clock)
         self.sims.load()
         log.info("start version=%s node=%s spacing_s=%g spec_version=%s bin_sha12=%s out_dir=%s "
-                 "retention_blocks=%d horizons=%s sim=%s forecast_parallel=%s choices=%s", VERSION, self.endpoint,
+                 "retention_blocks=%d horizons=%s sim=%s forecast_parallel=%s root_sell_rule=%s choices=%s",
+                 VERSION, self.endpoint,
                  self.cfg.request_spacing, "-" if self.spec is None else self.spec, self.bin_sha12 or "-",
                  self.cfg.out_dir, self.cfg.retention_blocks, ",".join(map(str, self.cfg.horizons)),
                  "on" if self.sims.enabled else "off",
                  self.cfg.forecast_parallel if self.cfg.forecast else "-",  # C0163 F-a S2: the setting of record
+                 self.cfg.root_sell_rule if self.cfg.forecast else "-",  # ROOT_SELL_RULE, as meta.forecast names it
                  ",".join(f"{k}={v}" for k, v in self.cfg.choices))
 
     def _probe_out_dir(self):
@@ -774,9 +776,11 @@ class Loop:
 
     def _check_saved_sim(self, H):
         """At the first block: carry a saved simulation result only if it was made the way this run
-        makes one (the forecast at the same FORECAST_STEP, or a SIM_CMD run when SIM_CMD is not the
-        forecast), so a verify run (FORECAST_STEP=1) never publishes a saved fast result, and only if
-        it is within SAVED_SIM_MAX_AGE."""
+        makes one (the forecast at the same FORECAST_STEP and ROOT_SELL_RULE, or a SIM_CMD run when
+        SIM_CMD is not the forecast), so a verify run (FORECAST_STEP=1) never publishes a saved fast
+        result, and a file never names one rule while the start line names another; and only if it is
+        within SAVED_SIM_MAX_AGE. A saved forecast that names no rule (one from before commit 29: the
+        rule it sold by is not known) is not carried."""
         if self.saved_sim_checked:
             return
         self.saved_sim_checked = True
@@ -784,8 +788,11 @@ class Loop:
         if sim is None:
             return
         fc = sim.get("forecast")
-        made = f"FORECAST_STEP={fc['step_k']}" if fc is not None else "a SIM_CMD that is not the forecast"
-        runs = f"FORECAST_STEP={self.cfg.forecast_step}" if self.cfg.forecast else "a SIM_CMD that is not the forecast"
+        other = "a SIM_CMD that is not the forecast"
+        made = (f"FORECAST_STEP={fc['step_k']}, ROOT_SELL_RULE={fc.get('root_sell_rule') or '(none named)'}"
+                if fc is not None else other)
+        runs = (f"FORECAST_STEP={self.cfg.forecast_step}, ROOT_SELL_RULE={self.cfg.root_sell_rule}"
+                if self.cfg.forecast else other)
         if made != runs:
             log.info("the saved simulation from block %d was made with %s and this run uses %s: not carried",
                      sim["sim_block"], made, runs)

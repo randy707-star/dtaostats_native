@@ -1081,6 +1081,13 @@
                 "type": "integer"
               },
               "description": "The horizons in blocks."
+            },
+            "root_sell_rule": {
+              "enum": [
+                "all",
+                "chain-flag"
+              ],
+              "description": "ROOT_SELL_RULE: the root alpha both scenarios sold at each drain. all: root's alpha dividends whatever the chain's root sell flag; chain-flag: only what the chain queues while the flag is on. Optional: absent when the carried forecast names no rule (a file from before this key, or a SIM_CMD that runs forecast.py with no --root-sell)."
             }
           },
           "additionalProperties": false,

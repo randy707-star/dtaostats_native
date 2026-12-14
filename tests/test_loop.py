@@ -221,15 +221,16 @@ class Settings(unittest.TestCase):
                    "OUT_DIR": "/elsewhere", "BIN": "/other/bin", "SIM_CMD": "sim --x", "POLL_SECONDS": "1.5",
                    "MAX_CALLS_PER_BLOCK": "7", "BATCH_REQUESTS": "4", "LOG_LEVEL": "debug", "MAX_BLOCKS": "3",
                    "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "720",
-                   "FORECAST_PARALLEL": "off"}
+                   "FORECAST_PARALLEL": "off", "ROOT_SELL_RULE": "chain-flag"}
         self.assertEqual(set(changes), set(config.DEFAULTS))
         default = config.load({})
         self.assertEqual((default.request_spacing, default.retention_blocks, default.horizons, default.out_dir,
                           default.sim_cmd, default.max_blocks, default.max_calls, default.log_level),
                          (0.0, 7200, (7200, 50400, 201600), "/data",
-                          (sys.executable or "python3", "-I", config.FORECAST_PY, "--parallel", "auto", default.bin,
-                           "1800"), 0, 0, "INFO"))
-        self.assertEqual((default.forecast, default.forecast_step, default.forecast_parallel), (True, 1800, "auto"))
+                          (sys.executable or "python3", "-I", config.FORECAST_PY, "--parallel", "auto", "--root-sell",
+                           "all", default.bin, "1800"), 0, 0, "INFO"))
+        self.assertEqual((default.forecast, default.forecast_step, default.forecast_parallel, default.root_sell_rule),
+                         (True, 1800, "auto", "all"))
         self.assertEqual(config.load({"SIM_CMD": "sim --x"}).forecast, False)
         self.assertEqual((default.catchup_max_blocks, default.sim_max_seconds), (100, 21600))
         fields = {"NODE_URL": "node_url", "REQUEST_SPACING": "request_spacing", "RETENTION_BLOCKS": "retention_blocks",
@@ -238,7 +239,7 @@ class Settings(unittest.TestCase):
                   "BATCH_REQUESTS": "batch_requests", "LOG_LEVEL": "log_level", "MAX_BLOCKS": "max_blocks",
                   "MAX_CALLS": "max_calls", "CATCHUP_MAX_BLOCKS": "catchup_max_blocks",
                   "SIM_MAX_SECONDS": "sim_max_seconds", "FORECAST_STEP": "forecast_step",
-                  "FORECAST_PARALLEL": "forecast_parallel"}
+                  "FORECAST_PARALLEL": "forecast_parallel", "ROOT_SELL_RULE": "root_sell_rule"}
         for name, value in changes.items():
             with self.subTest(name=name):
                 self.assertNotEqual(getattr(config.load({name: value}), fields[name]), getattr(default, fields[name]))
@@ -250,7 +251,8 @@ class Settings(unittest.TestCase):
                             ("NODE_URL", "no scheme"), ("LOG_LEVEL", "loud"), ("MAX_CALLS", "-2"),
                             ("CATCHUP_MAX_BLOCKS", "-1"), ("CATCHUP_MAX_BLOCKS", "x"), ("SIM_MAX_SECONDS", "0"),
                             ("FORECAST_STEP", "0"), ("FORECAST_STEP", "x"), ("NODE_URL", "[::1"),
-                            ("FORECAST_PARALLEL", "yes"), ("FORECAST_PARALLEL", "AUTO"), ("FORECAST_PARALLEL", "2")):
+                            ("FORECAST_PARALLEL", "yes"), ("FORECAST_PARALLEL", "AUTO"), ("FORECAST_PARALLEL", "2"),
+                            ("ROOT_SELL_RULE", "none"), ("ROOT_SELL_RULE", "ALL"), ("ROOT_SELL_RULE", "chain_flag")):
             with self.subTest(name=name, value=value), self.assertRaises(config.ConfigError):
                 config.load({name: value})
         with self.assertRaises(config.ConfigError) as refused:  # a URL that does not parse is not echoed
@@ -289,7 +291,7 @@ class Settings(unittest.TestCase):
         # The modelling choices too: a blank ALPHA_OUT= takes its default, as a blank setting does.
         default = config.load({})
         names = list(config.DEFAULTS) + list(config.CHOICES)
-        self.assertEqual(len(names), 23)
+        self.assertEqual(len(names), 24)
         for name in names:
             for empty in ("", "  ", "\t"):
                 with self.subTest(name=name, value=empty):
@@ -340,12 +342,32 @@ class Settings(unittest.TestCase):
         with self.assertRaisesRegex(config.ConfigError, refused):
             config.load({"FORECAST_PARALLEL": "of f\r"})
 
+    def test_root_sell_rule_goes_to_the_forecast_only_and_is_not_a_removed_selling_choice(self):
+        # cm 10:41Z: ROOT_SELL_RULE = all (the default) or chain-flag, as forecast.py --root-sell; never to a SIM_CMD
+        # that is not the forecast (simrunner gives that one --scenario none, which takes no --root-sell)
+        self.assertEqual(config.ROOT_SELL_RULE, forecast.ROOT_SELL)
+        self.assertEqual(config.DEFAULTS["ROOT_SELL_RULE"], "all")
+        self.assertNotIn("ROOT_SELL_RULE", config.REMOVED_SELL)
+        for raw, value in (("all", "all"), ("chain-flag", "chain-flag"), (" chain-flag\r", "chain-flag")):
+            with self.subTest(raw=raw):
+                cfg = config.load({"ROOT_SELL_RULE": raw})
+                self.assertEqual(cfg.root_sell_rule, value)
+                self.assertEqual(cfg.sim_cmd[3:7], ("--parallel", "auto", "--root-sell", value))
+        self.assertNotIn("--root-sell", config.load({"SIM_CMD": "sim --x", "ROOT_SELL_RULE": "chain-flag"}).sim_cmd)
+        refused = r"^ROOT_SELL_RULE must be one of all, chain-flag, not 'none'$"
+        for env in ({"ROOT_SELL_RULE": "none"}, {"ROOT_SELL_RULE": "none", "SIM_CMD": "off"}):
+            with self.subTest(env=env), self.assertRaisesRegex(config.ConfigError, refused):
+                config.load(env)
+        # the removed ROOT_SELL still stops the start beside it, with its own line
+        with self.assertRaisesRegex(config.ConfigError, "^ROOT_SELL was removed: "):
+            config.load({"ROOT_SELL_RULE": "all", "ROOT_SELL": "all"})
+
     def test_a_bad_value_stops_the_loop_at_start_with_one_line(self):
         for name, value in (("NODE_URL", "no scheme"), ("REQUEST_SPACING", "-1"), ("RETENTION_BLOCKS", "0"),
                             ("HORIZONS", "x"), ("SIM_CMD", "'unclosed"), ("SIM_MAX_SECONDS", "0"),
                             ("POLL_SECONDS", "0"), ("MAX_CALLS_PER_BLOCK", "0"), ("CATCHUP_MAX_BLOCKS", "-1"),
                             ("BATCH_REQUESTS", "x"), ("LOG_LEVEL", "loud"), ("MAX_BLOCKS", "-1"), ("MAX_CALLS", "-2"),
-                            ("FORECAST_PARALLEL", "both")):
+                            ("FORECAST_PARALLEL", "both"), ("ROOT_SELL_RULE", "x")):
             with self.subTest(name=name, value=value):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
@@ -1095,7 +1117,8 @@ class ChoicesInTheFile(unittest.TestCase):
                 self.assertEqual(row["alpha_held"], row["observed"]["alpha_out_unburned"], name)
         start = h.capture.lines("INFO", "start version=")
         self.assertEqual(len(start), 1)
-        self.assertIn(" sim=off forecast_parallel=- choices=", start[0])  # C0163 F-a S2: no forecast, no setting
+        # C0163 F-a S2 and ROOT_SELL_RULE: no forecast, no setting of it
+        self.assertIn(" sim=off forecast_parallel=- root_sell_rule=- choices=", start[0])
         self.assertTrue(start[0].endswith(" choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
                                           "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site"), start[0])
         h2 = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
@@ -3529,34 +3552,42 @@ class Simulation(unittest.TestCase):
                     self.assertIsNone(doc["meta"]["sim_block"])
 
     @needs_bin
-    def test_a_saved_forecast_is_carried_only_at_the_same_step_and_a_verify_run_waits_for_its_own(self):
+    def test_a_saved_forecast_is_carried_only_at_the_same_step_and_rule_and_a_verify_run_waits_for_its_own(self):
+        # worker4 SHOULD-1 on commit 29 r1: the rule as the step; a saved forecast that names no rule is not carried
         B = GOLDEN["golden2"]
-        for step, carried in (("360", True), ("720", False)):
-            with self.subTest(step=step):
+        for step, rule, saved_rule, carried in (("360", None, "all", True), ("720", None, "all", False),
+                                                ("360", "chain-flag", "all", False), ("360", None, None, False)):
+            with self.subTest(step=step, rule=rule, saved_rule=saved_rule):
                 out = os.path.join(tempfile.mkdtemp(prefix="loop-test-"), "out")
                 self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
                 os.makedirs(os.path.join(out, "sim"))
                 cells = {str(x): {"alpha_yield_pct": 2.0, "price_drop_pct": 0.5} for x in (360, 720)}
                 saved = {"complete": True, "sim_block": B, "sim_s": 1.5, "label": f"b{B}",
                          "horizons": [360, 720], "horizons_reached": [360, 720],
-                         "forecast": {"step_k": 360, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"]},
+                         "forecast": {"step_k": 360, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"],
+                                      **({"root_sell_rule": saved_rule} if saved_rule else {})},
                          "subnets": {"1": {"root": cells, "root-miner": cells}}}  # the simulator's names
                 with open(os.path.join(out, "sim", "latest.json"), "w") as f:
                     json.dump(saved, f)
                 h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), out=out,
-                            env={"SIM_CMD": "", "HORIZONS": "360,720", "FORECAST_STEP": step}).start()
+                            env={"SIM_CMD": "", "HORIZONS": "360,720", "FORECAST_STEP": step,
+                                 **({"ROOT_SELL_RULE": rule} if rule else {})}).start()
                 h.at(0)
                 doc = h.latest()
                 self.assertEqual(h.capture.lines("WARN", "is not used"), [])  # the saved file itself loads
                 waited = h.capture.lines("INFO", "computing the forecast before the file")
                 self.assertEqual((doc["meta"]["forecast"]["step_k"], doc["meta"]["step"]), (int(step), int(step)))
+                # the file names the rule this run uses, carried (the saved file's, read back by load) or new
+                self.assertEqual(doc["meta"]["forecast"]["root_sell_rule"], rule or "all")
                 if carried:
                     self.assertEqual(len(h.capture.lines("INFO", "carrying the saved simulation")), 1)
                     self.assertEqual(len(waited), 0)
                     self.assertEqual(doc["sn1"]["sim"]["miners_hold"]["360"]["alpha_yield_pct"], 2.0)
                 else:
-                    self.assertEqual(len(h.capture.lines(
-                        "INFO", "was made with FORECAST_STEP=360 and this run uses FORECAST_STEP=720: not carried")), 1)
+                    made = f"FORECAST_STEP=360, ROOT_SELL_RULE={saved_rule or '(none named)'}"
+                    runs = f"FORECAST_STEP={step}, ROOT_SELL_RULE={rule or 'all'}"
+                    self.assertEqual(len(h.capture.lines("INFO", f"was made with {made} and this run uses {runs}: "
+                                                                 "not carried")), 1)
                     self.assertEqual(len(waited), 1)
                     self.assertNotEqual(doc["sn1"]["sim"]["miners_hold"]["360"]["alpha_yield_pct"], 2.0)
 
@@ -3704,6 +3735,14 @@ class Forecast(unittest.TestCase):
         self.assertEqual((fc["base_block"], fc["step_k"], fc["mode"], fc["horizons"]),
                          (9650300, 1800, "fast", [7200, 50400, 201600]))
         self.assertIsNone(document.forecast_meta({"sim_block": 1, "sim_s": 1.0}, (10,)))
+        # cm 12:17Z (ASK-3): a result that names no rule (one from before the key) publishes none; one that names
+        # it publishes it last, one key more, and every other key as before
+        self.assertNotIn("root_sell_rule", fc)
+        named = document.forecast_meta({**sim, "forecast": {**sim["forecast"], "root_sell_rule": "chain-flag"}},
+                                       (7200, 50400, 201600))
+        self.assertEqual(list(named), [*fc, "root_sell_rule"])
+        self.assertEqual(({k: v for k, v in named.items() if k != "root_sell_rule"}, named["root_sell_rule"]),
+                         (fc, "chain-flag"))
 
     def test_the_yield_after_the_price_change(self):
         cell = {"alpha_yield_pct": 2.0, "price_drop_pct": 10.0}
@@ -3801,13 +3840,18 @@ class Forecast(unittest.TestCase):
         self.assertEqual(fc["run_id"], f"{B}-360-90bd7616a33e")
         self.assertEqual((fc["base_block"], fc["step_k"], fc["mode"], fc["scenarios"], fc["horizons"]),
                          (B, 360, "fast", ["miners_hold", "miners_sell"], [360, 720]))
+        # cm 12:17Z (ASK-3): the published file names the rule the loop gave the forecast (the default, all), last
+        self.assertEqual(list(fc), ["run_id", "base_block", "step_k", "mode", "seconds", "scenarios", "horizons",
+                                    "root_sell_rule"])
+        self.assertEqual(fc["root_sell_rule"], "all")
         self.assertEqual(meta["step"], 360)
         self.assertNotIn("step", meta["native_null_reasons"]["meta"])
         self.assertEqual((meta["sim_block"], meta["sim_age_blocks"]), (B, 0))
         self.assertEqual(len(h.capture.lines("INFO", "computing the forecast before the file")), 1)
         # C0163 F-a S2: the start line names the setting, and the first finished forecast says how it ran (once:
         # every later one here runs the same way)
-        self.assertIn(" sim=on forecast_parallel=auto choices=", h.capture.lines("INFO", "start version=")[0])
+        self.assertIn(" sim=on forecast_parallel=auto root_sell_rule=all choices=",
+                      h.capture.lines("INFO", "start version=")[0])
         way = h.capture.lines("INFO", "the forecast ran its two scenarios ")
         cores = forecast.usable_cores()
         how = "side by side" if cores >= 2 else "one after the other"
@@ -3853,17 +3897,19 @@ class Forecast(unittest.TestCase):
         self.assertEqual(h.latest()["meta"]["forecast"]["base_block"], B + 1)
 
 
-# A stand-in for "<BIN> simulate" (ForecastSideBySide): it notes "start", "end" or "fail" with its scenario, pid and
-# time in FAKE_LOG, sleeps FAKE_SLEEP_<root|root_miner> seconds, exits 3 for the scenario in FAKE_FAIL, else writes
-# a complete final file with two subnets of cells for its scenario.
+# A stand-in for "<BIN> simulate" (ForecastSideBySide): it notes "start", "end" or "fail" with its scenario, pid,
+# time, the --root-sell value it got ("-" for none) and how many --root-sell it got in FAKE_LOG, sleeps
+# FAKE_SLEEP_<root|root_miner> seconds, exits 3 for the scenario in FAKE_FAIL, else writes a complete final file with
+# two subnets of cells for its scenario and meta.root_sell_rule as simulate does (FAKE_RULE, if set, instead).
 FAKE_SIMULATE = r'''
 import json, os, sys, time
 a = sys.argv[1:]
 assert a[0] == "simulate", a
 d, scen, label = a[3], a[a.index("--scenario") + 1], a[a.index("--label") + 1]
+rs = a[a.index("--root-sell") + 1] if "--root-sell" in a else "-"
 def note(word):
     with open(os.environ["FAKE_LOG"], "a") as f:
-        f.write(f"{word} {scen} {os.getpid()} {time.monotonic():.6f}\n")
+        f.write(f"{word} {scen} {os.getpid()} {time.monotonic():.6f} {rs} {a.count('--root-sell')}\n")
 note("start")
 time.sleep(float(os.environ.get("FAKE_SLEEP_" + scen.replace("-", "_"), "0")))
 if os.environ.get("FAKE_FAIL") == scen:
@@ -3871,7 +3917,8 @@ if os.environ.get("FAKE_FAIL") == scen:
     note("fail")
     sys.exit(3)
 cells = {"7200": {"price_drop_pct": 1.5 if scen == "root" else 2.5, "alpha_yield_pct": 0.25}}
-doc = {"meta": {"sim_block": 100, "complete": True, "horizons": [7200], "blocks_run": 7200},
+doc = {"meta": {"sim_block": 100, "complete": True, "horizons": [7200], "blocks_run": 7200,
+                "root_sell_rule": os.environ.get("FAKE_RULE", "all" if rs == "-" else rs)},
        "subnets": {"1": {scen: cells}, "2": {scen: {"7200": {"price_drop_pct": None, "alpha_yield_pct": None}}}}}
 with open(os.path.join(d, f"sim-{label}.json"), "w") as f:
     json.dump(doc, f)
@@ -3901,11 +3948,12 @@ class ForecastSideBySide(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir, True)
 
-    def run_forecast(self, mode, label, **env):
+    def run_forecast(self, mode, label, lead=(), tail=(), **env):
         out = os.path.join(self.dir, label)
         os.makedirs(out)
-        args = (["--parallel", mode] if mode else []) + [self.bin, "1800", self.seed, self.seed, out, "--label", label,
-                                                        "--blocks", "7200", "--horizons", "7200", "--scenario", "none"]
+        args = (["--parallel", mode] if mode else []) + [*lead, self.bin, "1800", self.seed, self.seed, out, "--label",
+                                                        label, "--blocks", "7200", "--horizons", "7200", "--scenario",
+                                                        "none", *tail]
         t0 = time.monotonic()
         p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, *args], capture_output=True, text=True,
                            env={**os.environ, "FAKE_LOG": self.log, **env}, timeout=60)
@@ -4054,7 +4102,7 @@ class ForecastSideBySide(unittest.TestCase):
             doc["meta"]["forecast"] = {k: v for k, v in doc["meta"]["forecast"].items()
                                        if k not in ("seconds", "wall_seconds", "parallel")}
         self.assertEqual(json.dumps(on["meta"]), json.dumps(off["meta"]))
-        self.assertEqual(list(on["meta"]["forecast"]), ["step_k", "mode", "scenarios", "cores"])
+        self.assertEqual(list(on["meta"]["forecast"]), ["step_k", "mode", "scenarios", "cores", "root_sell_rule"])
 
     def test_a_bad_parallel_value_is_refused_before_any_run(self):
         for args in (["--parallel", "yes"], ["--parallel"]):
@@ -4064,6 +4112,93 @@ class ForecastSideBySide(unittest.TestCase):
                                    capture_output=True, text=True, env={**os.environ, "FAKE_LOG": self.log})
                 self.assertEqual(p.returncode, 1)
                 self.assertIn("forecast: --parallel takes auto|on|off, not ", p.stderr)
+        self.assertFalse(os.path.exists(self.log))  # no run started
+
+    def test_root_sell_goes_to_both_runs_once_and_each_run_must_name_it(self):
+        # ROOT_SELL_RULE (cm 10:41Z): forecast.py --root-sell gives the rule to both runs, in place of one given after
+        # the step, and each run's meta.root_sell_rule must name it; with none given, neither run gets one
+        for mode in ("on", "off"):
+            for rule in ("all", "chain-flag"):
+                with self.subTest(mode=mode, rule=rule):
+                    open(self.log, "w").close()
+                    p, doc, _ = self.run_forecast(mode, f"rs-{mode}-{rule}", lead=["--root-sell", rule],
+                                                  tail=["--root-sell", "chain-flag" if rule == "all" else "all"])
+                    self.assertEqual((p.returncode, p.stderr), (0, ""))
+                    starts = sorted((n[1], n[4], n[5]) for n in self.notes() if n[0] == "start")
+                    self.assertEqual(starts, [("root", rule, "1"), ("root-miner", rule, "1")])
+                    self.assertEqual(doc["meta"]["forecast"]["root_sell_rule"], rule)
+        open(self.log, "w").close()
+        p, doc, _ = self.run_forecast("on", "rs-none")
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(sorted((n[1], n[4], n[5]) for n in self.notes() if n[0] == "start"),
+                         [("root", "-", "0"), ("root-miner", "-", "0")])
+        self.assertIsNone(doc["meta"]["forecast"]["root_sell_rule"])
+        # a run whose result names another rule fails the forecast, with no file
+        p, doc, _ = self.run_forecast("off", "rs-other", lead=["--root-sell", "chain-flag"], FAKE_RULE="all")
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stderr.splitlines(),
+                         ["forecast: miners_hold (--scenario root): root_sell_rule 'all' is not 'chain-flag'"])
+        self.assertIsNone(doc)
+
+    def test_the_published_meta_forecast_names_the_rule_in_both_modes_and_for_both_rules(self):
+        """cm 12:10Z / 12:17Z (ASK-2, ASK-3): forecast.py's merged file, then simrunner.parse_result (the carried
+        result, and the saved one read back), then document.forecast_meta (the published meta.forecast), checked
+        against the schema: root_sell_rule = the rule, last, in both --parallel modes and for both rules. The key is
+        optional in the schema, so a file from before it still passes."""
+        fc_schema = SCHEMA["$defs"]["meta"]["properties"]["forecast"]
+        self.assertEqual((simrunner.ROOT_SELL_RULE, forecast.ROOT_SELL), (config.ROOT_SELL_RULE,) * 2)
+        self.assertNotIn("root_sell_rule", fc_schema["required"])
+        self.assertEqual(fc_schema["properties"]["root_sell_rule"]["enum"], list(config.ROOT_SELL_RULE))
+        keys = ["run_id", "base_block", "step_k", "mode", "seconds", "scenarios", "horizons", "root_sell_rule"]
+
+        def carried(doc):  # the stand-in's null cells (subnet 2) get the reason the binary gives a null
+            for cells in doc["subnets"]["2"].values():
+                cells["7200"]["reason"] = "no result"
+            return simrunner.parse_result(doc, (7200,), complete=True)
+
+        published = None
+        for mode in ("on", "off"):
+            for rule in config.ROOT_SELL_RULE:
+                with self.subTest(mode=mode, rule=rule):
+                    p, doc, _ = self.run_forecast(mode, f"pub-{mode}-{rule}", lead=["--root-sell", rule])
+                    self.assertEqual((p.returncode, p.stderr), (0, ""))
+                    self.assertEqual(doc["meta"]["forecast"]["parallel"], mode == "on")
+                    sim = carried(doc)
+                    self.assertEqual(sim["forecast"]["root_sell_rule"], rule)
+                    sim["sim_s"] = doc["meta"]["forecast"]["wall_seconds"]
+                    published = document.forecast_meta(sim, (7200,))
+                    self.assertEqual((list(published), published["root_sell_rule"]), (keys, rule))
+                    self.assertEqual(schema_check.errors(fc_schema, published, SCHEMA), [])
+                    # the saved result (SimRunner.load builds this meta from latest.json) keeps it the same way
+                    saved = simrunner.parse_result(
+                        {"meta": {"sim_block": sim["sim_block"], "complete": True,
+                                  "horizons_reached": sim["horizons_reached"], "forecast": sim["forecast"]},
+                         "subnets": sim["subnets"]}, (7200,), complete=True)
+                    self.assertEqual(saved["forecast"], sim["forecast"])
+        # a file from before the key passes the schema; a value outside the two, or a null, does not
+        old = {k: v for k, v in published.items() if k != "root_sell_rule"}
+        self.assertEqual(schema_check.errors(fc_schema, old, SCHEMA), [])
+        for bad in ("none", None):
+            self.assertNotEqual(schema_check.errors(fc_schema, dict(old, root_sell_rule=bad), SCHEMA), [], bad)
+        # a forecast run with no rule (null in its own file) publishes none; any other value is malformed
+        p, doc, _ = self.run_forecast("off", "pub-none")
+        self.assertEqual((p.returncode, doc["meta"]["forecast"]["root_sell_rule"]), (0, None))
+        self.assertNotIn("root_sell_rule", carried(doc)["forecast"])
+        doc["meta"]["forecast"]["root_sell_rule"] = "none"
+        with self.assertRaisesRegex(simrunner.BadResult, "meta.forecast is malformed"):
+            carried(doc)
+
+    def test_a_bad_or_twice_given_leading_option_is_refused_before_any_run(self):
+        for args, said in ((["--root-sell", "none"], "--root-sell takes all|chain-flag, not 'none'"),
+                           (["--root-sell"], f"--root-sell takes all|chain-flag, not {self.bin!r}"),  # BIN read as it
+                           (["--root-sell", "all", "--parallel", "on", "--root-sell", "all"],
+                            "--root-sell is given twice"),
+                           (["--parallel", "on", "--parallel", "off"], "--parallel is given twice")):
+            with self.subTest(args=args):
+                p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, *args, self.bin, "1800", self.seed,
+                                    self.seed, self.dir, "--label", "x"],
+                                   capture_output=True, text=True, env={**os.environ, "FAKE_LOG": self.log})
+                self.assertEqual((p.returncode, p.stderr), (1, f"forecast: {said}\n"))
         self.assertFalse(os.path.exists(self.log))  # no run started
 
     def test_usable_cores_counts_the_affinity_set_capped_by_the_cgroup_quota(self):

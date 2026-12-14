@@ -39,6 +39,13 @@ empty value.)
                        default) = side by side when the container has 2 or more usable cores (the CPUs
                        it may run on, capped by its CPU quota), else one after the other; on = always
                        side by side; off = always one after the other. Any other value stops the start.
+  ROOT_SELL_RULE       which root alpha the forecast's two scenarios sell (forecast.py --root-sell, then
+                       simulate --root-sell): all (the default) = root's alpha dividends at every drain,
+                       whatever the chain's root sell flag (in a flag-off block the chain's recycle of
+                       them is undone); chain-flag = only what the chain queues while its root sell flag
+                       is on, as on chain. Given to the forecast only (never to a SIM_CMD that is not the
+                       forecast: --scenario none takes no --root-sell). Any other value stops the start.
+                       Not a removed selling choice (REMOVED_SELL names ROOT_SELL and MINER_SELL only).
   SIM_MAX_SECONDS      the wall-clock limit of one simulation run: a run still going after this many
                        seconds is stopped and counts as failed. Default 21600 (6 hours).
   POLL_SECONDS         seconds between two reads of the finalized head. Default 3.
@@ -132,6 +139,7 @@ DEFAULTS = {
     "SIM_CMD": "",
     "FORECAST_STEP": "1800",
     "FORECAST_PARALLEL": "auto",
+    "ROOT_SELL_RULE": "all",
     "SIM_MAX_SECONDS": "21600",
     "POLL_SECONDS": "3",
     "MAX_CALLS_PER_BLOCK": "30",  # twice rec2a's and rec2b's calls=14, rounded up to the next 10 (docstring)
@@ -144,6 +152,8 @@ DEFAULTS = {
 LOG_LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
 # FORECAST_PARALLEL values: forecast.py --parallel takes the same three (its PARALLEL).
 FORECAST_PARALLEL = ("auto", "on", "off")
+# ROOT_SELL_RULE values: forecast.py --root-sell and simulate --root-sell take the same two (forecast.ROOT_SELL).
+ROOT_SELL_RULE = ("all", "chain-flag")
 # The modelling choices, as the Python program defines them (its dtaostats/choices.py OPTIONS), less its two
 # selling choices (REMOVED_SELL): setting -> (allowed values, default), in its order. "site" is today's site
 # definition; the other value is the chain's own number. ALPHA_OUT defaults to the chain's: the site's patch
@@ -190,6 +200,7 @@ class Config:
     sim_max_seconds: int = 21600
     forecast_step: int = 1800  # FORECAST_STEP: the forecast's step (1 = the exact engine)
     forecast_parallel: str = "auto"  # FORECAST_PARALLEL: auto, on or off (forecast.py --parallel)
+    root_sell_rule: str = "all"  # ROOT_SELL_RULE: all or chain-flag (forecast.py --root-sell)
     forecast: bool = False  # True when SIM_CMD is empty: the simulation is the two-scenario forecast
     warnings: tuple = ()  # WARN lines the loop prints once at start
     choices: tuple = DEFAULT_CHOICES  # ((setting, value), ...) in CHOICES order
@@ -320,12 +331,17 @@ def load(env):
     parallel = raw.strip()  # as SIM_CMD below: a trailing CR or space from an .env file is not part of the value
     if parallel not in FORECAST_PARALLEL:
         raise ConfigError(f"FORECAST_PARALLEL must be one of {', '.join(FORECAST_PARALLEL)}, not {raw!r}")
+    raw = _get(env, "ROOT_SELL_RULE")  # the same: checked whatever SIM_CMD is, stripped, shown as given
+    root_sell = raw.strip()
+    if root_sell not in ROOT_SELL_RULE:
+        raise ConfigError(f"ROOT_SELL_RULE must be one of {', '.join(ROOT_SELL_RULE)}, not {raw!r}")
     raw = _get(env, "SIM_CMD").strip()
     forecast = raw == ""
     if raw == "off":
         sim_cmd = ()
     elif forecast:
-        sim_cmd = (sys.executable or "python3", "-I", FORECAST_PY, "--parallel", parallel, binary, str(step))
+        sim_cmd = (sys.executable or "python3", "-I", FORECAST_PY, "--parallel", parallel, "--root-sell", root_sell,
+                   binary, str(step))
     else:
         try:
             sim_cmd = tuple(shlex.split(raw))
@@ -366,6 +382,7 @@ def load(env):
         sim_max_seconds=_number(env, "SIM_MAX_SECONDS", int, 1),
         forecast_step=step,
         forecast_parallel=parallel,
+        root_sell_rule=root_sell,
         forecast=forecast,
         warnings=(warning,) if warning else (),
         choices=tuple(chosen),

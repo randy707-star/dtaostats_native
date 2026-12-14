@@ -43,6 +43,9 @@ services:
       # The forecast's two scenarios side by side or one after the other (default auto: side by side
       # on 2 or more usable cores; on; off).
       FORECAST_PARALLEL:
+      # Which root alpha the forecast sells (default all: whatever the chain's root sell flag;
+      # chain-flag: only while the flag is on, as on chain).
+      ROOT_SELL_RULE:
       SIM_MAX_SECONDS:
       POLL_SECONDS:
       MAX_CALLS_PER_BLOCK:

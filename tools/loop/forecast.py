@@ -1,13 +1,18 @@
 """The forecast of one update: both sell scenarios from one seed, as one simulation result.
 
 simrunner.py runs this when SIM_CMD is empty (the default), with the arguments it gives a simulate
-command, behind the side-by-side setting, the binary and the step:
-  forecast.py [--parallel auto|on|off] <BIN> <step> <seed.json> <decls.txt> <out_dir> --label L --blocks N
-              --horizons h1,h2,... --scenario <any> [the other simulate options, passed on as they are]
+command, behind the side-by-side setting, the root sell rule, the binary and the step:
+  forecast.py [--parallel auto|on|off] [--root-sell all|chain-flag] <BIN> <step> <seed.json> <decls.txt>
+              <out_dir> --label L --blocks N --horizons h1,h2,... --scenario <any>
+              [the other simulate options, passed on as they are]
 It runs "<BIN> simulate" once per scenario, each into its own folder, with the given --scenario
-replaced. --parallel (FORECAST_PARALLEL; auto when absent) decides how: on = both runs at once, side
-by side; off = one after the other; auto = side by side when the process has 2 or more usable cores
-(usable_cores: the CPUs it may run on, capped by the cgroup's CPU quota), else one after the other.
+replaced. --root-sell (ROOT_SELL_RULE) goes to both runs as simulate --root-sell, in place of any
+given after the step, and each run's meta.root_sell_rule must then name that rule; absent, a
+--root-sell after the step goes on as given, unchecked (with none, simulate's default: all). Each
+leading option is given at most once. --parallel (FORECAST_PARALLEL; auto when absent) decides how:
+on = both runs at once, side by side; off = one after the other; auto = side by side when the process
+has 2 or more usable cores (usable_cores: the CPUs it may run on, capped by the cgroup's CPU quota),
+else one after the other.
 Side by side the two runs overlap in time; on one core they would only share it (and hold both runs
 in memory at once), so auto keeps them one after the other there. The README gives the measured times.
   miners_hold = --scenario root        root sells its alpha dividends at each epoch drain; the
@@ -20,7 +25,7 @@ renamed into place: <out_dir>/sim-<L>.json =
   {"meta": {"sim_block", "complete": true, "horizons", "blocks_run",
             "forecast": {"step_k", "mode": "fast" or "exact", "scenarios": ["miners_hold", "miners_sell"],
                          "seconds": {"miners_hold": s, "miners_sell": s}, "wall_seconds": s,
-                         "parallel": true or false, "cores": n}}},
+                         "parallel": true or false, "cores": n, "root_sell_rule": the rule or null}}},
    "subnets": {"<netuid>": {"root": {<h>: cell}, "root-miner": {<h>: cell}}}}
 with each scenario's cells as simulate wrote them; seconds = each run's own time from its start,
 wall_seconds = the update's, cores = usable_cores(). A failure of either run: one line on stderr
@@ -36,6 +41,8 @@ import time
 
 SCENARIOS = (("miners_hold", "root"), ("miners_sell", "root-miner"))
 PARALLEL = ("auto", "on", "off")
+ROOT_SELL = ("all", "chain-flag")  # simulate --root-sell (commit 27)
+LEADING = {"--parallel": PARALLEL, "--root-sell": ROOT_SELL}  # the options before <BIN>, each at most once
 
 
 def usable_cores(cgroup="/sys/fs/cgroup"):
@@ -163,14 +170,18 @@ def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
 
 
 def main(argv):
-    mode = "auto"
-    if argv[:1] == ["--parallel"]:
-        if len(argv) < 2 or argv[1] not in PARALLEL:
-            return fail(f"--parallel takes {'|'.join(PARALLEL)}, not {argv[1] if len(argv) > 1 else 'nothing'!r}")
-        mode, argv = argv[1], argv[2:]
+    given = {}
+    while argv[:1] and argv[0] in LEADING:
+        name, allowed = argv[0], LEADING[argv[0]]
+        if name in given:
+            return fail(f"{name} is given twice")
+        if len(argv) < 2 or argv[1] not in allowed:
+            return fail(f"{name} takes {'|'.join(allowed)}, not {argv[1] if len(argv) > 1 else 'nothing'!r}")
+        given[name], argv = argv[1], argv[2:]
+    mode, rule = given.get("--parallel", "auto"), given.get("--root-sell")
     if len(argv) < 5:
-        return fail("usage: forecast.py [--parallel auto|on|off] <BIN> <step> <seed.json> <decls.txt> <out_dir> "
-                    "--label L ...")
+        return fail("usage: forecast.py [--parallel auto|on|off] [--root-sell all|chain-flag] <BIN> <step> "
+                    "<seed.json> <decls.txt> <out_dir> --label L ...")
     binary, step_text, seed, decls, out_dir, rest = argv[0], argv[1], argv[2], argv[3], argv[4], argv[5:]
     if not step_text.isdigit() or int(step_text) < 1:
         return fail(f"the step {step_text!r} is not a positive block count")
@@ -179,7 +190,10 @@ def main(argv):
     if not label:
         return fail("no --label")
     rest = without(rest, "--scenario")
-    engine = ["--engine", "fast", "--step", str(step)] if step > 1 else []
+    sell = []
+    if rule is not None:  # ours replaces any --root-sell given after the step
+        rest, sell = without(rest, "--root-sell"), ["--root-sell", rule]
+    engine = sell + (["--engine", "fast", "--step", str(step)] if step > 1 else [])  # each run's own options
     cores = usable_cores()
     parallel = mode == "on" or (mode == "auto" and cores >= 2)
     t0 = time.monotonic()
@@ -200,6 +214,9 @@ def main(argv):
             return fail(f"{name} (--scenario {scenario}): its final file is not complete")
         if meta0 is not None and meta.get("sim_block") != meta0.get("sim_block"):
             return fail(f"{name}: sim_block {meta.get('sim_block')} is not {meta0.get('sim_block')}")
+        if rule is not None and meta.get("root_sell_rule") != rule:
+            got = meta.get("root_sell_rule")
+            return fail(f"{name} (--scenario {scenario}): root_sell_rule {got!r} is not {rule!r}")
         meta0 = meta0 or meta
         for n, per in doc["subnets"].items():
             cells = per.get(scenario) if isinstance(per, dict) else None
@@ -210,7 +227,8 @@ def main(argv):
                     "blocks_run": meta0.get("blocks_run"),
                     "forecast": {"step_k": step, "mode": "fast" if step > 1 else "exact",
                                  "scenarios": [name for name, _ in SCENARIOS], "seconds": seconds,
-                                 "wall_seconds": wall, "parallel": parallel, "cores": cores}},
+                                 "wall_seconds": wall, "parallel": parallel, "cores": cores,
+                                 "root_sell_rule": rule}},
            "subnets": merged}
     final = os.path.join(out_dir, f"sim-{label}.json")
     tmp = final + f".tmp-{os.getpid()}"

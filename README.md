@@ -57,7 +57,7 @@ Not in this version:
 | At start | The loop reads the newest finalized block, then runs the first forecast from it before it writes any file, so the first file is complete: every row carries both scenarios at every horizon. The log says `block <H>: computing the forecast before the file (FORECAST_STEP=<k>)`, then `block <H>: the forecast finished in <s> s`. Measured: 14.0 s from `docker compose up -d` to the first `data/dtaostats.json` in J3 on commit 23 (the start line at 2.5 s; each polled about once a second; receipts 76c7119f47b4 (J3 run 1) and 1adf5a00e19f (its re-gate); in the loop's own log the first forecast finished in 11.0 s, receipt 245d29c2fe12). If that run fails or passes `SIM_MAX_SECONDS`, the file is written without `sim` (`meta.model_pending` lists `sim`), with one `WARN` line, and the next block that starts a forecast waits for it the same way. |
 | Every finalized block the loop reads (the chain makes one about every 12 s; whether the loop keeps up depends on the node: see **Keeping up** under [For the owners](#for-the-owners-refresh-node-use-install-logs)) | A new `blocks/dtaostats-<block>.json`, `dtaostats.json` and `dtaostats.csv`, then `dtaostats-v2.json` once a forecast is carried. Everything that describes the current state (the 14 original keys, `observed`, `next`, the top-level keys, `meta`) is new in each file. |
 | After the first complete forecast | A new forecast starts from the block being read when the previous one ends, or from the next block if that block has already passed its start decision; it runs from that block's state, in the background. Block files never wait for it again, only for the one gamma add-on read of a block that starts one. Rows keep the last complete forecast until the next one is complete; `meta.sim_age_blocks` says how old it is. |
-| After a restart | The saved complete forecast is published at once if it was made at the same `FORECAST_STEP` and is at most 7,200 blocks old, and the first file does not wait. A saved forecast of another step (for example a fast one when you start the verify mode, `FORECAST_STEP=1`, on the same volume) is not carried: the first file waits for a new forecast, with one `INFO` line. |
+| After a restart | The saved complete forecast is published at once if it was made at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old, and the first file does not wait. A saved forecast of another step or rule (for example a fast one when you start the verify mode, `FORECAST_STEP=1`, on the same volume), or one that names no rule (saved before this update), is not carried: the first file waits for a new forecast, with one `INFO` line. |
 | With `FORECAST_STEP=1` | The same, with the exact engine. The first file waits for both exact scenarios to 4 weeks, side by side on 2 or more usable cores, else one after the other (`FORECAST_PARALLEL`; one scenario, `miners_hold`, took 1 h 46 min on our test machine; `miners_sell` was not timed). On a new volume the health check fails until that file is written. On a volume with files from an earlier run, the old `dtaostats.json` and `dtaostats.csv` stay the latest files until then, unmarked, and the health check passes until the old `dtaostats.json` is 300 s old. If both together need more than 6 h on your machine, raise `SIM_MAX_SECONDS`. |
 
 ## The forecast
@@ -101,7 +101,7 @@ runs the runtime's whole block hook, `on_initialize`, every block (a code fact: 
 No validator basket is filled (a code fact): baskets exist only in the `root-basket` scenario
 (`src/sim.rs` lines 141-149), which the fast engine refuses (`src/sim.rs` lines 255-256, the same
 test) and the forecast never runs (it runs `root` and `root-miner` only, `tools/loop/forecast.py`
-line 36); in both, root's lot is sold at each drain (`src/ff.rs` lines 245-271).
+line 41); in both, root's lot is sold at each drain (`src/ff.rs` lines 245-271).
 
 - **Engine.** Both runs use the fast engine at `FORECAST_STEP` blocks per step (default
   1800; 360 before this update). `FORECAST_STEP=1` runs the exact engine: the verify mode.
@@ -117,16 +117,23 @@ line 36); in both, root's lot is sold at each drain (`src/ff.rs` lines 245-271).
   fails, the other is stopped at once and the forecast fails, naming the run that failed; if the
   forecast itself is stopped, it stops both runs first. The merged result
   that `forecast.py` hands to the loop also records `parallel` (true or false), `cores` (the usable
-  cores counted), each run's own `seconds` and the update's `wall_seconds`; the published
-  `meta.forecast` keeps its keys as before (its `seconds` is the whole update), so the file's shape
-  does not change.
+  cores counted), each run's own `seconds` and the update's `wall_seconds`; side by side or not,
+  the published `meta.forecast` has the same keys (its `seconds` is the whole update).
+- **Root sell rule.** `ROOT_SELL_RULE` (default `all`) says which root alpha both scenarios sell
+  at each drain. `all`: root's alpha dividends whatever the chain's root sell flag (in a block
+  with the flag off the chain recycles them; the forecast undoes that recycle and sells them).
+  `chain-flag`: only what the chain queues while the flag is on, as on chain. `forecast.py
+  --root-sell` gives the rule to both runs (`simulate --root-sell`), and each run's own result must
+  name the same rule (`meta.root_sell_rule`), or the forecast fails. The start line prints it
+  (`root_sell_rule=`), and the published `meta.forecast` names it (`root_sell_rule`, below).
 - **Complete or nothing.** Each run must exit 0 with a complete final file. Only then is one merged
   result written, and only a merged result is published. So every row carries every column, for
   both scenarios, at every horizon (a cell is null only with a `reason`).
 - **`meta.forecast`.** `run_id` = `<base block>-<step>-<the first 12 hex of sha256 of the scenario
   names joined by commas>` (the same in every row, file and CSV line of one run), `base_block`
   (= `meta.sim_block`), `step_k`, `mode` (`fast` or `exact`), `seconds` (wall time of the run,
-  both scenarios), `scenarios` and `horizons`.
+  both scenarios), `scenarios` and `horizons`, then `root_sell_rule` (`all` or `chain-flag`: the
+  `ROOT_SELL_RULE` both scenarios sold by; optional, absent in a file from before this key).
 - **Yield after the price change.** The last horizon of each scenario adds one key:
   `net_yield_pct` in `miners_hold`, `est_yield_pct` in `miners_sell`, each
   `(100 + observed.yield_per_4week) x (1 - price_drop_pct / 100) - 100`. The observed 4-week yield
@@ -831,6 +838,7 @@ shows it restarting and the line repeats until the value is fixed.
 | `SIM_CMD` | empty | Empty: the forecast, both scenarios (`tools/loop/forecast.py`). `off`: no forecast and no read for it. Any other value: that command prefix is run instead, with the arguments of one `simulate` run and `--scenario none` (for tests and checks; no `meta.forecast`). |
 | `FORECAST_STEP` | `1800` | The forecast's step in blocks: the fast engine at that step. `1` = the exact engine, the verify mode. 1800 since this update (360 before); the reason and the cost are under [Fast and exact](#fast-and-exact). |
 | `FORECAST_PARALLEL` | `auto` | How the forecast runs its two scenarios. `auto`: side by side when the container has 2 or more usable cores (the CPUs it may run on, capped by its CPU quota), else one after the other. `on`: always side by side. `off`: always one after the other. Any other value stops the start with one `BAD_SETTING` line. See **Side by side** under [The forecast](#the-forecast). |
+| `ROOT_SELL_RULE` | `all` | Which root alpha the forecast's two scenarios sell at each drain. `all`: root's alpha dividends whatever the chain's root sell flag. `chain-flag`: only what the chain queues while that flag is on, as on chain. Given to the forecast only (`forecast.py --root-sell`), never to a `SIM_CMD` that is not the forecast. Any other value stops the start with one `BAD_SETTING` line. Not one of the removed `ROOT_SELL` and `MINER_SELL`. See **Root sell rule** under [The forecast](#the-forecast). |
 | `SIM_MAX_SECONDS` | `21600` | A forecast run (both scenarios) found still going after this many seconds is stopped and counts as failed. |
 | `POLL_SECONDS` | `3` | Seconds to wait before reading the finalized head again when there was no new block; after a written block the loop reads again at once. |
 | `MAX_CALLS_PER_BLOCK` | `30` | HTTP posts allowed for one block. The default is twice the most posts one block took in the probe and the recording of today's chain, rounded up to the next 10 (the probe rec2a: 14, its RECSUM line on recording 4f7ea1067f74; the recording rec2b: 14, its RECSUM line on recording 0beb5fdbb99c): a block of today's chain needs more posts than before, because the root-only rule pages two dividend maps of several thousand keys each. A block that needs more is skipped, with one line that names this setting, its value and the fix: a `WARN` line `<what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If only the gamma add-on read hits the cap, the block file is still written and the forecast starts without the add-on. |
@@ -1114,7 +1122,7 @@ vendor/safe-bigmath = upstream c37eadb + 3 exact speed patches + a test-only che
   switches and `TotalPositions` at every block (absent = off; spec 502 has no Lending pallet); when
   any is on, one `WARN LENDING_ACTIVE` line and `meta.lending_active: true`.
 - A restart publishes the last complete forecast it saved if it was made at the same
-  `FORECAST_STEP` and is at most 7,200 blocks old; rows
+  `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old; rows
   stop showing a forecast more than 21,600 blocks old, even while new runs keep failing.
 - After an outage the loop reads the missed blocks in order (up to `CATCHUP_MAX_BLOCKS`; further
   behind, it jumps to the head), and each forecast run starts from the block being read when the

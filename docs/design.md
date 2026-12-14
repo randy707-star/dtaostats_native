@@ -192,9 +192,10 @@ a run that fails them leaves no final result.
   a cold start that means every cell null, with a reason naming the failed end checks.
 
 Only a complete result is saved (`sim/latest.json` under `OUT_DIR`). A restart publishes it again if
-it was made at the same `FORECAST_STEP` and is at most 7,200 blocks old. `meta.sim_block` is the starting block of the published forecast
-and `meta.sim_age_blocks` is the file's block minus that starting block. Rows stop showing a
-forecast more than 21,600 blocks old.
+it was made at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old; a
+saved result that names no rule (saved before this update) is not carried. `meta.sim_block` is the
+starting block of the published forecast and `meta.sim_age_blocks` is the file's block minus that
+starting block. Rows stop showing a forecast more than 21,600 blocks old.
 
 `SIM_MAX_SECONDS` bounds one forecast run: a run found still going after it is stopped and counts
 as failed. After a failed run, the loop waits 60 s before starting

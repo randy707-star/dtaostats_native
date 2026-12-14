@@ -11,10 +11,12 @@ and it writes, at the end, <out_dir>/sim-b<block>.json:
                                                    "reason": text, only when a value is null}}}}}
 With SIM_CMD empty (the default) the command is the forecast (forecast.py, FORECAST_STEP): it runs
 both sell scenarios, root and root-miner, and writes only that one final file, with both scenarios'
-cells and meta.forecast {step_k, mode, scenarios, seconds, wall_seconds, parallel, cores}, of which
-step_k, mode and scenarios are kept (parse_result); it writes no checkpoint, so its result is carried
-only once it is complete. The first finished forecast, and any later one that ran another way, logs
-one INFO line: side by side or one after the other, and the usable cores it counted.
+cells and meta.forecast {step_k, mode, scenarios, seconds, wall_seconds, parallel, cores,
+root_sell_rule}, of which parse_result keeps step_k, mode and scenarios, and root_sell_rule when it
+names a rule (all or chain-flag; a null, from a run with no --root-sell, is not kept). It writes no
+checkpoint, so its result is carried only once it is complete. The first finished forecast, and any
+later one that ran another way, logs one INFO line: side by side or one after the other, and the
+usable cores it counted.
 Before that, as the run passes each horizon h, it writes a checkpoint <out_dir>/sim-b<block>.upto-<h>.json
 in the same shape with meta.complete false, meta.horizons the horizons reached so far (the cells
 of those only) and, from newer builds, meta.run_checks_pending (the end-of-run checks not run yet).
@@ -63,6 +65,9 @@ import threading
 import time
 
 SCENARIOS = ("none", "root", "root_miner", "root-miner")
+# meta.forecast.root_sell_rule, when a forecast names one: the rules of forecast.py --root-sell (forecast.ROOT_SELL,
+# config.ROOT_SELL_RULE; a test holds the three equal).
+ROOT_SELL_RULE = ("all", "chain-flag")
 LATEST = "latest.json"
 NOT_REACHED = "not reached yet"
 # Every cell, when a run whose checkpoints were carried at a cold start ends without passing its end checks.
@@ -187,9 +192,12 @@ def parse_result(doc, horizons, block=None, complete=False):
         step = fc.get("step_k") if isinstance(fc, dict) else None
         if not (isinstance(step, int) and not isinstance(step, bool) and step >= 1
                 and fc.get("mode") in ("fast", "exact") and isinstance(fc.get("scenarios"), list)
-                and all(isinstance(x, str) for x in fc["scenarios"])):
+                and all(isinstance(x, str) for x in fc["scenarios"])
+                and fc.get("root_sell_rule") in (None, *ROOT_SELL_RULE)):
             raise BadResult("meta.forecast is malformed")
         sim["forecast"] = {"step_k": step, "mode": fc["mode"], "scenarios": list(fc["scenarios"])}
+        if fc.get("root_sell_rule") is not None:  # the rule both runs sold by (forecast.py --root-sell)
+            sim["forecast"]["root_sell_rule"] = fc["root_sell_rule"]
     return sim
 
 
