@@ -2,8 +2,9 @@
 //! --scenario none, root and root-miner from the same seed. Root drains fall in them; the root
 //! run sells each drained root bucket into its subnet's pool (no lot carried or written off),
 //! files its cells under "root", and the sale can only lower a sold subnet's price: some subnet's
-//! one-step price drop is larger under root than under none. Writes only under cargo's temporary
-//! directory for tests.
+//! one-step price drop is larger under root than under none. The root sell rule is all by
+//! default, and with the chain's flag on in every block chain-flag runs as all. Writes only under
+//! cargo's temporary directory for tests.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,19 +24,26 @@ fn fixture_spec() -> String {
 }
 
 fn run(d: &Path, scenario: &str) -> serde_json::Value {
-    let out = d.join(scenario);
+    run_with(d, scenario, scenario, &[])
+}
+
+/// 8 blocks of `scenario` from the golden-2 seed with `extra` arguments, labelled `name`, in
+/// its own folder d/name.
+fn run_with(d: &Path, scenario: &str, name: &str, extra: &[&str]) -> serde_json::Value {
+    let out = d.join(name);
     fs::create_dir_all(&out).unwrap();
     let o = Command::new(BIN)
         .arg("simulate")
         .arg(fixture("seed-9631888.json"))
         .arg(fixture("decls.txt"))
         .arg(&out)
-        .args(["--label", scenario, "--blocks", "8", "--horizons", "8", "--scenario", scenario])
+        .args(["--label", name, "--blocks", "8", "--horizons", "8", "--scenario", scenario])
+        .args(extra)
         .env("NATIVE_NODE_SPEC", fixture_spec())
         .output()
         .unwrap();
-    assert_eq!(o.status.code(), Some(0), "{scenario} stderr: {}", String::from_utf8_lossy(&o.stderr));
-    serde_json::from_slice(&fs::read(out.join(format!("sim-{scenario}.json"))).unwrap()).unwrap()
+    assert_eq!(o.status.code(), Some(0), "{name} stderr: {}", String::from_utf8_lossy(&o.stderr));
+    serde_json::from_slice(&fs::read(out.join(format!("sim-{name}.json"))).unwrap()).unwrap()
 }
 
 #[test]
@@ -46,6 +54,9 @@ fn root_sells_the_drained_root_alpha_within_eight_blocks() {
     let root = run(&d, "root");
     let m = &root["meta"];
     assert_eq!(m["scenario"], "root");
+    // The default rule is all; none sells no root alpha, so it has no rule.
+    assert_eq!(m["root_sell_rule"], "all");
+    assert!(none["meta"]["root_sell_rule"].is_null(), "{}", none["meta"]["root_sell_rule"]);
     let rs = &m["root_sell"];
     let num = |k: &str| -> u128 { rs[k].as_str().unwrap().parse().unwrap() };
     assert!(rs["lots_sold"].as_u64().unwrap() >= 1, "no root lot was sold: {rs}");
@@ -79,6 +90,7 @@ fn root_miner_sells_the_miners_held_alpha_too() {
     let rm = run(&d, "root-miner");
     let m = &rm["meta"];
     assert_eq!(m["scenario"], "root-miner");
+    assert_eq!(m["root_sell_rule"], "all");
     assert_eq!(m["root_sell"]["lots_sold"], root["meta"]["root_sell"]["lots_sold"]);
     assert_eq!(m["root_sell"]["alpha_sold"], root["meta"]["root_sell"]["alpha_sold"]);
     let ms = &m["miner_sell"];
@@ -101,4 +113,28 @@ fn root_miner_sells_the_miners_held_alpha_too() {
         }
     }
     assert!(further >= 1, "no subnet's price fell further under root-miner");
+}
+
+/// --root-sell on golden-2: every block of its 8 has the chain's root sell flag on (each run
+/// counts its flag-off blocks: 0), so the rule chain-flag runs exactly as the default all: the
+/// same cells and the same root (and miner) sale. The flag-off path has its own fixture
+/// (tests/simulate_root_flag_off.rs).
+#[test]
+fn with_the_flag_on_chain_flag_runs_as_all() {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("simulate-root-flag-on");
+    let _ = fs::remove_dir_all(&d);
+    for s in ["root", "root-miner"] {
+        let all = run(&d, s);
+        let cf = run_with(&d, s, &format!("{s}-chain-flag"), &["--root-sell", "chain-flag"]);
+        let (ma, mc) = (&all["meta"], &cf["meta"]);
+        assert_eq!((ma["root_sell_rule"].as_str(), mc["root_sell_rule"].as_str()), (Some("all"), Some("chain-flag")), "{s}");
+        for m in [ma, mc] {
+            let c = &m["corrections"];
+            assert_eq!((c["root_flag_off_blocks"].as_u64(), c["root_flag_recycle_undo"].as_u64()), (Some(0), Some(0)), "{s}: {c}");
+            assert_eq!(m["correction_amounts_rao"]["root_flag_recycle_undone"], "0", "{s}");
+        }
+        assert_eq!(all["subnets"], cf["subnets"], "{s}: the cells differ between all and chain-flag");
+        assert_eq!(ma["root_sell"], mc["root_sell"], "{s}");
+        assert_eq!(ma.get("miner_sell"), mc.get("miner_sell"), "{s}");
+    }
 }

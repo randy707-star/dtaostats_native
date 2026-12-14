@@ -138,6 +138,29 @@ fn a_seed_block_with_no_room_for_the_run_is_refused_with_nothing_created() {
     refused(&d, &seed, &[], "seed block 4294967295 plus --blocks 2 is past the last u32 block number");
 }
 
+/// --root-sell: a value other than all or chain-flag, the option with a scenario that does not
+/// sell root, and the option with the corrections off are refused before the seed is read.
+#[test]
+fn a_root_sell_rule_that_cannot_apply_is_refused_with_nothing_created() {
+    let d = fresh("root-sell");
+    let seed = fixture("seed-9631888.json");
+    let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    refused(&d, &seed, &v(&["--scenario", "root", "--root-sell", "some"]), "--root-sell takes all|chain-flag, not some");
+    refused(&d, &seed, &v(&["--root-sell", "all"]), "--root-sell applies to the root and root-miner scenarios only, not none");
+    refused(
+        &d,
+        &seed,
+        &v(&["--scenario", "root-basket", "--root-sell", "chain-flag"]),
+        "--root-sell applies to the root and root-miner scenarios only, not root-basket",
+    );
+    refused(
+        &d,
+        &seed,
+        &v(&["--scenario", "root-miner", "--root-sell", "chain-flag", "--corrections", "off"]),
+        "--root-sell needs the corrections on (the root sale is a correction); leave --corrections on",
+    );
+}
+
 /// A good seed runs: the golden-2 fixture, 2 blocks, horizons 1 and 2. Exit 0; the six outputs;
 /// each upto file lists the run-level checks still pending and the final file none; the
 /// queued-work flag is "unknown" (the fixture does not hold three of the five queues); and the

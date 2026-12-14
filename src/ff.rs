@@ -47,6 +47,13 @@
 //! before 4b has no mark, a missing or cut-short map is not marked), no subnet is flagged and every
 //! drain is as before.
 //! The exact engine does not apply this.
+//!
+//! The root sell rule (`--root-sell`, the root and root-miner scenarios only): `all`, the default,
+//! queues each step's root alpha whatever the chain's root sell flag, so the subnet's next drain
+//! sells it; `chain-flag` queues it only while the flag is on and recycles it otherwise, as the
+//! chain's emit_to_subnets does (run_coinbase.rs:406-414 at v502). The none scenario keeps the
+//! chain's rule. meta.fast counts the steps with the flag off and the root alpha kept or recycled
+//! in them.
 
 use super::*;
 use pallet_subtensor::subnets::emission_weights::EmissionIndex;
@@ -70,6 +77,20 @@ fn validator_drained(d: NetUid, v: u64, root_only: bool) -> u64 {
 /// v += x, saturating, as the chain's storage mutations add.
 fn add_alpha(v: &mut AlphaBalance, x: u64) {
     *v = AlphaBalance::from(alpha_u64(*v).saturating_add(x));
+}
+
+/// Where root alpha x of subnet d goes in a step (run_coinbase.rs:406-414 at v502): into
+/// PendingRootAlphaDivs while the chain's root sell flag is on, else recycled as the chain recycles
+/// it. With `keep` (the rule all, in the root-selling scenarios) it is queued whatever the flag, so
+/// the subnet's next drain sells it. True when it was queued.
+fn root_alpha_to(d: NetUid, x: u64, flag: bool, keep: bool) -> bool {
+    if flag || keep {
+        pallet_subtensor::PendingRootAlphaDivs::<Runtime>::mutate(d, |v| add_alpha(v, x));
+        true
+    } else {
+        SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(x));
+        false
+    }
 }
 
 /// The per-block terms of one step, per subnet of the emit set.
@@ -105,6 +126,12 @@ struct Fast {
     miner_withheld_rao: u128,
     server_held_rao: u128,
     root_held_rao: u128,
+    /// Steps whose terms had the chain's root sell flag off, under either root sell rule.
+    root_flag_off_steps: u64,
+    /// Root alpha queued in those steps by the rule all (0 under chain-flag).
+    root_flag_off_kept_rao: u128,
+    /// Root alpha recycled in those steps, as the chain recycles it (chain-flag, or the none scenario).
+    root_flag_off_recycled_rao: u128,
     /// The root-only rule could be read: the seed marks both dividend maps as read in full.
     root_only_known: bool,
     /// The subnets flagged root-only at the start, ascending.
@@ -143,8 +170,8 @@ impl FastRun<'_> {
     /// alpha-out split (run_coinbase.rs:289-410 with alpha_out_i = nb x the per-block amount).
     fn accrue(&mut self, d: NetUid, nb: u64, tm: &Terms) {
         use pallet_subtensor::{
-            PendingGammaEmission, PendingOwnerCut, PendingRootAlphaDivs, PendingServerEmission, PendingValidatorEmission,
-            SubnetAlphaOutEmission, SubnetGammaEmission, SubnetOwnerCutAccrued,
+            PendingGammaEmission, PendingOwnerCut, PendingServerEmission, PendingValidatorEmission, SubnetAlphaOutEmission,
+            SubnetGammaEmission, SubnetOwnerCutAccrued,
         };
         if nb == 0 || !tm.alpha_out.contains_key(&d) {
             return;
@@ -188,10 +215,15 @@ impl FastRun<'_> {
             PendingGammaEmission::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(g)));
         }
         PendingValidatorEmission::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(validator)));
-        if tm.root_sell_flag {
-            PendingRootAlphaDivs::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(root_alpha)));
-        } else {
-            SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(to_u64(root_alpha)));
+        let x = to_u64(root_alpha);
+        let keep = self.a.scenario.root_sells() && self.a.root_sell == RootSell::All;
+        let queued = root_alpha_to(d, x, tm.root_sell_flag, keep);
+        if !tm.root_sell_flag {
+            if queued {
+                self.f.root_flag_off_kept_rao += u128::from(x);
+            } else {
+                self.f.root_flag_off_recycled_rao += u128::from(x);
+            }
         }
     }
 
@@ -423,6 +455,9 @@ impl FastRun<'_> {
             self.f.gate_bar_reads += 1;
         }
         let tm = self.terms();
+        if !tm.root_sell_flag {
+            self.f.root_flag_off_steps += 1;
+        }
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(t + 1).unwrap_or(u32::MAX));
         let end = t + n;
         let subnets = self.non_root.clone();
@@ -483,6 +518,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
         "blocks_run": blocks_run,
         "sim_s": (sim_s * 1000.0).round() / 1000.0,
         "scenario": a.scenario.name(),
+        "root_sell_rule": root_sell_rule(a),
         "engine": "fast",
         "step_k": a.step,
         "oracle": if a.oracle == Oracle::Maintained { "maintained" } else { "frozen" },
@@ -513,6 +549,9 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
             "miner_alpha_withheld": f.miner_withheld_rao.to_string(),
             "server_alpha_held": f.server_held_rao.to_string(),
             "root_alpha_held": f.root_held_rao.to_string(),
+            "root_flag_off_steps": f.root_flag_off_steps,
+            "root_flag_off_kept_rao": f.root_flag_off_kept_rao.to_string(),
+            "root_flag_off_recycled_rao": f.root_flag_off_recycled_rao.to_string(),
             "root_only_state": if f.root_only_known { "known" } else { "unknown" },
             "root_only_subnets": f.root_only_subnets,
             "root_only_drains": f.root_only_drains,
@@ -647,6 +686,27 @@ mod tests {
             // flagged with nothing pending: nothing moves
             assert_eq!(validator_drained(d, 0, true), 0);
             assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 9_700);
+        });
+    }
+
+    #[test]
+    fn root_alpha_is_queued_by_the_rule_all_whatever_the_flag() {
+        use pallet_subtensor::{PendingRootAlphaDivs, SubnetAlphaOut};
+        sp_io::TestExternalities::default().execute_with(|| {
+            let d = NetUid::from(7);
+            let pend = || alpha_u64(PendingRootAlphaDivs::<Runtime>::get(d));
+            let out = || alpha_u64(SubnetAlphaOut::<Runtime>::get(d));
+            SubnetAlphaOut::<Runtime>::insert(d, AlphaBalance::from(10_000u64));
+            // flag on: queued under both rules, SubnetAlphaOut as it was
+            assert!(root_alpha_to(d, 100, true, false));
+            assert!(root_alpha_to(d, 100, true, true));
+            assert_eq!((pend(), out()), (200, 10_000));
+            // flag off, the rule all: queued, SubnetAlphaOut as it was
+            assert!(root_alpha_to(d, 300, false, true));
+            assert_eq!((pend(), out()), (500, 10_000));
+            // flag off, chain-flag (or the none scenario): recycled as the chain recycles it, the pending as it was
+            assert!(!root_alpha_to(d, 300, false, false));
+            assert_eq!((pend(), out()), (500, 9_700));
         });
     }
 }

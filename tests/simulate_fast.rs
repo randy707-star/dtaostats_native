@@ -9,17 +9,13 @@
 //!   that grid (golden-2's block + 1 is 89 past a multiple of 360).
 //! Writes only under cargo's temporary directory for tests.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_dtaostats-native-s3");
-
-/// The k = 1 tolerance, from the measured gap (golden-2, 720 blocks, 12-04): price_drop_pct at
-/// most 0.017 percentage points apart (subnet 76 at block 360), alpha_yield_pct at most 7e-5 pct
-/// relative. The bounds leave about 3x room and stay far under the forecast's accuracy bar.
-const PRICE_DROP_PP: f64 = 0.05;
-const ALPHA_YIELD_REL_PCT: f64 = 0.001;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden2").join(name)
@@ -59,29 +55,8 @@ fn k1_follows_exact(scenario: &str) {
     // At step 1 every block is its own step: the bar's grid blocks in (9631888, 9632608] are 2.
     assert_eq!(fast["meta"]["fast"]["gate_bar_reads"].as_u64(), Some(2), "{}", fast["meta"]["fast"]);
     assert_eq!((fast["meta"]["engine"].as_str(), fast["meta"]["step_k"].as_u64()), (Some("fast"), Some(1)));
-    let (es, fs_) = (exact["subnets"].as_object().unwrap(), fast["subnets"].as_object().unwrap());
-    assert_eq!(es.len(), fs_.len());
-    let mut compared = 0;
-    for (net, cells) in es {
-        for h in ["360", "720"] {
-            let (e, f) = (&cells[scenario][h], &fs_[net][scenario][h]);
-            for col in ["price_drop_pct", "alpha_yield_pct"] {
-                match (e[col].as_f64(), f[col].as_f64()) {
-                    (None, None) => {}
-                    (Some(x), Some(y)) if col == "price_drop_pct" => {
-                        assert!((x - y).abs() <= PRICE_DROP_PP, "netuid {net} h {h} {col}: exact {x} fast {y}");
-                        compared += 1;
-                    }
-                    (Some(x), Some(y)) => {
-                        let rel = if x == 0.0 { (y - x).abs() } else { (y - x).abs() / x.abs() * 100.0 };
-                        assert!(rel <= ALPHA_YIELD_REL_PCT, "netuid {net} h {h} {col}: exact {x} fast {y}");
-                        compared += 1;
-                    }
-                    (x, y) => panic!("netuid {net} h {h} {col}: one engine is null: exact {x:?} fast {y:?}"),
-                }
-            }
-        }
-    }
+    // The k = 1 bar and the cell compare: tests/common/mod.rs (the flag-off fixture uses them too).
+    let compared = common::cells_follow(&exact, &fast, scenario, &["360", "720"]);
     assert!(compared >= 400, "only {compared} cells compared");
 }
 

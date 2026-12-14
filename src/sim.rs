@@ -2,7 +2,7 @@
 //! default; or `root-basket` or `root`, below).
 //!
 //! `simulate <seed.json> <decls.txt> <out_dir> --label L --blocks N [--horizons h1,h2,...]
-//! [--scenario none|root-basket|root|root-miner] [--engine exact|fast] [--step <k>] [--oracle maintained|frozen] [--corrections on|off] [--state-dump <file>]
+//! [--scenario none|root-basket|root|root-miner] [--root-sell all|chain-flag] [--engine exact|fast] [--step <k>] [--oracle maintained|frozen] [--corrections on|off] [--state-dump <file>]
 //! [--unseeded-log <file>]`
 //!
 //! It runs blocks B+1 .. B+N with the per-block path of `run` in its default store (the flat
@@ -57,6 +57,18 @@
 //!      mode does. A terminal-liquidity failure (ReservesTooLow) writes the lot off with
 //!      burn_subnet_alpha; any other failure rolls the sale back and carries the lot to the
 //!      subnet's next drain.
+//!    - root flag-off recycle undo (`--root-sell all`, the default, in the root and root-miner
+//!      scenarios), every block, before the set-aside: the chain's emit_to_subnets queues root's
+//!      alpha only while its root sell flag is on and recycles it otherwise (run_coinbase.rs:406-414
+//!      at v502). A block is flag-off when some emitting subnet wrote its validator pending before
+//!      the phase mark and none wrote the root pending (the flag is one value per block; a block
+//!      with some root writes and not others fails the run). In a flag-off block, each emitting
+//!      subnet's next watched write after its validator pending is nothing (root's alpha was 0:
+//!      recycle_subnet_alpha returns on zero, coinbase/alpha.rs:39-42) or one exact, unsaturated
+//!      recycle of r; the recycle is undone (SubnetAlphaOut += r, AlphaRecycled -= r,
+//!      TotalAlphaIssuance += r) and r joins the root bucket, so the subnet's next drain sells it.
+//!      Anything else fails the run. `--root-sell chain-flag` counts the flag-off blocks and writes
+//!      nothing: root sells only what the chain queued, as on chain.
 //! 2. The TAO/USD oracle (`--oracle maintained`, the default): the feed transition the feed
 //!    extrinsic writes (subnets/tao_usd_price.rs:38-51), re-sent every block with the start
 //!    block's feed value. `frozen` writes nothing, so the start record ages out.
@@ -136,12 +148,42 @@ pub struct SimArgs {
     pub fast: bool,
     /// `--step k`: the fast engine's step in blocks (default 360); the exact engine takes only 1.
     pub step: u32,
+    /// `--root-sell`: which root alpha the root and root-miner scenarios sell (default all).
+    pub root_sell: RootSell,
+}
+
+/// `--root-sell`: all (the default: root's alpha is sold whatever the chain's root sell flag) or
+/// chain-flag (sold only while the flag is on; with the flag off the chain recycles it, as on
+/// chain). It applies to the root and root-miner scenarios, with the corrections on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootSell {
+    All,
+    ChainFlag,
+}
+
+impl RootSell {
+    fn name(self) -> &'static str {
+        match self {
+            RootSell::All => "all",
+            RootSell::ChainFlag => "chain-flag",
+        }
+    }
+}
+
+/// meta.root_sell_rule: the rule that ran for root and root-miner, or None for none and
+/// root-basket (no root sale). With the corrections off nothing is undone, so the chain's flag
+/// decides: the rule is then chain-flag, never all (--root-sell is refused there). The fast
+/// engine runs with the corrections only (parse_args), so it always runs the rule given.
+pub(crate) fn root_sell_rule(a: &SimArgs) -> Option<&'static str> {
+    a.scenario.root_sells().then(|| if a.corrections { a.root_sell.name() } else { RootSell::ChainFlag.name() })
 }
 
 /// `--scenario`: none (the default: root dividends held), root-basket (root dividends paid into
 /// the validators' baskets by the runtime, with one assumed split), root (root dividends sold into
 /// the subnet's pool at each drain, as the root claim sells; the miners keep their alpha) or
-/// root-miner (root sells as in root, and the miners sell their server alpha at each drain).
+/// root-miner (root sells as in root, and the miners sell their server alpha at each drain). In
+/// root and root-miner, `--root-sell` says which root alpha is sold: all of it (the default) or
+/// only what the chain queued while its root sell flag was on (chain-flag); see RootSell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
     None,
@@ -196,6 +238,7 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
     let mut scenario = Scenario::None;
     let (mut state_dump, mut unseeded_log) = (None, None);
     let (mut fast, mut step) = (false, None);
+    let mut root_sell: Option<RootSell> = None;
     let mut i = 3;
     while i < a.len() {
         let v = a.get(i + 1).cloned().ok_or_else(|| format!("{} needs a value", a[i]))?;
@@ -225,6 +268,13 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
                     "frozen" => Oracle::Frozen,
                     other => return Err(format!("--oracle takes maintained|frozen, not {other}")),
                 }
+            }
+            "--root-sell" => {
+                root_sell = Some(match v.as_str() {
+                    "all" => RootSell::All,
+                    "chain-flag" => RootSell::ChainFlag,
+                    other => return Err(format!("--root-sell takes all|chain-flag, not {other}")),
+                })
             }
             "--corrections" => {
                 corrections = match v.as_str() {
@@ -258,6 +308,13 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
     if fast && !corrections {
         return Err("--engine fast runs with the corrections only; leave --corrections on".into());
     }
+    if root_sell.is_some() && !scenario.root_sells() {
+        return Err(format!("--root-sell applies to the root and root-miner scenarios only, not {}", scenario.name()));
+    }
+    if root_sell.is_some() && !corrections {
+        return Err("--root-sell needs the corrections on (the root sale is a correction); leave --corrections on".into());
+    }
+    let root_sell = root_sell.unwrap_or(RootSell::All);
     let step = step.unwrap_or(if fast { 360 } else { 1 });
     let label: String = label.ok_or("simulate needs --label")?;
     if label.is_empty() || !label.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
@@ -282,6 +339,7 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
         unseeded_log,
         fast,
         step,
+        root_sell,
     })
 }
 
@@ -516,7 +574,7 @@ fn item_names() -> BTreeMap<Vec<u8>, String> {
 }
 
 /// The assumptions this run applies, in plain words.
-fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario) -> Vec<&'static str> {
+fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario, root_sell: RootSell) -> Vec<&'static str> {
     let mut a = vec![
         "every value names its phase: start prices are read on the seeded state before any step, later prices after the block's subtensor hook and the harness writes",
         match scenario {
@@ -555,8 +613,17 @@ fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario) -> Vec<&'s
             "after a drain correction the stored root proportion is recomputed from the corrected alpha outstanding",
             "validator alpha credited to nobody by the empty-neuron epoch stays outstanding, as real stake would",
         ]);
+        if scenario.root_sells() {
+            a.push(match root_sell {
+                RootSell::All => "root's alpha is sold whatever the chain's root sell flag: in a block with the flag off, the chain's recycle of it is undone and it joins the root bucket (--root-sell all, the default); the owner change by conviction reads SubnetAlphaOut in the epoch phase, before this undo, so in a flag-off drain block it sees that block's root alpha less (it matters only at a conviction threshold)",
+                RootSell::ChainFlag => "root's alpha is sold only while the chain's root sell flag is on; with the flag off the chain recycles it, as on chain (--root-sell chain-flag)",
+            });
+        }
     } else {
         a.push("no epoch corrections: the chain's empty-neuron epoch runs as is");
+        if scenario.root_sells() {
+            a.push("with the corrections off no recycle is undone: the chain's root sell flag decides what becomes of root's alpha (root_sell_rule chain-flag)");
+        }
     }
     a
 }
@@ -590,6 +657,11 @@ struct Corr {
     miner_carried: u64,
     miner_sold_rao: u128,
     miner_sold_tao_rao: u128,
+    /// Blocks with the chain's root sell flag off (root and root-miner, either rule).
+    root_flag_off_blocks: u64,
+    /// Subnet-blocks whose flag-off root recycle was undone (rule all, r > 0).
+    root_flag_undo: u64,
+    root_flag_undone_rao: u128,
 }
 
 impl Corr {
@@ -690,6 +762,110 @@ pub fn root_recycle_found(evs: &[Ev], n: u16, r: u64) -> bool {
         }
         _ => false,
     })
+}
+
+/// The chain's root sell flag in a block, from the accrual phase of its record (the writes before
+/// the phase mark): the emitting subnets (a validator pending written; root excluded), ascending,
+/// with the flag on when each of them wrote its root pending and off when none did. emit_to_subnets
+/// queues or recycles root's alpha by one root_sell_flag argument (run_coinbase.rs:297-301,
+/// :406-414 at v502). None when no subnet emitted; an error when some wrote it and others did not.
+pub fn root_flag_in_block(evs: &[Ev]) -> Result<Option<(bool, Vec<u16>)>, String> {
+    let (mut emit, mut rooted) = (BTreeSet::new(), BTreeSet::new());
+    for e in evs.iter().take_while(|e| **e != Ev::PhaseMark) {
+        if let Ev::Write { item, netuid, .. } = e {
+            if *netuid != 0 && *item == VALIDATOR {
+                emit.insert(*netuid);
+            }
+            if *netuid != 0 && *item == ROOT {
+                rooted.insert(*netuid);
+            }
+        }
+    }
+    if emit.is_empty() && rooted.is_empty() {
+        return Ok(None);
+    }
+    if rooted.is_empty() {
+        return Ok(Some((false, emit.into_iter().collect())));
+    }
+    if rooted == emit {
+        return Ok(Some((true, emit.into_iter().collect())));
+    }
+    Err(format!(
+        "the root pending was written on {} subnets and the validator pending on {} before the phase mark; the chain's root sell flag is one value per block",
+        rooted.len(),
+        emit.len()
+    ))
+}
+
+/// Subnet n's flag-off root recycle in the accrual phase. The watched writes right after n's
+/// validator pending write are either not n's: Ok(0), root's alpha was 0 (recycle_subnet_alpha
+/// returns on zero, coinbase/alpha.rs:39-42); or three consecutive writes of n, SubnetAlphaOut
+/// old -> old - r, AlphaRecycled old -> old + r, TotalAlphaIssuance old -> old - r, r > 0: Ok(r).
+/// The subnet's own Recycle share is written before its validator pending (run_coinbase.rs:347-350),
+/// so it is never taken for root's. Anything else, or no validator pending write, is an error.
+pub fn flag_off_root_recycle(evs: &[Ev], n: u16) -> Result<u64, String> {
+    let acc: Vec<&Ev> = evs.iter().take_while(|e| **e != Ev::PhaseMark).collect();
+    let Some(i) = acc.iter().position(|e| matches!(e, Ev::Write { item, netuid, .. } if *item == VALIDATOR && *netuid == n)) else {
+        return Err(format!("netuid {n}: no validator pending write before the phase mark"));
+    };
+    let next = &acc[i + 1..];
+    match next.first() {
+        Some(Ev::Write { netuid, .. }) if *netuid == n => {}
+        _ => return Ok(0),
+    }
+    let bad = || format!("netuid {n}: the writes after its validator pending are not one exact, unsaturated recycle");
+    if next.len() < 3 {
+        return Err(bad());
+    }
+    match (next[0], next[1], next[2]) {
+        (
+            Ev::Write { item: ALPHA_OUT, netuid: a, old: ao, new: an, .. },
+            Ev::Write { item: RECYCLED, netuid: b, old: ro, new: rn, .. },
+            Ev::Write { item: ISSUANCE, netuid: c, old: io, new: inew, .. },
+        ) if *a == n && *b == n && *c == n => match ao.checked_sub(*an) {
+            Some(r) if r > 0 && rn.checked_sub(*ro) == Some(r) && io.checked_sub(*inew) == Some(r) => Ok(r),
+            _ => Err(bad()),
+        },
+        _ => Err(bad()),
+    }
+}
+
+/// Undoes a flag-off root recycle of r on subnet n, the exact reverse of recycle_subnet_alpha
+/// (coinbase/alpha.rs:39-48, then alpha-assets lib.rs:377-388): SubnetAlphaOut += r,
+/// AlphaRecycled -= r, TotalAlphaIssuance += r. Writes nothing when one of them would leave its range.
+fn undo_root_recycle(n: u16, r: u64) -> Result<(), String> {
+    use pallet_alpha_assets::{AlphaRecycled, TotalAlphaIssuance};
+    use pallet_subtensor::SubnetAlphaOut;
+    let nn = NetUid::from(n);
+    let out = alpha_u64(SubnetAlphaOut::<Runtime>::get(nn)).checked_add(r);
+    let rec = alpha_u64(AlphaRecycled::<Runtime>::get(nn)).checked_sub(r);
+    let iss = alpha_u64(TotalAlphaIssuance::<Runtime>::get(nn)).checked_add(r);
+    match (out, rec, iss) {
+        (Some(o), Some(c), Some(i)) => {
+            SubnetAlphaOut::<Runtime>::insert(nn, AlphaBalance::from(o));
+            AlphaRecycled::<Runtime>::insert(nn, AlphaBalance::from(c));
+            TotalAlphaIssuance::<Runtime>::insert(nn, AlphaBalance::from(i));
+            Ok(())
+        }
+        _ => Err(format!("netuid {n}: undoing the flag-off root recycle of {r} rao leaves the range of a counter")),
+    }
+}
+
+/// Subnet n's accrual-phase writes (before the phase mark) of the three pendings and the three
+/// alpha counters, in the order the runtime made them (for check messages).
+fn accrual_trail(evs: &[Ev], n: u16) -> String {
+    let names = ["validator_pending", "server_pending", "root_pending", "SubnetAlphaOut", "AlphaRecycled", "TotalAlphaIssuance"];
+    let w: Vec<String> = evs
+        .iter()
+        .take_while(|e| **e != Ev::PhaseMark)
+        .filter_map(|e| match e {
+            Ev::Write { item, netuid, old, new, .. } if *netuid == n => {
+                names.get(usize::from(*item)).map(|name| format!("{name} {old}->{new}"))
+            }
+            _ => None,
+        })
+        .collect();
+    if w.is_empty() { "none".into() } else { w.join(", ") }
 }
 
 /// Subnet n's drain-phase writes of the server and root pendings and the three alpha counters,
@@ -945,6 +1121,9 @@ struct Run<'a> {
     inflow_r: BTreeMap<u16, u128>,
     acc_s: BTreeMap<u16, u128>,
     acc_r: BTreeMap<u16, u128>,
+    /// Root alpha whose flag-off recycle was undone into the root bucket (rule all), per subnet:
+    /// an inflow with no root pending write in the record.
+    flag_r: BTreeMap<u16, u128>,
     held_s: BTreeMap<u16, u128>,
     held_r: BTreeMap<u16, u128>,
     /// root-basket: the root bucket paid through the runtime's payout, per subnet.
@@ -986,6 +1165,9 @@ struct Run<'a> {
     /// The first block with a committed gamma conversion (a GammaEmissionMinted event).
     gm_first: Option<u32>,
     root_prop_refreshes: u64,
+    /// A flag-off root recycle was undone in this block's corrections: the stored root
+    /// proportion is recomputed after them, as after a drain undo.
+    root_prop_stale: bool,
 }
 
 impl Run<'_> {
@@ -1008,6 +1190,7 @@ impl Run<'_> {
         m.insert("blocks_run".into(), json!(blocks_run));
         m.insert("sim_s".into(), json!((self.t_all.elapsed().as_secs_f64() * 1000.0).round() / 1000.0));
         m.insert("scenario".into(), json!(self.a.scenario.name()));
+        m.insert("root_sell_rule".into(), json!(root_sell_rule(self.a)));
         m.insert("oracle".into(), json!(if self.a.oracle == Oracle::Maintained { "maintained" } else { "frozen" }));
         m.insert("corrections_enabled".into(), json!(self.a.corrections));
         m.insert("corrections".into(), self.corr.counts());
@@ -1017,16 +1200,21 @@ impl Run<'_> {
                 c.insert("root_sold".into(), json!(self.corr.root_sold));
                 c.insert("root_written_off".into(), json!(self.corr.root_written_off));
                 c.insert("root_carried".into(), json!(self.corr.root_carried));
+                c.insert("root_flag_off_blocks".into(), json!(self.corr.root_flag_off_blocks));
+                c.insert("root_flag_recycle_undo".into(), json!(self.corr.root_flag_undo));
             }
             if let Some(Value::Object(c)) = m.get_mut("correction_amounts_rao") {
                 c.insert("root_sold".into(), json!(self.corr.root_sold_rao.to_string()));
                 c.insert("root_written_off".into(), json!(self.corr.root_written_off_rao.to_string()));
+                c.insert("root_flag_recycle_undone".into(), json!(self.corr.root_flag_undone_rao.to_string()));
             }
             let unsold: u128 = self.unsold_r.values().sum();
+            let into_buckets: u128 = self.inflow_r.values().sum();
             let per_block = if blocks_run > 0 { self.corr.root_sold_tao_rao as f64 / 1e9 / f64::from(blocks_run) } else { 0.0 };
             m.insert(
                 "root_sell".into(),
                 json!({
+                    "alpha_into_buckets": into_buckets.to_string(),
                     "lots_sold": self.corr.root_sold,
                     "alpha_sold": self.corr.root_sold_rao.to_string(),
                     "tao_received": self.corr.root_sold_tao_rao.to_string(),
@@ -1090,7 +1278,7 @@ impl Run<'_> {
         m.insert("queues_at_start".into(), self.p.queues.clone());
         m.insert("queued_work_flag".into(), self.p.queue_flag.clone());
         m.insert("emit_set_size".into(), json!(self.p.emit.len()));
-        m.insert("assumptions".into(), json!(assumptions(self.a.oracle, self.a.corrections, self.a.scenario)));
+        m.insert("assumptions".into(), json!(assumptions(self.a.oracle, self.a.corrections, self.a.scenario, self.a.root_sell)));
         m.insert("seed_notes".into(), json!(self.p.paged_notes));
         m.insert(
             "author".into(),
@@ -1190,11 +1378,21 @@ impl Run<'_> {
         let mut bc = [0u64; 6];
         if self.a.corrections {
             self.correct(t, &evs, &stepped, &server_drained, &root_drained, &gap0, &mut bc);
-            if bc[1] > 0 || bc[3] > 0 {
+            // Taken every block, so a flag-off undo never carries into the next block's refresh.
+            let flag_undone = std::mem::take(&mut self.root_prop_stale);
+            if bc[1] > 0 || bc[3] > 0 || flag_undone {
                 // The chain stored RootProp in its hook from the uncorrected alpha outstanding;
                 // recompute it from the corrected state (block_step.rs update_root_prop).
                 SubtensorModule::update_root_prop();
                 self.root_prop_refreshes += 1;
+            }
+        } else if self.a.scenario.root_sells() {
+            // With the corrections off the rule is chain-flag: the flag-off blocks are counted
+            // as correct() counts them, and nothing is undone.
+            match root_flag_in_block(&evs) {
+                Err(e) => self.chk.error(format!("block {t}: {e}")),
+                Ok(Some((false, _))) => self.corr.root_flag_off_blocks += 1,
+                Ok(_) => {}
             }
         }
         if self.a.oracle == Oracle::Maintained {
@@ -1291,6 +1489,45 @@ impl Run<'_> {
         use pallet_subtensor::{PendingRootAlphaDivs, PendingServerEmission, SubnetAlphaOut};
         let get = |f: fn(NetUid) -> AlphaBalance, n: u16| alpha_u64(f(NetUid::from(n)));
 
+        // Root flag-off recycle undo (root, root-miner): with the chain's root sell flag off in this
+        // block, the rule all undoes the chain's recycle of each subnet's root alpha and puts it in
+        // the root bucket, so the subnet's next drain sells it; chain-flag only counts the block.
+        let mut flag_now: BTreeMap<u16, u64> = BTreeMap::new();
+        if self.a.scenario.root_sells() {
+            match root_flag_in_block(evs) {
+                Err(e) => self.chk.error(format!("block {t}: {e}")),
+                Ok(Some((false, emit))) => {
+                    self.corr.root_flag_off_blocks += 1;
+                    if self.a.root_sell == RootSell::All {
+                        for n in emit {
+                            let r = match flag_off_root_recycle(evs, n) {
+                                Ok(r) => r,
+                                Err(e) => {
+                                    self.chk.error(format!("block {t}: {e} (accrual-phase writes: {})", accrual_trail(evs, n)));
+                                    continue;
+                                }
+                            };
+                            if r == 0 {
+                                continue;
+                            }
+                            if let Err(e) = undo_root_recycle(n, r) {
+                                self.chk.error(format!("block {t}: {e}"));
+                                continue;
+                            }
+                            *self.root_bucket.entry(n).or_default() += u128::from(r);
+                            *self.inflow_r.entry(n).or_default() += u128::from(r);
+                            *self.flag_r.entry(n).or_default() += u128::from(r);
+                            flag_now.insert(n, r);
+                            self.corr.root_flag_undo += 1;
+                            self.corr.root_flag_undone_rao += u128::from(r);
+                            self.root_prop_stale = true;
+                        }
+                    }
+                }
+                Ok(_) => {}
+            }
+        }
+
         // Pending set aside: every subnet's server and root pending into the buckets.
         for &n in &self.non_root {
             let nn = NetUid::from(n);
@@ -1323,8 +1560,26 @@ impl Run<'_> {
             let dn = NetUid::from(d);
             let s_d = server_drained.get(&d).copied().unwrap_or(0);
             let r_d = root_drained.get(&d).copied().unwrap_or(0);
-            let pre_rec = pre_drain(evs, RECYCLED, d).unwrap_or_else(|| get(AlphaRecycled::<Runtime>::get, d));
-            let pre_iss = pre_drain(evs, ISSUANCE, d).unwrap_or_else(|| get(TotalAlphaIssuance::<Runtime>::get, d));
+            // A flag-off undo above moved AlphaRecycled (-fr) and TotalAlphaIssuance (+fr) after the
+            // record's drain-phase values were written: those values are shifted by it; the
+            // current-state fallback already holds it.
+            let fr = flag_now.get(&d).copied().unwrap_or(0);
+            let pre_rec = match pre_drain(evs, RECYCLED, d).map(|v| v.checked_sub(fr)) {
+                Some(Some(v)) => v,
+                Some(None) => {
+                    self.chk.error(format!("block {t} netuid {d}: the drain-phase AlphaRecycled is below the flag-off undo {fr}"));
+                    continue;
+                }
+                None => get(AlphaRecycled::<Runtime>::get, d),
+            };
+            let pre_iss = match pre_drain(evs, ISSUANCE, d).map(|v| v.checked_add(fr)) {
+                Some(Some(v)) => v,
+                Some(None) => {
+                    self.chk.error(format!("block {t} netuid {d}: the drain-phase TotalAlphaIssuance overflows with the flag-off undo {fr}"));
+                    continue;
+                }
+                None => get(TotalAlphaIssuance::<Runtime>::get, d),
+            };
 
             // Drain-block accrual undo: the amounts this drain took go to the buckets, and the
             // empty-neuron recycle of the root amount is reversed.
@@ -1727,6 +1982,7 @@ pub fn cmd_simulate(argv: &[String]) {
         inflow_r: BTreeMap::new(),
         acc_s: BTreeMap::new(),
         acc_r: BTreeMap::new(),
+        flag_r: BTreeMap::new(),
         held_s: BTreeMap::new(),
         held_r: BTreeMap::new(),
         basket_r: BTreeMap::new(),
@@ -1757,6 +2013,7 @@ pub fn cmd_simulate(argv: &[String]) {
         nz_first: [None; 3],
         gm_first: None,
         root_prop_refreshes: 0,
+        root_prop_stale: false,
     };
     let t_loop = Instant::now();
     {
@@ -2020,8 +2277,13 @@ impl Run<'_> {
                 if g(&self.acc_s) + open_s != g(&self.inflow_s) {
                     self.chk.error(format!("netuid {n}: server accruals {} + pending at the start {open_s} != bucket inflows {}", g(&self.acc_s), g(&self.inflow_s)));
                 }
-                if g(&self.acc_r) + open_r != g(&self.inflow_r) {
-                    self.chk.error(format!("netuid {n}: root accruals {} + pending at the start {open_r} != bucket inflows {}", g(&self.acc_r), g(&self.inflow_r)));
+                if g(&self.acc_r) + g(&self.flag_r) + open_r != g(&self.inflow_r) {
+                    self.chk.error(format!(
+                        "netuid {n}: root accruals {} + flag-off recycles undone {} + pending at the start {open_r} != bucket inflows {}",
+                        g(&self.acc_r),
+                        g(&self.flag_r),
+                        g(&self.inflow_r)
+                    ));
                 }
                 if g(&self.held_s) + g(&self.miner_x) + g(&self.sold_s) + g(&self.unsold_s) + g(&self.server_bucket) != g(&self.inflow_s) {
                     self.chk.error(format!("netuid {n}: server held + withheld + sold + carried + in the bucket != the bucket inflows"));
@@ -2350,6 +2612,127 @@ mod tests {
         assert_eq!(pre_drain(&recycle((1000, 900)), RECYCLED, 7), Some(1));
         assert_eq!(pre_drain(&recycle((1000, 900)), ISSUANCE, 7), Some(5000));
         assert_eq!(pre_drain(&recycle((1000, 900)), ISSUANCE, 8), None);
+    }
+
+    #[test]
+    fn the_root_sell_flag_is_one_value_per_block() {
+        let on = vec![wr(VALIDATOR, 7, 0, 30), wr(ROOT, 7, 0, 5), wr(VALIDATOR, 8, 0, 7), wr(ROOT, 8, 0, 1), Ev::PhaseMark, wr(ROOT, 7, 5, 0)];
+        assert_eq!(root_flag_in_block(&on), Ok(Some((true, vec![7, 8]))));
+        let off = vec![wr(VALIDATOR, 7, 0, 30), wr(VALIDATOR, 8, 0, 7), Ev::PhaseMark, wr(ROOT, 7, 5, 0)];
+        assert_eq!(root_flag_in_block(&off), Ok(Some((false, vec![7, 8]))));
+        let some = vec![wr(VALIDATOR, 7, 0, 30), wr(ROOT, 7, 0, 5), wr(VALIDATOR, 8, 0, 7), Ev::PhaseMark];
+        assert!(root_flag_in_block(&some).unwrap_err().contains("one value per block"));
+        // Drain-phase writes are not the accrual; root (netuid 0) never emits.
+        assert_eq!(root_flag_in_block(&[Ev::PhaseMark, wr(VALIDATOR, 7, 30, 0)]), Ok(None));
+        assert_eq!(root_flag_in_block(&[wr(VALIDATOR, 0, 0, 1), wr(VALIDATOR, 7, 0, 30)]), Ok(Some((false, vec![7]))));
+    }
+
+    #[test]
+    fn the_flag_off_root_recycle_is_the_triple_after_the_validator_pending() {
+        // Subnet 7 as emit_to_subnets writes it at v502: the mint, its Recycle share's recycle,
+        // the server and validator pendings, then root's recycle of 25. Subnet 8 next: root's
+        // alpha 0, so no write after its validator pending. Then a drain-phase recycle of 8.
+        let mut evs = vec![
+            wr(ALPHA_OUT, 7, 1000, 1100),
+            wr(ISSUANCE, 7, 9000, 9100),
+            wr(ALPHA_OUT, 7, 1100, 1090),
+            wr(RECYCLED, 7, 40, 50),
+            wr(ISSUANCE, 7, 9100, 9090),
+            wr(SERVER, 7, 0, 40),
+            wr(VALIDATOR, 7, 0, 30),
+            wr(ALPHA_OUT, 7, 1090, 1065),
+            wr(RECYCLED, 7, 50, 75),
+            wr(ISSUANCE, 7, 9090, 9065),
+            wr(ALPHA_OUT, 8, 500, 600),
+            wr(SERVER, 8, 0, 9),
+            wr(VALIDATOR, 8, 0, 7),
+            Ev::PhaseMark,
+        ];
+        evs.extend([wr(ALPHA_OUT, 8, 600, 590), wr(RECYCLED, 8, 0, 10), wr(ISSUANCE, 8, 600, 590)]);
+        assert_eq!(root_flag_in_block(&evs), Ok(Some((false, vec![7, 8]))));
+        assert_eq!(flag_off_root_recycle(&evs, 7), Ok(25));
+        assert_eq!(flag_off_root_recycle(&evs, 8), Ok(0));
+        assert!(flag_off_root_recycle(&evs, 9).unwrap_err().contains("no validator pending"));
+        // After the validator pending: a saturated SubnetAlphaOut, an uneven triple, a lone write,
+        // or a root pending write are not one exact recycle.
+        let with = |root: Vec<Ev>| {
+            let mut v = vec![wr(SERVER, 7, 0, 40), wr(VALIDATOR, 7, 0, 30)];
+            v.extend(root);
+            v.push(Ev::PhaseMark);
+            v
+        };
+        let bad = [
+            vec![wr(ALPHA_OUT, 7, 10, 0), wr(RECYCLED, 7, 50, 75), wr(ISSUANCE, 7, 9090, 9065)],
+            vec![wr(ALPHA_OUT, 7, 1090, 1065), wr(RECYCLED, 7, 50, 74), wr(ISSUANCE, 7, 9090, 9065)],
+            vec![wr(ALPHA_OUT, 7, 1090, 1065)],
+            vec![wr(ROOT, 7, 0, 25)],
+        ];
+        for b in bad {
+            assert!(flag_off_root_recycle(&with(b), 7).unwrap_err().contains("not one exact, unsaturated recycle"));
+        }
+        assert_eq!(flag_off_root_recycle(&with(vec![wr(ALPHA_OUT, 7, 1090, 1065), wr(RECYCLED, 7, 50, 75), wr(ISSUANCE, 7, 9090, 9065)]), 7), Ok(25));
+    }
+
+    #[test]
+    fn the_flag_off_undo_reverses_one_recycle() {
+        use pallet_alpha_assets::{AlphaRecycled, TotalAlphaIssuance};
+        use pallet_subtensor::SubnetAlphaOut;
+        sp_io::TestExternalities::default().execute_with(|| {
+            let nn = NetUid::from(7);
+            SubnetAlphaOut::<Runtime>::insert(nn, AlphaBalance::from(1065u64));
+            AlphaRecycled::<Runtime>::insert(nn, AlphaBalance::from(75u64));
+            TotalAlphaIssuance::<Runtime>::insert(nn, AlphaBalance::from(9065u64));
+            let three = || {
+                (
+                    alpha_u64(SubnetAlphaOut::<Runtime>::get(nn)),
+                    alpha_u64(AlphaRecycled::<Runtime>::get(nn)),
+                    alpha_u64(TotalAlphaIssuance::<Runtime>::get(nn)),
+                )
+            };
+            assert_eq!(undo_root_recycle(7, 25), Ok(()));
+            assert_eq!(three(), (1090, 50, 9090));
+            // More than AlphaRecycled holds: refused, nothing written.
+            assert!(undo_root_recycle(7, 51).unwrap_err().contains("leaves the range"));
+            assert_eq!(three(), (1090, 50, 9090));
+        });
+    }
+
+    #[test]
+    fn root_sell_is_all_by_default_and_only_for_the_root_scenarios() {
+        let base = ["s.json", "d.txt", "o", "--label", "x", "--blocks", "10", "--horizons", "10"];
+        let with = |extra: &[&str]| {
+            let mut v = base.to_vec();
+            v.extend_from_slice(extra);
+            parse_args(&args(&v))
+        };
+        for s in ["root", "root-miner"] {
+            assert_eq!(with(&["--scenario", s]).unwrap().root_sell, RootSell::All);
+            assert_eq!(with(&["--scenario", s, "--root-sell", "all"]).unwrap().root_sell, RootSell::All);
+            assert_eq!(with(&["--scenario", s, "--root-sell", "chain-flag"]).unwrap().root_sell, RootSell::ChainFlag);
+            assert_eq!(with(&["--scenario", s, "--root-sell", "chain-flag", "--engine", "fast"]).unwrap().root_sell, RootSell::ChainFlag);
+        }
+        assert_eq!(with(&["--scenario", "root", "--root-sell", "some"]).unwrap_err(), "--root-sell takes all|chain-flag, not some");
+        for s in ["none", "root-basket"] {
+            assert_eq!(
+                with(&["--scenario", s, "--root-sell", "all"]).unwrap_err(),
+                format!("--root-sell applies to the root and root-miner scenarios only, not {s}")
+            );
+            assert_eq!(with(&["--scenario", s]).unwrap().root_sell, RootSell::All);
+        }
+        assert_eq!(with(&["--root-sell", "chain-flag"]).unwrap_err(), "--root-sell applies to the root and root-miner scenarios only, not none");
+        assert_eq!(
+            with(&["--scenario", "root", "--root-sell", "chain-flag", "--corrections", "off"]).unwrap_err(),
+            "--root-sell needs the corrections on (the root sale is a correction); leave --corrections on"
+        );
+        // meta.root_sell_rule: the rule that ran; None where no root sale runs; with the
+        // corrections off nothing is undone, so it is chain-flag, never all.
+        assert_eq!(root_sell_rule(&with(&["--scenario", "root"]).unwrap()), Some("all"));
+        assert_eq!(root_sell_rule(&with(&["--scenario", "root-miner", "--root-sell", "chain-flag"]).unwrap()), Some("chain-flag"));
+        assert_eq!(root_sell_rule(&with(&["--scenario", "none"]).unwrap()), None);
+        assert_eq!(root_sell_rule(&with(&["--scenario", "root-basket"]).unwrap()), None);
+        for s in ["root", "root-miner"] {
+            assert_eq!(root_sell_rule(&with(&["--scenario", s, "--corrections", "off"]).unwrap()), Some("chain-flag"));
+        }
     }
 
     /// A seed problem is an error naming it, not a panic, so the simulate mode can refuse it
