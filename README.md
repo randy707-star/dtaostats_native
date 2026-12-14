@@ -27,7 +27,7 @@ one can read the other.
 | One forecast update (both scenarios, to 4 weeks, step 1800) | 10.822 s median, 12.641 s max, one core: 48 updates beside the block reads in 3 runs of 30 blocks on a replay of the recording, no node (each run's first forecast, made before the first file, not counted); 2 of the 48 over 12 s (receipt 3ee98e2f0223); per block in J3: `s=` median 1.228 s, max 1.800 s over the 29 blocks after the first, one core (cpuset 2: the override line of J3's run log, cut 01269a2ada64), against a replay proxy on the host serving the recording rec2b 0beb5fdbb99c as the node (receipts 76c7119f47b4 (J3 run 1) and 1adf5a00e19f (its re-gate)) |
 | Start to the first complete file, image already built | 14.0 s from `docker compose up -d` to the first `data/dtaostats.json`, the start line at 2.5 s (each polled about once a second); one core (cpuset 2, run log cut 01269a2ada64); a replay proxy on the host serving the recording rec2b 0beb5fdbb99c as the node; in the loop's own log (its own clock, from its start), the first forecast finished in 11.0 s and the first file was written 11.970 s after the start (loop log lines 4-5, receipt 245d29c2fe12); receipts 76c7119f47b4 (J3 run 1) and 1adf5a00e19f (its re-gate) |
 | Exact engine (`FORECAST_STEP=1`), one scenario to 4 weeks | 1 h 46 min (6,375 s; block 9,631,888, the golden-2 fixture, `miners_hold`, on a shared test machine beside three other runs; `miners_sell` was not timed) |
-| Step 1800 against step 360, 4 weeks, `miners_sell` estimated yield | worst of 3 seeds: p90 0.1526, max 0.8757 percentage points (SN57, block 9,650,300); bar p90 within 0.5: MET, 18 of 18 cells; the relative gap, printed: p90 2.78 % at most, max 51.82 % (SN83, block 9,631,888) (receipt 57ce82988dfb) |
+| Step 1800 against step 360, 4 weeks, `miners_sell` estimated yield | worst of 3 seeds: p90 0.1526, max 0.8757 percentage points (SN57, block 9,650,300); bar p90 within 0.5: MET, 18 of 18 cells; the relative gap, printed: p90 2.78 % at most, max 51.82 % (SN83, block 9,631,888) (receipt 57ce82988dfb); a fourth seed, golden1 (block 9,632,036), has one subnet outside 1 percentage point: see [Known limits](#known-limits) |
 | Step 1800 against the exact engine, 1 day | SN58 `miners_sell` price drop 3.043 against 3.031 percent, gap 0.01184 percentage points (bar 0.5): MET; all 134 subnets, `miners_sell`: price drop gap p90 0.01999, max 2.42 (SN136), alpha yield relative gap p90 0.4319 %, max 4.719 % (SN130) (block 9,693,197; receipt 9c17d6f18d9c) |
 | Step 360 against exact, 4 weeks, worst cell (the spec-498 build, fast binary `b86442fee489`, 12-04) | price drop 0.239 percentage points (block 9,650,300, `miners_sell`, 4 weeks, SN57); yield 4.70 % relative (est_yield_pct, block 9,631,888 (golden-2), `miners_sell`, 4 weeks, SN83; 90th percentile 0.491 %) (table under [Fast and exact](#fast-and-exact)) |
 
@@ -218,6 +218,9 @@ on an earlier build. What the larger step costs, measured on this build:
   the price drop gap is p90 0.01999 and max 2.42 percentage points (SN136) in `miners_sell`, p90
   0.01417 and max 1.251 (SN136) in `miners_hold`; the alpha yield's relative gap is p90 0.4319 and
   0.4309 %, max 4.719 and 4.747 % (SN130).
+
+A fourth seed, golden1 (block 9,632,036), has one subnet outside 1 percentage point of step 360:
+see [Known limits](#known-limits).
 
 No 4-week comparison of step 1800 with the exact engine was run on this build, and the two gaps
 above are not added together. Both comparisons used seeds that do not reach the fast forecast's
@@ -1112,6 +1115,12 @@ vendor/safe-bigmath = upstream c37eadb + 3 exact speed patches + a test-only che
   [Fast and exact](#fast-and-exact)); the Null-consensus rows show the cost. Its gamma conversion
   leaves out the sale floor, the purchase ceiling and the author fee settlement.
 - The step-1 pin is a tolerance (0.05 percentage points, 0.001 % relative), not a byte match.
+- Step 1800 vs step 360: within 1 percentage point on blocks 9,631,888 and 9,650,300. On golden1,
+  one subnet (SN35), caught 148 blocks after a 71 % price crash, moves up to 3.5 percentage points
+  in `miners_hold` at 1 day, fading to 1.5 at 4 weeks. A smaller step would fix it only near 720, at
+  about 2.4x the run time (one-core forecast about 26 s against the 12 s budget). A diagnostic sweep
+  (not of record) on that seed gives 2.596 / 1.646 / 0.8398 percentage points at 1 day for step
+  1440 / 1080 / 720.
 - No recorded pair has an epoch drain, so the pairs do not test the drain rules; at any
   spec other than 497 `tools/verify/verify.py` warns that its emit and drain rules were written for
   spec 497.
