@@ -40,6 +40,9 @@ services:
       SIM_CMD:
       # The forecast's step in blocks (default 1800; 1 = the exact engine, the verify mode).
       FORECAST_STEP:
+      # The forecast's two scenarios side by side or one after the other (default auto: side by side
+      # on 2 or more usable cores; on; off).
+      FORECAST_PARALLEL:
       SIM_MAX_SECONDS:
       POLL_SECONDS:
       MAX_CALLS_PER_BLOCK:

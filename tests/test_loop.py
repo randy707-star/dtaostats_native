@@ -16,6 +16,7 @@ import io
 import json
 import logging
 import os
+import shlex
 import shutil
 import signal
 import socket
@@ -40,6 +41,7 @@ for _p in (LOOP_DIR, os.path.join(REPO, "tools", "verify")):
 import config  # noqa: E402
 import document  # noqa: E402
 import fake_node  # noqa: E402
+import forecast  # noqa: E402
 import gamma  # noqa: E402
 import health  # noqa: E402
 import legacy  # noqa: E402
@@ -218,14 +220,16 @@ class Settings(unittest.TestCase):
         changes = {"NODE_URL": local_url(9955), "REQUEST_SPACING": "0.5", "RETENTION_BLOCKS": "5", "HORIZONS": "10,20",
                    "OUT_DIR": "/elsewhere", "BIN": "/other/bin", "SIM_CMD": "sim --x", "POLL_SECONDS": "1.5",
                    "MAX_CALLS_PER_BLOCK": "7", "BATCH_REQUESTS": "4", "LOG_LEVEL": "debug", "MAX_BLOCKS": "3",
-                   "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "720"}
+                   "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "720",
+                   "FORECAST_PARALLEL": "off"}
         self.assertEqual(set(changes), set(config.DEFAULTS))
         default = config.load({})
         self.assertEqual((default.request_spacing, default.retention_blocks, default.horizons, default.out_dir,
                           default.sim_cmd, default.max_blocks, default.max_calls, default.log_level),
                          (0.0, 7200, (7200, 50400, 201600), "/data",
-                          (sys.executable or "python3", "-I", config.FORECAST_PY, default.bin, "1800"), 0, 0, "INFO"))
-        self.assertEqual((default.forecast, default.forecast_step), (True, 1800))
+                          (sys.executable or "python3", "-I", config.FORECAST_PY, "--parallel", "auto", default.bin,
+                           "1800"), 0, 0, "INFO"))
+        self.assertEqual((default.forecast, default.forecast_step, default.forecast_parallel), (True, 1800, "auto"))
         self.assertEqual(config.load({"SIM_CMD": "sim --x"}).forecast, False)
         self.assertEqual((default.catchup_max_blocks, default.sim_max_seconds), (100, 21600))
         fields = {"NODE_URL": "node_url", "REQUEST_SPACING": "request_spacing", "RETENTION_BLOCKS": "retention_blocks",
@@ -233,7 +237,8 @@ class Settings(unittest.TestCase):
                   "POLL_SECONDS": "poll_seconds", "MAX_CALLS_PER_BLOCK": "max_calls_per_block",
                   "BATCH_REQUESTS": "batch_requests", "LOG_LEVEL": "log_level", "MAX_BLOCKS": "max_blocks",
                   "MAX_CALLS": "max_calls", "CATCHUP_MAX_BLOCKS": "catchup_max_blocks",
-                  "SIM_MAX_SECONDS": "sim_max_seconds", "FORECAST_STEP": "forecast_step"}
+                  "SIM_MAX_SECONDS": "sim_max_seconds", "FORECAST_STEP": "forecast_step",
+                  "FORECAST_PARALLEL": "forecast_parallel"}
         for name, value in changes.items():
             with self.subTest(name=name):
                 self.assertNotEqual(getattr(config.load({name: value}), fields[name]), getattr(default, fields[name]))
@@ -244,7 +249,8 @@ class Settings(unittest.TestCase):
                             ("RETENTION_BLOCKS", "0"), ("REQUEST_SPACING", "-1"), ("POLL_SECONDS", "0"),
                             ("NODE_URL", "no scheme"), ("LOG_LEVEL", "loud"), ("MAX_CALLS", "-2"),
                             ("CATCHUP_MAX_BLOCKS", "-1"), ("CATCHUP_MAX_BLOCKS", "x"), ("SIM_MAX_SECONDS", "0"),
-                            ("FORECAST_STEP", "0"), ("FORECAST_STEP", "x"), ("NODE_URL", "[::1")):
+                            ("FORECAST_STEP", "0"), ("FORECAST_STEP", "x"), ("NODE_URL", "[::1"),
+                            ("FORECAST_PARALLEL", "yes"), ("FORECAST_PARALLEL", "AUTO"), ("FORECAST_PARALLEL", "2")):
             with self.subTest(name=name, value=value), self.assertRaises(config.ConfigError):
                 config.load({name: value})
         with self.assertRaises(config.ConfigError) as refused:  # a URL that does not parse is not echoed
@@ -283,7 +289,7 @@ class Settings(unittest.TestCase):
         # The modelling choices too: a blank ALPHA_OUT= takes its default, as a blank setting does.
         default = config.load({})
         names = list(config.DEFAULTS) + list(config.CHOICES)
-        self.assertEqual(len(names), 22)
+        self.assertEqual(len(names), 23)
         for name in names:
             for empty in ("", "  ", "\t"):
                 with self.subTest(name=name, value=empty):
@@ -305,11 +311,29 @@ class Settings(unittest.TestCase):
         self.assertEqual((cfg.forecast_step, cfg.sim_cmd[-1]), (1800, "1800"))
         self.assertEqual(config.load({"FORECAST_STEP": ""}).forecast_step, 1800)
 
+    def test_forecast_parallel_is_auto_by_default_and_goes_to_the_forecast_as_parallel(self):
+        # C0160 R4/R1 (cm 10:37Z item 1): one setting, auto by default, on and off as overrides; the forecast
+        # command carries it as forecast.py --parallel <value>; a SIM_CMD that is not the forecast does not.
+        self.assertEqual(config.FORECAST_PARALLEL, forecast.PARALLEL)
+        self.assertEqual(config.DEFAULTS["FORECAST_PARALLEL"], "auto")
+        self.assertEqual(config.Config.__dataclass_fields__["forecast_parallel"].default, "auto")
+        for value in config.FORECAST_PARALLEL:
+            with self.subTest(value=value):
+                cfg = config.load({"FORECAST_PARALLEL": value})
+                self.assertEqual(cfg.forecast_parallel, value)
+                self.assertEqual(cfg.sim_cmd[1:5], ("-I", config.FORECAST_PY, "--parallel", value))
+        self.assertNotIn("--parallel", config.load({"SIM_CMD": "sim --x", "FORECAST_PARALLEL": "on"}).sim_cmd)
+        refused = r"^FORECAST_PARALLEL must be one of auto, on, off, not 'yes'$"
+        for env in ({"FORECAST_PARALLEL": "yes"}, {"FORECAST_PARALLEL": "yes", "SIM_CMD": "off"}):
+            with self.subTest(env=env), self.assertRaisesRegex(config.ConfigError, refused):
+                config.load(env)
+
     def test_a_bad_value_stops_the_loop_at_start_with_one_line(self):
         for name, value in (("NODE_URL", "no scheme"), ("REQUEST_SPACING", "-1"), ("RETENTION_BLOCKS", "0"),
                             ("HORIZONS", "x"), ("SIM_CMD", "'unclosed"), ("SIM_MAX_SECONDS", "0"),
                             ("POLL_SECONDS", "0"), ("MAX_CALLS_PER_BLOCK", "0"), ("CATCHUP_MAX_BLOCKS", "-1"),
-                            ("BATCH_REQUESTS", "x"), ("LOG_LEVEL", "loud"), ("MAX_BLOCKS", "-1"), ("MAX_CALLS", "-2")):
+                            ("BATCH_REQUESTS", "x"), ("LOG_LEVEL", "loud"), ("MAX_BLOCKS", "-1"), ("MAX_CALLS", "-2"),
+                            ("FORECAST_PARALLEL", "both")):
             with self.subTest(name=name, value=value):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
@@ -3730,12 +3754,22 @@ class Forecast(unittest.TestCase):
         seed = os.path.join(d, "seed.json")
         with open(seed, "w") as f:
             f.write("{}")
-        p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, "/bin/false", "360", seed, seed, d,
-                            "--label", "b1", "--blocks", "10", "--horizons", "10", "--scenario", "none"],
+        # one after the other, the first scenario is the one that fails and is named
+        p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, "--parallel", "off", "/bin/false", "360", seed,
+                            seed, d, "--label", "b1", "--blocks", "10", "--horizons", "10", "--scenario", "none"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)
         self.assertIn("forecast: miners_hold (--scenario root) exited 1", p.stderr)
         self.assertFalse(os.path.exists(os.path.join(d, "sim-b1.json")))
+        # side by side both fail at once: the first seen is named (either one), still exit 1 and no file
+        p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, "--parallel", "on", "/bin/false", "360", seed,
+                            seed, d, "--label", "b2", "--blocks", "10", "--horizons", "10", "--scenario", "none"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        named = r"^forecast: (miners_hold \(--scenario root\)|miners_sell \(--scenario root-miner\)) exited 1: "
+        self.assertRegex(p.stderr, named)
+        self.assertEqual(len(p.stderr.splitlines()), 1)
+        self.assertFalse(os.path.exists(os.path.join(d, "sim-b2.json")))
         p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, "/bin/true", "0", seed, seed, d, "--label", "x"],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)
@@ -3796,6 +3830,193 @@ class Forecast(unittest.TestCase):
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished", 60))
         h.at(2)
         self.assertEqual(h.latest()["meta"]["forecast"]["base_block"], B + 1)
+
+
+# A stand-in for "<BIN> simulate" (ForecastSideBySide): it notes "start", "end" or "fail" with its scenario, pid and
+# time in FAKE_LOG, sleeps FAKE_SLEEP_<root|root_miner> seconds, exits 3 for the scenario in FAKE_FAIL, else writes
+# a complete final file with two subnets of cells for its scenario.
+FAKE_SIMULATE = r'''
+import json, os, sys, time
+a = sys.argv[1:]
+assert a[0] == "simulate", a
+d, scen, label = a[3], a[a.index("--scenario") + 1], a[a.index("--label") + 1]
+def note(word):
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(f"{word} {scen} {os.getpid()} {time.monotonic():.6f}\n")
+note("start")
+time.sleep(float(os.environ.get("FAKE_SLEEP_" + scen.replace("-", "_"), "0")))
+if os.environ.get("FAKE_FAIL") == scen:
+    print("fake failure of " + scen, file=sys.stderr)
+    note("fail")
+    sys.exit(3)
+cells = {"7200": {"price_drop_pct": 1.5 if scen == "root" else 2.5, "alpha_yield_pct": 0.25}}
+doc = {"meta": {"sim_block": 100, "complete": True, "horizons": [7200], "blocks_run": 7200},
+       "subnets": {"1": {scen: cells}, "2": {scen: {"7200": {"price_drop_pct": None, "alpha_yield_pct": None}}}}}
+with open(os.path.join(d, f"sim-{label}.json"), "w") as f:
+    json.dump(doc, f)
+note("end")
+'''
+
+
+class ForecastSideBySide(unittest.TestCase):
+    """C0160 R4/R1: forecast.py runs its two scenarios side by side (FORECAST_PARALLEL, forecast.py --parallel):
+    both at once, the first failure seen stops the other, one after the other on one usable core, and the same
+    merged file either way. A fake simulate stands in for the binary."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="forecast-sbs-")
+        script = os.path.join(self.dir, "fake_simulate.py")
+        with open(script, "w") as f:
+            f.write(FAKE_SIMULATE)
+        self.bin = os.path.join(self.dir, "fake-bin")
+        with open(self.bin, "w") as f:
+            f.write(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {shlex.quote(script)} \"$@\"\n")
+        os.chmod(self.bin, 0o755)
+        self.seed = os.path.join(self.dir, "seed.json")
+        with open(self.seed, "w") as f:
+            f.write("{}")
+        self.log = os.path.join(self.dir, "fake.log")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, True)
+
+    def run_forecast(self, mode, label, **env):
+        out = os.path.join(self.dir, label)
+        os.makedirs(out)
+        args = (["--parallel", mode] if mode else []) + [self.bin, "1800", self.seed, self.seed, out, "--label", label,
+                                                        "--blocks", "7200", "--horizons", "7200", "--scenario", "none"]
+        t0 = time.monotonic()
+        p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, *args], capture_output=True, text=True,
+                           env={**os.environ, "FAKE_LOG": self.log, **env}, timeout=60)
+        took = time.monotonic() - t0
+        final = os.path.join(out, f"sim-{label}.json")
+        doc = None
+        if os.path.exists(final):
+            with open(final) as f:
+                doc = json.load(f)
+        return p, doc, took
+
+    def notes(self):
+        with open(self.log) as f:
+            return [ln.split() for ln in f.read().splitlines()]
+
+    def gone(self, pid):
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return True
+        os.kill(int(pid), signal.SIGKILL)  # a leftover run: stop it, so the test leaves nothing behind
+        return False
+
+    def test_side_by_side_runs_both_at_once_and_records_it(self):
+        p, doc, _ = self.run_forecast("on", "on1", FAKE_SLEEP_root="0.6", FAKE_SLEEP_root_miner="0.6")
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        notes = self.notes()
+        self.assertEqual(sorted((n[0], n[1]) for n in notes),
+                         [("end", "root"), ("end", "root-miner"), ("start", "root"), ("start", "root-miner")])
+        starts = [float(n[3]) for n in notes if n[0] == "start"]
+        ends = [float(n[3]) for n in notes if n[0] == "end"]
+        self.assertLess(max(starts), min(ends))  # the second run started before the first one ended
+        fc = doc["meta"]["forecast"]
+        self.assertEqual((fc["parallel"], fc["cores"]), (True, forecast.usable_cores()))
+        self.assertEqual(list(fc["seconds"]), ["miners_hold", "miners_sell"])
+        self.assertTrue(all(s >= 0.6 for s in fc["seconds"].values()), fc)
+        self.assertGreaterEqual(fc["wall_seconds"], max(fc["seconds"].values()))
+        self.assertEqual(sorted(doc["subnets"]), ["1", "2"])
+        self.assertEqual(list(doc["subnets"]["1"]), ["root", "root-miner"])  # in SCENARIOS order, not end order
+
+    def test_one_after_the_other_never_overlaps(self):
+        p, doc, _ = self.run_forecast("off", "off1", FAKE_SLEEP_root="0.2", FAKE_SLEEP_root_miner="0.2")
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual([(n[0], n[1]) for n in self.notes()],
+                         [("start", "root"), ("end", "root"), ("start", "root-miner"), ("end", "root-miner")])
+        fc = doc["meta"]["forecast"]
+        self.assertEqual(fc["parallel"], False)
+        self.assertGreaterEqual(fc["wall_seconds"], sum(fc["seconds"].values()) - 0.01)
+
+    def test_a_failure_side_by_side_stops_the_other_run_and_names_the_failed_one(self):
+        for fail, other, name in (("root", "root_miner", "miners_hold (--scenario root)"),
+                                  ("root-miner", "root", "miners_sell (--scenario root-miner)")):
+            with self.subTest(fail=fail):
+                open(self.log, "w").close()
+                # the failing run fails after 0.5 s, so the other one has started (and noted it) by then
+                p, doc, took = self.run_forecast("on", "f-" + fail, FAKE_FAIL=fail,
+                                                 **{"FAKE_SLEEP_" + fail.replace("-", "_"): "0.5",
+                                                    "FAKE_SLEEP_" + other: "30"})
+                self.assertEqual(p.returncode, 1)
+                self.assertIsNone(doc)  # no file
+                self.assertEqual(p.stderr.splitlines(), [f"forecast: {name} exited 3: fake failure of {fail}"])
+                self.assertLess(took, 20)  # it did not wait for the other run's 30 s
+                notes = self.notes()
+                self.assertEqual([n[0] for n in notes if n[1] == fail], ["start", "fail"])
+                runs = [n for n in notes if n[1] != fail]
+                self.assertEqual([n[0] for n in runs], ["start"])  # the other one never ended on its own
+                self.assertTrue(self.gone(runs[0][2]), "the other run is still running")
+
+    def test_auto_is_side_by_side_on_2_usable_cores_and_one_after_the_other_on_1(self):
+        for cores, want in ((1, False), (2, True), (4, True)):
+            with self.subTest(cores=cores), mock.patch.object(forecast, "usable_cores", return_value=cores), \
+                    mock.patch.dict(os.environ, {"FAKE_LOG": self.log}):
+                out = os.path.join(self.dir, f"auto{cores}")
+                os.makedirs(out)
+                rc = forecast.main([self.bin, "1800", self.seed, self.seed, out, "--label", "a", "--blocks", "7200",
+                                    "--horizons", "7200", "--scenario", "none"])
+                self.assertEqual(rc, 0)
+                with open(os.path.join(out, "sim-a.json")) as f:
+                    fc = json.load(f)["meta"]["forecast"]
+                self.assertEqual((fc["parallel"], fc["cores"]), (want, cores))
+        with mock.patch.object(forecast, "usable_cores", return_value=1), \
+                mock.patch.dict(os.environ, {"FAKE_LOG": self.log}):  # on wins over 1 core
+            out = os.path.join(self.dir, "on-1core")
+            os.makedirs(out)
+            self.assertEqual(forecast.main(["--parallel", "on", self.bin, "1800", self.seed, self.seed, out,
+                                            "--label", "a", "--scenario", "none"]), 0)
+            with open(os.path.join(out, "sim-a.json")) as f:
+                self.assertEqual(json.load(f)["meta"]["forecast"]["parallel"], True)
+
+    def test_the_merged_file_is_the_same_side_by_side_and_one_after_the_other(self):
+        _, on, _ = self.run_forecast("on", "same-on", FAKE_SLEEP_root="0.3")  # root ends last side by side
+        _, off, _ = self.run_forecast("off", "same-off")
+        self.assertEqual(json.dumps(on["subnets"]), json.dumps(off["subnets"]))
+        for doc in (on, off):
+            doc["meta"]["forecast"] = {k: v for k, v in doc["meta"]["forecast"].items()
+                                       if k not in ("seconds", "wall_seconds", "parallel")}
+        self.assertEqual(json.dumps(on["meta"]), json.dumps(off["meta"]))
+        self.assertEqual(list(on["meta"]["forecast"]), ["step_k", "mode", "scenarios", "cores"])
+
+    def test_a_bad_parallel_value_is_refused_before_any_run(self):
+        for args in (["--parallel", "yes"], ["--parallel"]):
+            with self.subTest(args=args):
+                p = subprocess.run([sys.executable, "-I", config.FORECAST_PY, *args, self.bin, "1800", self.seed,
+                                    self.seed, self.dir, "--label", "x"],
+                                   capture_output=True, text=True, env={**os.environ, "FAKE_LOG": self.log})
+                self.assertEqual(p.returncode, 1)
+                self.assertIn("forecast: --parallel takes auto|on|off, not ", p.stderr)
+        self.assertFalse(os.path.exists(self.log))  # no run started
+
+    def test_usable_cores_counts_the_affinity_set_capped_by_the_cgroup_quota(self):
+        # worker4 INFO-1 (10:50Z): os.cpu_count() reports the whole machine inside a --cpuset-cpus container.
+        v2, v1, none = (os.path.join(self.dir, n) for n in ("cg2", "cg1", "cg0"))
+        for d in (v2, os.path.join(v1, "cpu"), none):
+            os.makedirs(d)
+        def put(path, text):
+            with open(path, "w") as f:
+                f.write(text)
+        with mock.patch.object(forecast.os, "sched_getaffinity", return_value={2, 3, 4, 5}, create=True):
+            self.assertEqual(forecast.usable_cores(none), 4)  # no quota file
+            put(os.path.join(v2, "cpu.max"), "max 100000\n")
+            self.assertEqual(forecast.usable_cores(v2), 4)  # no quota
+            for quota, want in (("200000 100000", 2), ("150000 100000", 1), ("50000 100000", 1),
+                                ("2300000 100000", 4)):
+                put(os.path.join(v2, "cpu.max"), quota + "\n")
+                self.assertEqual(forecast.usable_cores(v2), want, quota)
+            put(os.path.join(v1, "cpu", "cpu.cfs_quota_us"), "200000\n")
+            put(os.path.join(v1, "cpu", "cpu.cfs_period_us"), "100000\n")
+            self.assertEqual(forecast.usable_cores(v1), 2)  # cgroup v1
+            put(os.path.join(v1, "cpu", "cpu.cfs_quota_us"), "-1\n")
+            self.assertEqual(forecast.usable_cores(v1), 4)  # v1, no quota
+        with mock.patch.object(forecast.os, "sched_getaffinity", return_value={7}, create=True):
+            self.assertEqual(forecast.usable_cores(none), 1)
 
 
 class Trap:

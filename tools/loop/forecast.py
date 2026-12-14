@@ -1,11 +1,15 @@
 """The forecast of one update: both sell scenarios from one seed, as one simulation result.
 
 simrunner.py runs this when SIM_CMD is empty (the default), with the arguments it gives a simulate
-command, behind the binary and the step:
-  forecast.py <BIN> <step> <seed.json> <decls.txt> <out_dir> --label L --blocks N --horizons h1,h2,...
-              --scenario <any> [the other simulate options, passed on as they are]
-It runs "<BIN> simulate" once per scenario, one after the other, each into its own folder, with the
-given --scenario replaced:
+command, behind the side-by-side setting, the binary and the step:
+  forecast.py [--parallel auto|on|off] <BIN> <step> <seed.json> <decls.txt> <out_dir> --label L --blocks N
+              --horizons h1,h2,... --scenario <any> [the other simulate options, passed on as they are]
+It runs "<BIN> simulate" once per scenario, each into its own folder, with the given --scenario
+replaced. --parallel (FORECAST_PARALLEL; auto when absent) decides how: on = both runs at once, side
+by side; off = one after the other; auto = side by side when the process has 2 or more usable cores
+(usable_cores: the CPUs it may run on, capped by the cgroup's CPU quota), else one after the other.
+Side by side the two runs overlap in time; on one core they would only share it (and hold both runs
+in memory at once), so auto keeps them one after the other there. The README gives the measured times.
   miners_hold = --scenario root        root sells its alpha dividends at each epoch drain; the
                                        validators keep their weights; the miners keep their alpha
   miners_sell = --scenario root-miner  the same, and the miners sell their alpha at each drain
@@ -15,10 +19,13 @@ file whose meta.complete is true. Then one file is written, under a temporary na
 renamed into place: <out_dir>/sim-<L>.json =
   {"meta": {"sim_block", "complete": true, "horizons", "blocks_run",
             "forecast": {"step_k", "mode": "fast" or "exact", "scenarios": ["miners_hold", "miners_sell"],
-                         "seconds": {"miners_hold": s, "miners_sell": s}}},
+                         "seconds": {"miners_hold": s, "miners_sell": s}, "wall_seconds": s,
+                         "parallel": true or false, "cores": n}}},
    "subnets": {"<netuid>": {"root": {<h>: cell}, "root-miner": {<h>: cell}}}}
-with each scenario's cells as simulate wrote them. A failure of either run: one line on stderr
-naming the scenario, the run's exit code and the end of its error output; exit 1; no file.
+with each scenario's cells as simulate wrote them; seconds = each run's own time from its start,
+wall_seconds = the update's, cores = usable_cores(). A failure of either run: one line on stderr
+naming the scenario, the run's exit code and the end of its error output; exit 1; no file. Side by
+side, the first run seen to fail stops the other (SIGKILL), which is then not named.
 """
 import json
 import os
@@ -27,6 +34,37 @@ import sys
 import time
 
 SCENARIOS = (("miners_hold", "root"), ("miners_sell", "root-miner"))
+PARALLEL = ("auto", "on", "off")
+
+
+def usable_cores(cgroup="/sys/fs/cgroup"):
+    """The CPUs this process may run on (its affinity set), capped by the cgroup's CPU quota
+    (cgroup v2 cpu.max, else v1 cpu.cfs_quota_us / cpu.cfs_period_us), rounded down; at least 1.
+    docker run --cpus 2 sets that quota (cpu.max "200000 100000"), --cpuset-cpus the affinity set.
+    os.cpu_count() alone would count the whole machine inside a container."""
+    try:
+        n = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    quota = None
+    try:
+        with open(os.path.join(cgroup, "cpu.max")) as f:
+            q, p = f.read().split()[:2]
+        if q != "max":
+            quota = int(q) / int(p)
+    except (OSError, ValueError, ZeroDivisionError):
+        try:
+            with open(os.path.join(cgroup, "cpu", "cpu.cfs_quota_us")) as f:
+                q = int(f.read())
+            with open(os.path.join(cgroup, "cpu", "cpu.cfs_period_us")) as f:
+                p = int(f.read())
+            if q > 0 and p > 0:
+                quota = q / p
+        except (OSError, ValueError):
+            pass
+    if quota is not None:
+        n = min(n, int(quota))
+    return max(1, n)
 
 
 def fail(text):
@@ -63,9 +101,70 @@ def tail(path, chars=300):
     return " | ".join(ln.strip() for ln in text.strip().splitlines()[-3:])[-chars:] or "(no error output)"
 
 
+def launch(binary, seed, decls, d, rest, scenario, engine):
+    """Start one "<BIN> simulate" run into folder d, its output in d/stdout.log and d/stderr.log."""
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "stdout.log"), "wb") as o, open(os.path.join(d, "stderr.log"), "wb") as e:
+        return subprocess.Popen([binary, "simulate", seed, decls, d, *rest, "--scenario", scenario, *engine],
+                                stdin=subprocess.DEVNULL, stdout=o, stderr=e)
+
+
+def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
+    """Each scenario's run: (None, {name: seconds}) when every one exited 0, else (the failure line, {})."""
+    seconds = {}
+    if not parallel:
+        for name, scenario in SCENARIOS:
+            d = os.path.join(out_dir, name)
+            t0 = time.monotonic()
+            rc = launch(binary, seed, decls, d, rest, scenario, engine).wait()
+            seconds[name] = round(time.monotonic() - t0, 3)
+            if rc != 0:
+                return f"{name} (--scenario {scenario}) exited {rc}: {tail(os.path.join(d, 'stderr.log'))}", {}
+        return None, seconds
+    t0 = time.monotonic()
+    procs = []
+    try:
+        for name, scenario in SCENARIOS:
+            procs.append((name, scenario, launch(binary, seed, decls, os.path.join(out_dir, name), rest, scenario,
+                                                 engine)))
+    except OSError:
+        for _, _, p in procs:
+            p.kill()
+            p.wait()
+        raise
+    failed = None
+    while len(seconds) < len(procs) and failed is None:
+        for name, scenario, p in procs:  # in SCENARIOS order, so two failures seen in one pass name the first
+            if name in seconds:
+                continue
+            rc = p.poll()
+            if rc is None:
+                continue
+            seconds[name] = round(time.monotonic() - t0, 3)
+            if rc != 0:
+                err = os.path.join(out_dir, name, "stderr.log")
+                failed = f"{name} (--scenario {scenario}) exited {rc}: {tail(err)}"
+                break
+        else:
+            time.sleep(0.02)
+    if failed is not None:
+        for name, _, p in procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        return failed, {}
+    return None, seconds
+
+
 def main(argv):
+    mode = "auto"
+    if argv[:1] == ["--parallel"]:
+        if len(argv) < 2 or argv[1] not in PARALLEL:
+            return fail(f"--parallel takes {'|'.join(PARALLEL)}, not {argv[1] if len(argv) > 1 else 'nothing'!r}")
+        mode, argv = argv[1], argv[2:]
     if len(argv) < 5:
-        return fail("usage: forecast.py <BIN> <step> <seed.json> <decls.txt> <out_dir> --label L ...")
+        return fail("usage: forecast.py [--parallel auto|on|off] <BIN> <step> <seed.json> <decls.txt> <out_dir> "
+                    "--label L ...")
     binary, step_text, seed, decls, out_dir, rest = argv[0], argv[1], argv[2], argv[3], argv[4], argv[5:]
     if not step_text.isdigit() or int(step_text) < 1:
         return fail(f"the step {step_text!r} is not a positive block count")
@@ -75,18 +174,16 @@ def main(argv):
         return fail("no --label")
     rest = without(rest, "--scenario")
     engine = ["--engine", "fast", "--step", str(step)] if step > 1 else []
-    merged, seconds, meta0 = {}, {}, None
+    cores = usable_cores()
+    parallel = mode == "on" or (mode == "auto" and cores >= 2)
+    t0 = time.monotonic()
+    failed, seconds = run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel)
+    wall = round(time.monotonic() - t0, 3)
+    if failed is not None:
+        return fail(failed)
+    merged, meta0 = {}, None
     for name, scenario in SCENARIOS:
         d = os.path.join(out_dir, name)
-        os.makedirs(d, exist_ok=True)
-        err = os.path.join(d, "stderr.log")
-        t0 = time.monotonic()
-        with open(os.path.join(d, "stdout.log"), "wb") as o, open(err, "wb") as e:
-            rc = subprocess.run([binary, "simulate", seed, decls, d, *rest, "--scenario", scenario, *engine],
-                                stdin=subprocess.DEVNULL, stdout=o, stderr=e).returncode
-        seconds[name] = round(time.monotonic() - t0, 3)
-        if rc != 0:
-            return fail(f"{name} (--scenario {scenario}) exited {rc}: {tail(err)}")
         try:
             with open(os.path.join(d, f"sim-{label}.json"), "rb") as f:
                 doc = json.loads(f.read().decode("utf-8"))
@@ -106,7 +203,8 @@ def main(argv):
     out = {"meta": {"sim_block": meta0.get("sim_block"), "complete": True, "horizons": meta0.get("horizons"),
                     "blocks_run": meta0.get("blocks_run"),
                     "forecast": {"step_k": step, "mode": "fast" if step > 1 else "exact",
-                                 "scenarios": [name for name, _ in SCENARIOS], "seconds": seconds}},
+                                 "scenarios": [name for name, _ in SCENARIOS], "seconds": seconds,
+                                 "wall_seconds": wall, "parallel": parallel, "cores": cores}},
            "subnets": merged}
     final = os.path.join(out_dir, f"sim-{label}.json")
     tmp = final + f".tmp-{os.getpid()}"

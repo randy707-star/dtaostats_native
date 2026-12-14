@@ -32,9 +32,13 @@ empty value.)
                        simulate command takes, with --scenario none (one run, no forecast group
                        names; for tests and checks).
   FORECAST_STEP        the forecast's step in blocks. Default 1800: the fast engine (--engine fast
-                       --step 1800), both scenarios on one core. 1 = the exact engine
+                       --step 1800). 1 = the exact engine
                        (the runtime's whole block hook every block; one scenario of four weeks took
                        1 h 46 min on one core): the verify mode.
+  FORECAST_PARALLEL    how the forecast runs its two scenarios (forecast.py --parallel): auto (the
+                       default) = side by side when the container has 2 or more usable cores (the CPUs
+                       it may run on, capped by its CPU quota), else one after the other; on = always
+                       side by side; off = always one after the other. Any other value stops the start.
   SIM_MAX_SECONDS      the wall-clock limit of one simulation run: a run still going after this many
                        seconds is stopped and counts as failed. Default 21600 (6 hours).
   POLL_SECONDS         seconds between two reads of the finalized head. Default 3.
@@ -127,6 +131,7 @@ DEFAULTS = {
     "BIN": "/usr/local/bin/dtaostats-native-s3",
     "SIM_CMD": "",
     "FORECAST_STEP": "1800",
+    "FORECAST_PARALLEL": "auto",
     "SIM_MAX_SECONDS": "21600",
     "POLL_SECONDS": "3",
     "MAX_CALLS_PER_BLOCK": "30",  # twice rec2a's and rec2b's calls=14, rounded up to the next 10 (docstring)
@@ -137,6 +142,8 @@ DEFAULTS = {
     "MAX_CALLS": "0",
 }
 LOG_LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
+# FORECAST_PARALLEL values: forecast.py --parallel takes the same three (its PARALLEL).
+FORECAST_PARALLEL = ("auto", "on", "off")
 # The modelling choices, as the Python program defines them (its dtaostats/choices.py OPTIONS), less its two
 # selling choices (REMOVED_SELL): setting -> (allowed values, default), in its order. "site" is today's site
 # definition; the other value is the chain's own number. ALPHA_OUT defaults to the chain's: the site's patch
@@ -182,6 +189,7 @@ class Config:
     catchup_max_blocks: int = 100
     sim_max_seconds: int = 21600
     forecast_step: int = 1800  # FORECAST_STEP: the forecast's step (1 = the exact engine)
+    forecast_parallel: str = "auto"  # FORECAST_PARALLEL: auto, on or off (forecast.py --parallel)
     forecast: bool = False  # True when SIM_CMD is empty: the simulation is the two-scenario forecast
     warnings: tuple = ()  # WARN lines the loop prints once at start
     choices: tuple = DEFAULT_CHOICES  # ((setting, value), ...) in CHOICES order
@@ -308,12 +316,15 @@ def load(env):
     out_dir = _get(env, "OUT_DIR")
     binary = _get(env, "BIN")
     step = _number(env, "FORECAST_STEP", int, 1)
+    parallel = _get(env, "FORECAST_PARALLEL")  # checked whatever SIM_CMD is: a bad value always stops the start
+    if parallel not in FORECAST_PARALLEL:
+        raise ConfigError(f"FORECAST_PARALLEL must be one of {', '.join(FORECAST_PARALLEL)}, not {parallel!r}")
     raw = _get(env, "SIM_CMD").strip()
     forecast = raw == ""
     if raw == "off":
         sim_cmd = ()
     elif forecast:
-        sim_cmd = (sys.executable or "python3", "-I", FORECAST_PY, binary, str(step))
+        sim_cmd = (sys.executable or "python3", "-I", FORECAST_PY, "--parallel", parallel, binary, str(step))
     else:
         try:
             sim_cmd = tuple(shlex.split(raw))
@@ -353,6 +364,7 @@ def load(env):
         catchup_max_blocks=_number(env, "CATCHUP_MAX_BLOCKS", int, 0),
         sim_max_seconds=_number(env, "SIM_MAX_SECONDS", int, 1),
         forecast_step=step,
+        forecast_parallel=parallel,
         forecast=forecast,
         warnings=(warning,) if warning else (),
         choices=tuple(chosen),
