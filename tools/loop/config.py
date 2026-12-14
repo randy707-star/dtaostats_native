@@ -316,9 +316,10 @@ def load(env):
     out_dir = _get(env, "OUT_DIR")
     binary = _get(env, "BIN")
     step = _number(env, "FORECAST_STEP", int, 1)
-    parallel = _get(env, "FORECAST_PARALLEL")  # checked whatever SIM_CMD is: a bad value always stops the start
+    raw = _get(env, "FORECAST_PARALLEL")  # checked whatever SIM_CMD is: a bad value always stops the start
+    parallel = raw.strip()  # as SIM_CMD below: a trailing CR or space from an .env file is not part of the value
     if parallel not in FORECAST_PARALLEL:
-        raise ConfigError(f"FORECAST_PARALLEL must be one of {', '.join(FORECAST_PARALLEL)}, not {parallel!r}")
+        raise ConfigError(f"FORECAST_PARALLEL must be one of {', '.join(FORECAST_PARALLEL)}, not {raw!r}")
     raw = _get(env, "SIM_CMD").strip()
     forecast = raw == ""
     if raw == "off":

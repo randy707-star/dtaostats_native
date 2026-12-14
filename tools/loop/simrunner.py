@@ -11,8 +11,10 @@ and it writes, at the end, <out_dir>/sim-b<block>.json:
                                                    "reason": text, only when a value is null}}}}}
 With SIM_CMD empty (the default) the command is the forecast (forecast.py, FORECAST_STEP): it runs
 both sell scenarios, root and root-miner, and writes only that one final file, with both scenarios'
-cells and meta.forecast {step_k, mode, scenarios, seconds}; it writes no checkpoint, so its result
-is carried only once it is complete.
+cells and meta.forecast {step_k, mode, scenarios, seconds, wall_seconds, parallel, cores}, of which
+step_k, mode and scenarios are kept (parse_result); it writes no checkpoint, so its result is carried
+only once it is complete. The first finished forecast, and any later one that ran another way, logs
+one INFO line: side by side or one after the other, and the usable cores it counted.
 Before that, as the run passes each horizon h, it writes a checkpoint <out_dir>/sim-b<block>.upto-<h>.json
 in the same shape with meta.complete false, meta.horizons the horizons reached so far (the cells
 of those only) and, from newer builds, meta.run_checks_pending (the end-of-run checks not run yet).
@@ -202,6 +204,8 @@ class SimRunner:
         self.current = None  # the carried result: complete (current["complete"]) or a running process's
         self.failures = 0  # failed runs since the last finished one
         self.retry_at = None  # clock time before which no run starts (after a failure)
+        self.forecast_way = None  # (parallel, cores) of the last forecast logged (_log_forecast_way)
+        self.forecast_parallel = cfg.forecast_parallel  # FORECAST_PARALLEL, for that line
 
     @property
     def enabled(self):
@@ -223,6 +227,21 @@ class SimRunner:
         wait = min(MAX_RETRY_SECONDS, FIRST_RETRY_SECONDS * 2 ** (self.failures - 1))
         self.retry_at = self.clock() + wait
         return wait
+
+    def _log_forecast_way(self, fc):
+        """One INFO line for how a finished forecast ran its two scenarios (forecast.py's meta.forecast
+        parallel and cores), when it is the first one or ran another way than the one logged last. A
+        result without both (a SIM_CMD that is not the forecast, an older forecast.py) logs nothing."""
+        if not isinstance(fc, dict):
+            return
+        parallel, cores = fc.get("parallel"), fc.get("cores")
+        if not (isinstance(parallel, bool) and isinstance(cores, int) and not isinstance(cores, bool)):
+            return
+        if self.forecast_way == (parallel, cores):
+            return
+        self.forecast_way = (parallel, cores)
+        self.log.info("the forecast ran its two scenarios %s (usable cores: %d, FORECAST_PARALLEL=%s)",
+                      "side by side" if parallel else "one after the other", cores, self.forecast_parallel)
 
     def load(self):
         """Load OUT_DIR/sim/latest.json, if any; clear run dirs a stopped process left behind."""
@@ -329,7 +348,8 @@ class SimRunner:
                                  put_back, self._failed())
                 return "failed"
             try:
-                sim = parse_result(_strict_json(run["result"]), self.horizons, run["block"], complete=True)
+                doc = _strict_json(run["result"])
+                sim = parse_result(doc, self.horizons, run["block"], complete=True)
             except (OSError, ValueError, BadResult) as e:
                 put_back = self._withdraw(run, "exit 0 with no usable final file", seconds)
                 self.log.warning("the simulation from block %d exited 0 but its result is not used: %s; "
@@ -343,6 +363,7 @@ class SimRunner:
             self.failures, self.retry_at = 0, None
             self.log.debug("simulation from block %d finished in %.1f s (sim_block %d)",
                            run["block"], seconds, sim["sim_block"])
+            self._log_forecast_way(doc["meta"].get("forecast"))
             return "finished"
         finally:
             shutil.rmtree(run["dir"], ignore_errors=True)

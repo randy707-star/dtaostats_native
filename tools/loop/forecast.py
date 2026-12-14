@@ -29,6 +29,7 @@ side, the first run seen to fail stops the other (SIGKILL), which is then not na
 """
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -41,7 +42,10 @@ def usable_cores(cgroup="/sys/fs/cgroup"):
     """The CPUs this process may run on (its affinity set), capped by the cgroup's CPU quota
     (cgroup v2 cpu.max, else v1 cpu.cfs_quota_us / cpu.cfs_period_us), rounded down; at least 1.
     docker run --cpus 2 sets that quota (cpu.max "200000 100000"), --cpuset-cpus the affinity set.
-    os.cpu_count() alone would count the whole machine inside a container."""
+    os.cpu_count() alone would count the whole machine inside a container. The quota is read at the
+    cgroup mount root only: inside a container that is the container's own cgroup; outside one, a
+    quota on the process's own cgroup or a parent (a service's CPUQuota) is not seen, and only the
+    affinity set counts."""
     try:
         n = len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
@@ -109,51 +113,53 @@ def launch(binary, seed, decls, d, rest, scenario, engine):
                                 stdin=subprocess.DEVNULL, stdout=o, stderr=e)
 
 
-def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
-    """Each scenario's run: (None, {name: seconds}) when every one exited 0, else (the failure line, {})."""
-    seconds = {}
-    if not parallel:
-        for name, scenario in SCENARIOS:
-            d = os.path.join(out_dir, name)
-            t0 = time.monotonic()
-            rc = launch(binary, seed, decls, d, rest, scenario, engine).wait()
-            seconds[name] = round(time.monotonic() - t0, 3)
-            if rc != 0:
-                return f"{name} (--scenario {scenario}) exited {rc}: {tail(os.path.join(d, 'stderr.log'))}", {}
-        return None, seconds
-    t0 = time.monotonic()
-    procs = []
-    try:
-        for name, scenario in SCENARIOS:
-            procs.append((name, scenario, launch(binary, seed, decls, os.path.join(out_dir, name), rest, scenario,
-                                                 engine)))
-    except OSError:
-        for _, _, p in procs:
+def stop(procs):
+    """Kill (SIGKILL) every run still going and wait for each, so no run outlives the forecast."""
+    for p in procs:
+        if p.poll() is None:
             p.kill()
-            p.wait()
-        raise
-    failed = None
-    while len(seconds) < len(procs) and failed is None:
-        for name, scenario, p in procs:  # in SCENARIOS order, so two failures seen in one pass name the first
-            if name in seconds:
-                continue
-            rc = p.poll()
-            if rc is None:
-                continue
-            seconds[name] = round(time.monotonic() - t0, 3)
-            if rc != 0:
-                err = os.path.join(out_dir, name, "stderr.log")
-                failed = f"{name} (--scenario {scenario}) exited {rc}: {tail(err)}"
-                break
-        else:
-            time.sleep(0.02)
-    if failed is not None:
-        for name, _, p in procs:
-            if p.poll() is None:
-                p.kill()
-            p.wait()
-        return failed, {}
-    return None, seconds
+        p.wait()
+
+
+def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
+    """Each scenario's run: (None, {name: seconds}) when every one exited 0, else (the failure line, {}).
+    However it ends (a return, a failed launch, SIGTERM or Ctrl-C raised in the wait), every run
+    still going is killed and waited for first (stop)."""
+    seconds, procs = {}, []
+    try:
+        if not parallel:
+            for name, scenario in SCENARIOS:
+                d = os.path.join(out_dir, name)
+                t0 = time.monotonic()
+                procs.append(launch(binary, seed, decls, d, rest, scenario, engine))
+                rc = procs[-1].wait()
+                seconds[name] = round(time.monotonic() - t0, 3)
+                if rc != 0:
+                    return f"{name} (--scenario {scenario}) exited {rc}: {tail(os.path.join(d, 'stderr.log'))}", {}
+            return None, seconds
+        t0 = time.monotonic()
+        runs = []
+        for name, scenario in SCENARIOS:
+            procs.append(launch(binary, seed, decls, os.path.join(out_dir, name), rest, scenario, engine))
+            runs.append((name, scenario, procs[-1]))
+        failed = None
+        while len(seconds) < len(runs) and failed is None:
+            for name, scenario, p in runs:  # in SCENARIOS order, so two failures seen in one pass name the first
+                if name in seconds:
+                    continue
+                rc = p.poll()
+                if rc is None:
+                    continue
+                seconds[name] = round(time.monotonic() - t0, 3)
+                if rc != 0:
+                    err = os.path.join(out_dir, name, "stderr.log")
+                    failed = f"{name} (--scenario {scenario}) exited {rc}: {tail(err)}"
+                    break
+            else:
+                time.sleep(0.02)
+        return (failed, {}) if failed is not None else (None, seconds)
+    finally:
+        stop(procs)
 
 
 def main(argv):
@@ -214,5 +220,13 @@ def main(argv):
     return 0
 
 
+def on_term(signum, frame):
+    """SIGTERM (a timeout or a kill of this process alone): raise, so run_scenarios stops its runs. A
+    second SIGTERM is ignored from here, so it cannot cut that stop short."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, on_term)
     sys.exit(main(sys.argv[1:]))

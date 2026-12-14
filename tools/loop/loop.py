@@ -245,10 +245,12 @@ class Loop:
         self.sims = simrunner.SimRunner(self.cfg, self.nonet, seeder.DECLS, log, clock=self.clock)
         self.sims.load()
         log.info("start version=%s node=%s spacing_s=%g spec_version=%s bin_sha12=%s out_dir=%s "
-                 "retention_blocks=%d horizons=%s sim=%s choices=%s", VERSION, self.endpoint,
+                 "retention_blocks=%d horizons=%s sim=%s forecast_parallel=%s choices=%s", VERSION, self.endpoint,
                  self.cfg.request_spacing, "-" if self.spec is None else self.spec, self.bin_sha12 or "-",
                  self.cfg.out_dir, self.cfg.retention_blocks, ",".join(map(str, self.cfg.horizons)),
-                 "on" if self.sims.enabled else "off", ",".join(f"{k}={v}" for k, v in self.cfg.choices))
+                 "on" if self.sims.enabled else "off",
+                 self.cfg.forecast_parallel if self.cfg.forecast else "-",  # C0163 F-a S2: the setting of record
+                 ",".join(f"{k}={v}" for k, v in self.cfg.choices))
 
     def _probe_out_dir(self):
         """At start: OUT_DIR, its blocks folder and the temp folder exist or are made, and each takes a new

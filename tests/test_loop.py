@@ -328,6 +328,18 @@ class Settings(unittest.TestCase):
             with self.subTest(env=env), self.assertRaisesRegex(config.ConfigError, refused):
                 config.load(env)
 
+    def test_forecast_parallel_ignores_the_spaces_and_cr_round_it(self):
+        # C0163 F-a N2: an .env line written on Windows ends in CR; the value is stripped as SIM_CMD is, and a
+        # refused value is shown as it was given.
+        for raw, value in (("off\r", "off"), (" on ", "on"), ("auto\n", "auto")):
+            with self.subTest(raw=raw):
+                cfg = config.load({"FORECAST_PARALLEL": raw})
+                self.assertEqual(cfg.forecast_parallel, value)
+                self.assertEqual(cfg.sim_cmd[3:5], ("--parallel", value))
+        refused = r"^FORECAST_PARALLEL must be one of auto, on, off, not 'of f\\r'$"
+        with self.assertRaisesRegex(config.ConfigError, refused):
+            config.load({"FORECAST_PARALLEL": "of f\r"})
+
     def test_a_bad_value_stops_the_loop_at_start_with_one_line(self):
         for name, value in (("NODE_URL", "no scheme"), ("REQUEST_SPACING", "-1"), ("RETENTION_BLOCKS", "0"),
                             ("HORIZONS", "x"), ("SIM_CMD", "'unclosed"), ("SIM_MAX_SECONDS", "0"),
@@ -1083,6 +1095,7 @@ class ChoicesInTheFile(unittest.TestCase):
                 self.assertEqual(row["alpha_held"], row["observed"]["alpha_out_unburned"], name)
         start = h.capture.lines("INFO", "start version=")
         self.assertEqual(len(start), 1)
+        self.assertIn(" sim=off forecast_parallel=- choices=", start[0])  # C0163 F-a S2: no forecast, no setting
         self.assertTrue(start[0].endswith(" choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
                                           "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site"), start[0])
         h2 = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
@@ -3792,6 +3805,14 @@ class Forecast(unittest.TestCase):
         self.assertNotIn("step", meta["native_null_reasons"]["meta"])
         self.assertEqual((meta["sim_block"], meta["sim_age_blocks"]), (B, 0))
         self.assertEqual(len(h.capture.lines("INFO", "computing the forecast before the file")), 1)
+        # C0163 F-a S2: the start line names the setting, and the first finished forecast says how it ran (once:
+        # every later one here runs the same way)
+        self.assertIn(" sim=on forecast_parallel=auto choices=", h.capture.lines("INFO", "start version=")[0])
+        way = h.capture.lines("INFO", "the forecast ran its two scenarios ")
+        cores = forecast.usable_cores()
+        how = "side by side" if cores >= 2 else "one after the other"
+        self.assertEqual(way, [f"the forecast ran its two scenarios {how} (usable cores: {cores}, "
+                               "FORECAST_PARALLEL=auto)"])
         rows = {k: v for k, v in doc.items() if k.startswith("sn")}
         # no 4-week horizon here, so yield_4wpct is null on every row and model_pending names it
         self.assertTrue(all(row["yield_4wpct"] is None for row in rows.values()))
@@ -3952,6 +3973,57 @@ class ForecastSideBySide(unittest.TestCase):
                 runs = [n for n in notes if n[1] != fail]
                 self.assertEqual([n[0] for n in runs], ["start"])  # the other one never ended on its own
                 self.assertTrue(self.gone(runs[0][2]), "the other run is still running")
+
+    def test_a_sigterm_to_the_forecast_alone_stops_its_runs_first(self):
+        # C0163 F-a S5: a timeout or a kill of forecast.py alone (not its process group) leaves no run behind
+        for mode, started in (("on", ["root", "root-miner"]), ("off", ["root"])):
+            with self.subTest(mode=mode):
+                open(self.log, "w").close()
+                out = os.path.join(self.dir, "term-" + mode)
+                os.makedirs(out)
+                p = subprocess.Popen([sys.executable, "-I", config.FORECAST_PY, "--parallel", mode, self.bin, "1800",
+                                      self.seed, self.seed, out, "--label", "t", "--blocks", "7200", "--horizons",
+                                      "7200", "--scenario", "none"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     env={**os.environ, "FAKE_LOG": self.log, "FAKE_SLEEP_root": "30",
+                                          "FAKE_SLEEP_root_miner": "30"})
+                self.assertTrue(wait_for(lambda: len(self.notes()) == len(started), 20), self.notes())
+                p.send_signal(signal.SIGTERM)
+                _, err = p.communicate(timeout=20)
+                self.assertEqual(p.returncode, 128 + signal.SIGTERM, err)
+                notes = self.notes()
+                self.assertEqual([(n[0], n[1]) for n in notes], [("start", s) for s in started])  # none ended itself
+                self.assertEqual([n for n in notes if not self.gone(n[2])], [])  # each one stopped and waited for
+                self.assertFalse(os.path.exists(os.path.join(out, "sim-t.json")))
+
+    def test_the_sigterm_handler_raises_and_ignores_a_second_sigterm(self):
+        # C0163 commit 28 NIT-1: the stop that follows a SIGTERM is not cut short by another one
+        old = signal.getsignal(signal.SIGTERM)
+        try:
+            with self.assertRaises(SystemExit) as e:
+                forecast.on_term(signal.SIGTERM, None)
+            self.assertEqual(e.exception.code, 128 + signal.SIGTERM)
+            self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGTERM, old)
+
+    def test_the_loop_logs_how_the_forecast_ran_once_and_again_only_when_it_changes(self):
+        # C0163 F-a S2: one INFO line from a finished forecast's parallel and cores; nothing without both
+        lines = []
+
+        class Log:
+            def info(self, fmt, *args):
+                lines.append(fmt % args)
+            debug = warning = info
+
+        runner = simrunner.SimRunner(config.load({"OUT_DIR": self.dir, "FORECAST_PARALLEL": "on"}), [], seeder.DECLS,
+                                     Log())
+        for fc in (None, {"step_k": 1800}, {"parallel": True, "cores": 4}, {"parallel": True, "cores": 4},
+                   {"parallel": 1, "cores": 4}, {"parallel": False, "cores": True}, {"parallel": False, "cores": 1}):
+            runner._log_forecast_way(fc)
+        self.assertEqual(lines, ["the forecast ran its two scenarios side by side (usable cores: 4, "
+                                 "FORECAST_PARALLEL=on)",
+                                 "the forecast ran its two scenarios one after the other (usable cores: 1, "
+                                 "FORECAST_PARALLEL=on)"])
 
     def test_auto_is_side_by_side_on_2_usable_cores_and_one_after_the_other_on_1(self):
         for cores, want in ((1, False), (2, True), (4, True)):

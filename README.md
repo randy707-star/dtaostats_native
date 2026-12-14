@@ -108,8 +108,14 @@ line 36); in both, root's lot is sold at each drain (`src/ff.rs` lines 245-271).
 - **Side by side.** `FORECAST_PARALLEL` (default `auto`) decides how the two runs share the
   machine. `auto` runs them side by side when the container has 2 or more usable cores (the CPUs it
   may run on, capped by its CPU quota: `docker run --cpus` and `--cpuset-cpus` both count), and one
-  after the other on 1. `on` is always side by side, `off` always one after the other. If one run
-  fails, the other is stopped at once and the forecast fails, naming the run that failed. The merged result
+  after the other on 1. The quota is read at the cgroup root the process sees, which inside a
+  container is the container's own; outside a container, a CPU quota on a service (`CPUQuota`) is
+  not seen and only the CPUs it may run on count, so set `on` or `off` there. `on` is always side
+  by side, `off` always one after the other. The start line prints the setting
+  (`forecast_parallel=`), and the first finished forecast logs one INFO line saying how it ran and
+  the usable cores it counted, and again whenever a later one runs another way. If one run
+  fails, the other is stopped at once and the forecast fails, naming the run that failed; if the
+  forecast itself is stopped, it stops both runs first. The merged result
   that `forecast.py` hands to the loop also records `parallel` (true or false), `cores` (the usable
   cores counted), each run's own `seconds` and the update's `wall_seconds`; the published
   `meta.forecast` keeps its keys as before (its `seconds` is the whole update), so the file's shape
