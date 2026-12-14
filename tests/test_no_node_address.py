@@ -30,6 +30,12 @@ Exceptions, each with its reason, and nothing broader:
     VENDORED.md); its README.md and Cargo.toml link the crate's package, docs and badge pages. Those
     three hosts are allowed in files under VENDOR_DIR only. There, ws URLs, NAMES and every other host
     are still findings, and in any other file the three hosts are findings as before.
+  - MIRROR_COPIES (R6): tests/fixtures/mirror-v502/ holds upstream subtensor v502 files kept byte
+    for byte; the bump tool's mirrored-code check reads them (tests/test_bump.py pins each by its git
+    blob id). Upstream comments there may name the main network. A file under MIRROR_DIR whose git
+    blob id (git_blob_id: as git hash-object; all 40 hex) is the one pinned below for its path is left
+    out of the name check only; ws and http(s) URLs are still checked on it. Any other bytes, a pinned copy at another path, or a file outside
+    MIRROR_DIR is checked in full.
 The self-tests build a temp git repo with planted addresses and show that the check fails on
 each one, and that the exceptions reach no further than stated.
 
@@ -64,12 +70,32 @@ PUBLIC_HOSTS_FILE = "tools/loop/config.py"
 PUBLIC_HOSTS_LINE_SHA256 = "6146baedfc21e3df97ba03b515e192a1d7a372863047d3f9f2f02f6d99f7e2f2"
 VENDOR_DIR = "vendor/safe-bigmath/"
 VENDOR_HOSTS = frozenset({"crates.io", "docs.rs", "img.shields.io"})
+MIRROR_DIR = "tests/fixtures/mirror-v502/"
+MIRROR_COPIES = {  # path under MIRROR_DIR: the git blob id of the whole file
+    # upstream v502 byte copy
+    "pallets/subtensor/src/coinbase/block_step.rs": "e1adb06058c093c3e9bf870ef7dff625510e9b2c",
+    # upstream v502 byte copy
+    "pallets/subtensor/src/coinbase/run_coinbase.rs": "072d33419aa5bd6bbeb3bf079cb9d522da8cf4ae",
+    # upstream v502 byte copy
+    "pallets/subtensor/src/coinbase/subnet_emissions.rs": "f98c23f3fcb81406f11f6d87b16efdc1cb1004f2",
+    # upstream v502 byte copy
+    "pallets/subtensor/src/staking/claim_root.rs": "f693b06f0ed59c3fe7cd35edf7d9671d292eff0a",
+    # upstream v502 byte copy
+    "pallets/subtensor/src/staking/stake_utils.rs": "bdd773bcb51b728e4de248b55ec161f3988f43a9",
+    # upstream v502 byte copy
+    "pallets/subtensor/src/subnets/gamma.rs": "f5fdbecfa2b72c7127cea810bfd6cbb36fe0be41",
+}
 FIXTURE_PLACEHOLDER = "archive-node-redacted"
 FIXTURE_ENDPOINTS = frozenset({"https" + SEP + "entrypoint-" + NAMES[1] + "." + NAMES[0] + ":443", FIXTURE_PLACEHOLDER})
 
 
 def line_sha256(line):
     return hashlib.sha256(line.rstrip("\r").encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def git_blob_id(data):
+    """The id git hash-object gives these bytes: sha1 of "blob <size>" NUL and the bytes."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
 def url_host(authority):
@@ -105,8 +131,10 @@ def fixture_text(data):
     return json.dumps(doc, ensure_ascii=False, indent=0), bad
 
 
-def findings_in(path, data):
-    """Every node address in one tracked file, as 'path:line: what'."""
+def findings_in(path, data, mirror_copies=None):
+    """Every node address in one tracked file, as 'path:line: what'. mirror_copies (default
+    MIRROR_COPIES) is the pin list of the mirror exception; only the self-tests pass another."""
+    mirror_copies = MIRROR_COPIES if mirror_copies is None else mirror_copies
     text, where, bad_endpoint = None, path, False
     if path.startswith(FIXTURE_DIR) and path.endswith(".json"):
         text, bad_endpoint = fixture_text(data)
@@ -122,6 +150,8 @@ def findings_in(path, data):
     if path == PUBLIC_HOSTS_FILE:
         exempt = next((i for i, ln in name_lines if line_sha256(ln) == PUBLIC_HOSTS_LINE_SHA256), None)
         name_lines = [(i, ln) for i, ln in name_lines if i != exempt]
+    if path.startswith(MIRROR_DIR) and mirror_copies.get(path[len(MIRROR_DIR):]) == git_blob_id(data):
+        name_lines = []  # MIRROR_COPIES: a pinned upstream byte copy, left out of the name check only
     out = []
     if bad_endpoint:
         out.append(f"{path}: the top-level endpoint is neither the public entrypoint nor {FIXTURE_PLACEHOLDER!r}")
@@ -184,6 +214,14 @@ class SelfTest(unittest.TestCase):
             f.write(text)
         if track:
             subprocess.run(["git", "-C", self.root, "add", path], check=True, capture_output=True)
+
+    def put_bytes(self, path, data):
+        """put for exact bytes (a byte copy keeps its blob id on every host)."""
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.write(data)
+        subprocess.run(["git", "-C", self.root, "add", path], check=True, capture_output=True)
 
     def found(self):
         return scan_repo(self.root)[1]
@@ -332,6 +370,64 @@ class SelfTest(unittest.TestCase):
         self.put(PUBLIC_HOSTS_FILE, line)
         self.put("tools/loop/loop.py", line)
         self.assert_check_fails("tools/loop/loop.py:1: the string")
+
+    def mirror_copies(self):
+        """The pinned byte copies, read from this repo's own fixtures, each checked against its pin."""
+        out = {}
+        for rel, blob in sorted(MIRROR_COPIES.items()):
+            with open(os.path.join(REPO, MIRROR_DIR, rel), "rb") as f:
+                data = f.read()
+            self.assertEqual(git_blob_id(data), blob, rel)
+            out[rel] = data
+        self.assertEqual(len(out), 6)
+        return out
+
+    def test_mirror_copies_skip_the_name_check_only_at_their_pinned_bytes_and_path(self):
+        copies = self.mirror_copies()
+        for rel, data in copies.items():
+            self.put_bytes(MIRROR_DIR + rel, data)
+        check_repo(self, self.root)
+        named = [rel for rel, data in copies.items() if NAME_RE.search(data.decode("utf-8", "replace"))]
+        self.assertTrue(named, "no pinned copy names the network, so this test would show nothing")
+        rel = named[0]
+        data = copies[rel]
+        hits = len(NAME_RE.findall(data.decode("utf-8", "replace")))
+        # a name in a tracked file outside MIRROR_DIR
+        self.put("src/notes.rs", "// " + NAMES[1] + "\n")
+        self.assertEqual(self.found(), ["src/notes.rs:1: the string " + repr(NAMES[1])])
+        self.put("src/notes.rs", "plain\n")
+        check_repo(self, self.root)
+        # one byte changed: no longer the pinned copy, so each name in it is a finding
+        changed = data[:-1] + (b" " if data[-1:] != b" " else b"\n")
+        self.put_bytes(MIRROR_DIR + rel, changed)
+        found = self.found()
+        self.assertEqual(len(found), hits, found)
+        self.assertTrue(all(f.startswith(MIRROR_DIR + rel + ":") and ": the string " in f for f in found), found)
+        self.put_bytes(MIRROR_DIR + rel, data)
+        check_repo(self, self.root)
+        # the pinned bytes at another path: under MIRROR_DIR, beside it, or outside the fixtures
+        other = next(r for r in sorted(copies) if r != rel)
+        for path in (MIRROR_DIR + other + ".copy", MIRROR_DIR.rstrip("/") + "x/" + rel, "src/" + rel.rsplit("/", 1)[-1]):
+            with self.subTest(path=path):
+                self.put_bytes(path, data)
+                found = self.found()
+                self.assertEqual(len(found), hits, found)
+                self.assertTrue(all(f.startswith(path + ":") for f in found), found)
+                self.put_bytes(path, b"plain\n")
+        self.put_bytes(MIRROR_DIR + other, data)  # one copy's bytes at another copy's path
+        found = self.found()
+        self.assertEqual(len(found), hits, found)
+        self.assertTrue(all(f.startswith(MIRROR_DIR + other + ":") for f in found), found)
+
+    def test_a_pinned_mirror_copy_still_fails_on_ws_and_http_urls(self):
+        rel = "pallets/x.rs"
+        data = ("// " + NAMES[1] + " drifted\n// see https" + SEP + "rpc.chain-node.org/x\n"
+                + 'let u = "ws' + SEP + 'node.example:9944";\n').encode()
+        pins = {rel: git_blob_id(data)}
+        urls = [MIRROR_DIR + rel + ":2: http(s) URL to host 'rpc.chain-node.org' (not allowed)",
+                MIRROR_DIR + rel + ":3: ws/wss URL"]
+        self.assertEqual(findings_in(MIRROR_DIR + rel, data, pins), urls)
+        self.assertEqual(findings_in(MIRROR_DIR + rel, data), urls + [MIRROR_DIR + rel + ":1: the string " + repr(NAMES[1])])
 
 
 if __name__ == "__main__":

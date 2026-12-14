@@ -4039,7 +4039,9 @@ class ForecastSideBySide(unittest.TestCase):
                 _, err = p.communicate(timeout=20)
                 self.assertEqual(p.returncode, 128 + signal.SIGTERM, err)
                 notes = self.notes()
-                self.assertEqual([(n[0], n[1]) for n in notes], [("start", s) for s in started])  # none ended itself
+                # side by side, each run notes its own start, so either may come first: compared order-free,
+                # each run's start once and no other note (none ended itself)
+                self.assertEqual(sorted((n[0], n[1]) for n in notes), [("start", s) for s in started])
                 self.assertEqual([n for n in notes if not self.gone(n[2])], [])  # each one stopped and waited for
                 self.assertFalse(os.path.exists(os.path.join(out, "sim-t.json")))
 
