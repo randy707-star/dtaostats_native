@@ -14,7 +14,7 @@
 //!    the bar as the chain refreshes it.
 //! 2. Per subnet, the accrual of those blocks: the TAO and alpha injection and the chain buy by
 //!    the chain's own inject_and_maybe_swap with a credit minted for exactly that TAO, then the
-//!    alpha-out split of emit_to_subnets (run_coinbase.rs:289-410) into burn, recycle, owner,
+//!    alpha-out split of emit_to_subnets (run_coinbase.rs:321-415 at v502) into burn, recycle, owner,
 //!    validator, miner, root and gamma, as the chain writes it each block.
 //! 3. The epoch, one per step per subnet: a subnet whose epoch blocks fall in (t, t+n]
 //!    is drained once, at the LAST of them (e), on all that is pending up to e: the blocks up to e
@@ -167,7 +167,7 @@ impl FastRun<'_> {
     }
 
     /// nb blocks of subnet d's coinbase at the step's terms: the injection and chain buy, then the
-    /// alpha-out split (run_coinbase.rs:289-410 with alpha_out_i = nb x the per-block amount).
+    /// alpha-out split (run_coinbase.rs:321-415 at v502, with alpha_out_i = nb x the per-block amount).
     fn accrue(&mut self, d: NetUid, nb: u64, tm: &Terms) {
         use pallet_subtensor::{
             PendingGammaEmission, PendingOwnerCut, PendingServerEmission, PendingValidatorEmission, SubnetAlphaOutEmission,
