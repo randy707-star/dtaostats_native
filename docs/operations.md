@@ -23,7 +23,7 @@ the other. So the forecast in a block's file is 1 or 2 blocks old on 2 cores and
 (`sim_age` in the block's log line). With `FORECAST_STEP=1` a run takes over an hour.
 
 **A faster or slower refresh.** `FORECAST_STEP` trades time for accuracy: larger steps are faster
-and further from the exact engine (see the table above). `HORIZONS` (default `7200,50400,201600`, in
+and further from the exact engine (see [Fast and exact](forecast.md#fast-and-exact)). `HORIZONS` (default `7200,50400,201600`, in
 blocks) sets the horizons; a run goes to the largest one, so leaving out a smaller one saves no
 time. For more exact numbers set `FORECAST_STEP=60`, which takes four times as long;
 for the fastest refresh `FORECAST_STEP=1800`: 6.7 s for both scenarios on one core. `yield_4wpct`,
@@ -38,7 +38,9 @@ the storage values, all read at that one block hash. On a block of 22 December 2
 is 12 posts and 10.5 MB (the loop's `calls=` and `MB=` lines): the head, the block information, 8 rounds
 of key pages and 2 posts of storage values. Most of it is the two maps of the last
 epoch's dividends (8,774 and 6,538 keys), which tell whether a subnet's epoch paid only root. A block that
-starts a forecast adds one post with one request when it has gamma targets (the gamma add-on). A
+starts a forecast adds one post with one request when it has gamma targets (the gamma add-on). When
+that read fails, the forecast starts without it and only the log says so, in one `WARN` line; at
+block 9,778,824 the forecast gave the same numbers with and without it. A
 poll that finds no new block is one post.
 There is no node lock in the code: one loop process sends one post at a time, spaced by
 `REQUEST_SPACING`, at most `MAX_CALLS_PER_BLOCK` per block and `MAX_CALLS` per run, and nothing
@@ -105,9 +107,9 @@ cause is fixed). Once the node has served a block nothing stops the loop: faults
 
 | At start | Line, and the fix it names |
 |---|---|
-| No answer from the node within 60 s | `ERROR STOP NODE_UNREACHABLE`: start the node or set `NODE_URL`. A loopback `NODE_URL` (`0:9944`, `127.0.0.1`, `localhost`) is tried first, then the same port on `host.docker.internal`; one `INFO` line names the address that answered, used from then on. If neither answers, the line says the node must listen beyond 127.0.0.1 (`--rpc-external`) and the firewall must let the Docker bridge reach the port. |
+| No answer from the node within 60 s | `ERROR STOP NODE_UNREACHABLE`: start the node with `--rpc-external` and let the firewall pass its port to Docker, or set `NODE_URL`. A loopback `NODE_URL` (`0:9944`, `127.0.0.1`, `localhost`) is tried first, then the same port on `host.docker.internal`; one `INFO` line names the address that answered, used from then on. If neither answers, the line says the node must listen beyond 127.0.0.1 (`--rpc-external`) and the firewall must let the Docker bridge reach the port. |
 | The node does not serve the first block (still syncing, or pruned) | `ERROR STOP MISSING_BLOCK`: use an archive node, or a synced node. |
-| `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `sudo chown -R 1000:1000 ./data` on the host. |
+| `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `chmod a+rwx ./data` on the host, or `sudo chown -R 1000:1000 ./data`, the stricter way. |
 | `--block N` with a block made by another runtime's rules | `ERROR STOP OTHER_RULES`: use a build of that runtime, an earlier or later commit of this repository. |
 | `--block N` with a block that is not final yet | `ERROR STOP BLOCK_NOT_FINAL`: ask for a block up to the finalized head, which the line names. |
 | The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or `tools/bump.sh N` with that spec as N, then rebuild. |
@@ -119,7 +121,7 @@ on the missing file. A runtime upgrade of the chain is not one of them: see the 
 
 | Cause | What the loop does |
 |---|---|
-| The node refuses with HTTP 403 or 429, or answers a request with an RPC error that names a rate limit (as a public archive node does for reads of old blocks, with HTTP 200) | One `ERROR`; it sends no more requests. Fix the node's rate limit, then `docker compose restart native`. |
+| The node refuses with HTTP 403 or 429, or answers a request with an RPC error that names a rate limit (as a public archive node does for reads of old blocks, with HTTP 200) | One `ERROR` that names the fix; it sends no more requests. HTTP 403: if the node is yours, start it with `--rpc-cors=all` too (without that flag a subtensor node takes only requests addressed to localhost). HTTP 429 or a rate limit named in the answer: check the node's rate limit. Then `docker compose restart native`. |
 | The binary gives no usable `version` answer | One `ERROR`; it asks again at every poll and logs one `INFO` line when the binary answers. |
 | The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
 | Reading a block needs more HTTP posts than `MAX_CALLS_PER_BLOCK` | Not stale: that block is skipped, with one `WARN <what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If every block needs more, no file is written, and the health check fails on the file's age (300 s). Raise `MAX_CALLS_PER_BLOCK` (see **Settings**, which also gives the gamma add-on case). |
@@ -129,6 +131,13 @@ A stop signal (`docker compose stop`) ends the loop between two blocks. The bloc
 first, and its posts keep their spacing (`REQUEST_SPACING`, or the 2 s floor of a public endpoint): a
 stop never makes the loop send faster. At that spacing a block can take longer than Docker's 10 s
 grace time; the container is then killed, which loses nothing: every file is written whole or not at all.
+
+After a restart, `status` and the health check judge the last file that is there until the first new
+one is written: with a node that does not answer they can say HEALTHY for up to 300 s, the age at
+which a file counts as stale.
+
+The compose project has a fixed name, `coldev-p3`. A second checkout started on the same host replaces
+the first service without a warning, unless `COMPOSE_PROJECT_NAME` gives it another name.
 
 After a refusal or a binary fault, blocks finalized while the file is stale are never filled in afterwards;
 after a lost node, the missed blocks are read in order when it is back (up to `CATCHUP_MAX_BLOCKS`).

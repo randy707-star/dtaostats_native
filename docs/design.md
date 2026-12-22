@@ -3,8 +3,8 @@
 The loop reads one finalized block, identified by its hash. Call that block H. The native binary
 loads the storage values it needs into memory and runs subtensor's own next-block step. A separate
 forecast starts from a finalized block B and advances the same network: one block at a time (the
-exact engine), or k blocks per step (the fast engine, the loop's default; see the README's "Fast and
-exact"). A file
+exact engine), or k blocks per step (the fast engine, the loop's default; see
+[Fast and exact](forecast.md#fast-and-exact)). A file
 written at H can carry an older forecast, so read its base block (`meta.sim_block`) before comparing
 results.
 
@@ -117,8 +117,8 @@ the state available. Idle work has the block weight left after initialization. T
 out scheduled calls and encrypted transactions waiting for dispatch. A queue that is not empty at
 the starting block limits what can be claimed about end-of-block fields. The model also leaves out
 individual payee splits and new validator activity. Because the seed holds no neuron state, the
-forecast does not model validators going inactive at the activity cutoff (the README's definitions
-list gives the blocks at which they would).
+forecast does not model validators going inactive at the activity cutoff
+(see the activity cutoff under [What is in the file](files.md#what-is-in-the-file)).
 
 ## What happens at a simulated epoch
 
@@ -213,7 +213,8 @@ process stays alive. `meta.stale_reason` gives the cause and `meta.stale_fix` th
 
 A runtime spec change on the chain is not a stale case: the loop keeps writing files, each flagged
 with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `git pull`, then
-`docker compose up -d --build` (see the README's "Logs, and when something goes wrong").
+`docker compose up -d --build` (see
+[Logs, and when something goes wrong](operations.md#logs-and-when-something-goes-wrong)).
 
 `dtaostats-v2.json` carries no stale mark: a kept v2 file shows its age by its `block` and `time`.
 

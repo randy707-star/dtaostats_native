@@ -24,12 +24,14 @@ import socket
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _VERIFY = os.path.join(os.path.dirname(_HERE), "verify")
 if _VERIFY not in sys.path:
     sys.path.insert(0, _VERIFY)
+import config  # noqa: E402  (HOST_GATEWAY, the Docker host's name in the container)
 import verify  # noqa: E402  (the storage-key hash, shared with the offline checker)
 
 AGENT = "dtaostats-native-loop/0.1 (reads at one block hash)"
@@ -125,15 +127,23 @@ def direct_opener():
 
 
 class HttpTransport:
-    """POST one body to the node URL; returns (HTTP status, response bytes). Direct only (direct_opener)."""
+    """POST one body to the node URL; returns (HTTP status, response bytes). Direct only (direct_opener).
+
+    A subtensor node that runs without --rpc-cors=all takes only requests whose Host header names localhost, at
+    the node's own port, and answers HTTP 403 to any other. For a node on the Docker host that is the right
+    name: it is localhost there. So a request to HOST_GATEWAY says localhost with the same port, and the node
+    needs no second flag. A request to any other address names that address, as usual."""
 
     def __init__(self, url, timeout=HTTP_TIMEOUT):
         self.url, self.timeout = url, timeout
         self.opener = direct_opener()
+        self.headers = {"Content-Type": "application/json", "User-Agent": AGENT}
+        at = urllib.parse.urlsplit(url)
+        if at.scheme == "http" and at.hostname == config.HOST_GATEWAY:
+            self.headers["Host"] = "localhost" + ("" if at.port is None else f":{at.port}")
 
     def post(self, body):
-        req = urllib.request.Request(self.url, data=body, method="POST", headers={
-            "Content-Type": "application/json", "User-Agent": AGENT})
+        req = urllib.request.Request(self.url, data=body, method="POST", headers=self.headers)
         try:
             with self.opener.open(req, timeout=self.timeout) as resp:
                 return resp.status, resp.read()

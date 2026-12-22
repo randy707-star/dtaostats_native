@@ -99,12 +99,16 @@ EXIT_STOPPED, EXIT_SETUP, EXIT_NO_FILE, EXIT_RUN_CAP = 0, 2, 3, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
 SPEC_FIX = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
 START_GRACE = 60.0  # seconds from start for the node's first answer; then STOP NODE_UNREACHABLE
-NODE_FIX = "start the node or set NODE_URL (from Docker the host is host.docker.internal)"
+NODE_FIX = ("start the node with --rpc-external and let the firewall pass its port to Docker, or set NODE_URL "
+            "(from Docker the host is host.docker.internal)")
 GATEWAY_FIX = ("the node must listen beyond 127.0.0.1 (subtensor --rpc-external) and the firewall must let the "
                "docker bridge reach port {port}")
 MISSING_FIX = "use an archive node, or a synced node that serves the state of its finalized head"
-DATA_FIX = "make OUT_DIR writable for this user: for the compose service, run sudo chown -R 1000:1000 ./data once"
-REFUSED_FIX = "check the node's rate limit, then restart this process"
+DATA_FIX = ("make OUT_DIR writable for this user: for the compose service, run chmod a+rwx ./data (or sudo chown -R "
+            "1000:1000 ./data) once")
+REFUSED_FIX = "check the node's rate limit"
+FORBIDDEN_FIX = ("if the node is yours, start it with --rpc-cors=all too (without that flag a subtensor node takes "
+                 "only requests addressed to localhost)")
 BIN_FIX = ("point BIN at this build's native binary, one that answers `version` with one JSON line "
            "holding spec_version; the loop asks it again every poll")
 BIN_STALE = "the binary does not answer `version`; no block is read"
@@ -114,6 +118,12 @@ log = logging.getLogger("dtaostats.loop")
 
 class BinUnusable(Exception):
     """BIN does not answer `version` with its runtime spec version."""
+
+
+def refused_fix(err):
+    """What to do about a refusal (seeder.NodeRefused). HTTP 403 is how a subtensor node turns away a request
+    that is not addressed to localhost; the others are rate limits."""
+    return FORBIDDEN_FIX if err.status == 403 else REFUSED_FIX
 
 
 class SetupStop(Exception):
@@ -336,8 +346,8 @@ class Loop:
             log.error("STOP %s", e)
             return EXIT_SETUP
         except seeder.NodeRefused as e:
-            log.error("the node refused requests with %s; block %d is not written; fix: check the node's rate limit",
-                      getattr(e, "what", f"HTTP {e.status}"), n)
+            log.error("the node refused requests with %s; block %d is not written; fix: %s",
+                      getattr(e, "what", f"HTTP {e.status}"), n, refused_fix(e))
             return EXIT_NO_FILE
         except seeder.RunCap as e:
             log.error("STOP RUN_CALL_CAP: %s (posts sent: %d)", e, self.rpc.run_calls)
@@ -403,12 +413,13 @@ class Loop:
     def _refuse(self, err):
         """The node refused us: stop reading for good (until a restart), say so once, and mark the
         latest file stale once so that the health check fails."""
-        what = getattr(err, "what", f"HTTP {err.status}")
+        what, fix = getattr(err, "what", f"HTTP {err.status}"), refused_fix(err)
         self.refused = {"status": err.status}
         self.deferred_refusal = None
-        log.error("the node refused requests with %s; reading has stopped; check the node's rate limit, "
-                  "then restart (NODE_URL=%s)", what, self.endpoint)
-        self._mark_stale(f"the node refused requests with {what}; reading has stopped", REFUSED_FIX)
+        log.error("the node refused requests with %s; reading has stopped; %s, then restart (NODE_URL=%s)",
+                  what, fix, self.endpoint)
+        self._mark_stale(f"the node refused requests with {what}; reading has stopped",
+                         f"{fix}, then restart this process")
 
     def _mark_stale(self, reason, fix):
         """Rewrite the latest file once, its last content marked stale with this reason and fix, so that

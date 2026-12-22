@@ -28,12 +28,12 @@ the `reason` beside it).
 | `liq_price` | `tao_in / alpha_held` for a subnet registered at or before `TaoInRefundDeploymentBlock`, else `tao_in / (alpha_in + alpha_held)` |
 | `root_prop` | As the setting `ROOT_PROP` says |
 | `yield_4wpct` | The forecast's 4-week yield after the price change: `sim.miners_sell.w4.est_yield_pct` (see [The forecast](forecast.md#the-forecast)); the same value as `est_yield_w4_pct` in `dtaostats-v2.json` |
-| `burnpct` | A miner share x `MinerBurned` (setting `BURN_PCT`) |
+| `burnpct` | A miner share x `MinerBurned` (setting `BURN_PCT`). A fraction, not a percent: 0.41 on a subnet that burns all of its miners' emission, where `miner_burn` is 100.0 |
 | `observed` | The pool and subnet at block H: raw rao amounts and fixed-point bits as decimal strings (`*_rao`, `*_bits`), values made from them, and the emission terms of H+1 listed below the table. A value the build does not compute or could not check is left out, with its reason in `meta.native_null_reasons.observed`. |
 | `drain_note` | Only on a subnet whose epoch consensus is Null: the warning that a drain goes to miners, not validators, if no UID holds stake |
 | `next` | The 12 per-subnet counters after the next block's start hook, including any epoch payout in it, as decimal strings |
 | `sim.miners_hold.<h>`, `sim.miners_sell.<h>` | The forecast's `price_drop_pct` and `alpha_yield_pct` at horizon `<h>` (`d1`, `w1` and `w4` by default); the last horizon adds `net_yield_pct` (`miners_hold`) or `est_yield_pct` (`miners_sell`). Where a value is left out, `reason` says why. Absent until the first forecast result exists. |
-| top level | `emission_per_block`, `chain_buy_per_block` and `tao_injected_per_block` (the official page's top line), `dereg_next` and `totals`; `totals` holds the Python program's three sums and this program's own raw numbers, which were top-level keys in earlier versions: `emission_gate_bar` (and `_bits`), `emission_bar_rank`, `block_emission` (and `_rao`); `next` holds the gate bar of H+1; `meta` says how the file was made, with the forecast's start block (`sim_block`), its age (`sim_age_blocks`), `forecast` (above), the settings in force (`choices`) and the stale fields |
+| top level | `emission_per_block`, `chain_buy_per_block` and `tao_injected_per_block` (the official page's top line), `dereg_next` and `totals`; `totals` holds the Python program's three sums and this program's own raw numbers, which were top-level keys in earlier versions: `emission_gate_bar` (and `_bits`), `emission_bar_rank`, `block_emission` (and `_rao`); `next` holds the gate bar of H+1; `meta` says how the file was made, with the forecast's start block (`sim_block`), its age (`sim_age_blocks`), `forecast` (see [The forecast](forecast.md#the-forecast)), the settings in force (`choices`) and the stale fields |
 
 `meta.model_pending` names what this program does not model: `sell_scenario` always (the shared
 schema's fixed object, written as the Python program writes it), `totals.root_sell_tao_per_block`
@@ -221,7 +221,7 @@ Compared with the file that dtaostats.io publishes, one block apart, on all 139 
 |---|---|---|
 | The share starts from | the subnet's moving price | the subnet's moving price |
 | Cut by the subnet's miner burn | no: the chain stopped doing this with runtime 505 | yes |
-| Cut by the part of the pool that was bought recently | yes: the chain does this since runtime 509, at full strength today | no |
+| Cut by the part of the pool that was bought recently | yes: the rule came with runtime 509, switched off; the owners of the chain switched it on later, and it is at full strength today | no |
 
 So in the site's file a subnet that burns its miners' emission gets less TAO than the chain pays
 it, and every other subnet gets more. You can check it in a minute: the chain stores what it paid
@@ -238,7 +238,7 @@ each subnet in the last block in `SubtensorModule.SubnetTaoInEmission` (TAO put 
 This file shows the chain's number as `observed.tao_emission` on each row.
 
 The TAO a pool receives holds its price up, so the difference shows most in a small pool. SN58's
-pool holds 2,556 TAO; 0.001 TAO a block is 205 TAO in four weeks, 8 % of the pool.
+pool holds 2,556 TAO; 0.001 TAO a block is 202 TAO in four weeks, 8 % of the pool.
 
 | 4-week estimate at that block, in percent | This backend | The site's file |
 |---|---|---|

@@ -9,17 +9,20 @@ same machine that serves a recorded block of the main network, one block every 1
 
 | Measured | Result |
 |---|---|
-| Next block, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759, 22 December 2026): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them |
+| Next block, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759, 22 December 2026): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them; one value, the root proportion of a subnet that paid out in that block, is shown and not counted |
 | Next block, in the running service | 9 of 9 comparisons on ten live blocks (9,778,815 to 9,778,824): `meter=139/139` each time |
-| Next block, recorded | 3 of 3 recorded pairs of blocks: all 13 counters bit-equal on all 139 subnets, 4 epoch payouts among them |
-| Fast engine against the exact engine | The largest gap on any of the 139 subnets, block 9,778,360: price drop 0.006 percentage points at 1 day, 0.021 at 1 week, 0.088 at 4 weeks (tables under [Fast and exact](forecast.md#fast-and-exact)) |
+| Next block, recorded | 3 of 3 recorded pairs of blocks: all 13 counters bit-equal on all 139 subnets, 4 epoch payouts among them; one value, the root proportion of a subnet that paid out in that block, is shown and not counted |
+| Fast engine against the exact engine | The largest gap on any of the 139 subnets, block 9,778,360: price drop 0.006 percentage points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks (tables under [Fast and exact](forecast.md#fast-and-exact)) |
 | One forecast on 2 cores, side by side | 11.0 s |
 | One forecast on one core, one after the other | 21.3 s |
 | Exact engine, one scenario to 4 weeks | 1 h 48 min on one core |
 | Start to the first complete file, image already built | 12.5 s after `docker compose up -d` on 2 cores, 22.8 s on one core: almost all of it is the first forecast |
 | Node use | 12 HTTP posts for a block, one more when a forecast starts; 10.5 MB a block |
 | Cold build, base images already pulled | 11 minutes with 4 compile jobs, the download of the crates included |
-| Tests | 425 Python and shell tests with the network cut, 79 Rust tests, all pass |
+| Tests | 427 Python and shell tests with the network cut, 79 Rust tests, all pass |
+| Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), replayed from kept answers of a main-network node, one block every 30 s, default settings, 2 cores: 14 pairs of forecasts one block apart, 1,946 changes of a subnet's 4-week estimate (`yield_4wpct`). With no payout and no trade in between, 1,751 of them: 0.00003 percentage points in the median, 0.00087 at 9 of 10, 0.12 at most. With a trade in the subnet's pool, 195 of them: 0.00017 in the median, 0.20 at most, after a trade of 1 % of the pool. |
+| Build from a clean checkout on a second server, 4 cores, the base images already there | The names it asked the resolver for: github.com, index.crates.io, static.crates.io, registry-1.docker.io and auth.docker.io. The binary came out byte-equal to the first server's. The first file came 15.7 s after the start; the first forecast took 14.7 s beside another build. |
+| An earlier commit of this backend, the rules of that day | Block 9,693,197 (10 December 2026), steps of 360 blocks: 4-week estimate of SN58 -33.23 |
 
 Not in this version:
 

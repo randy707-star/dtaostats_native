@@ -133,7 +133,7 @@ below include this difference.
 It also has no branch on the epoch consensus: a subnet whose `SubnetEpochConsensus` is Null is
 drained by the same rule as a Yuma subnet, so the chain's non-Yuma epoch rules are not modelled
 (`meta.fast.left_out` says so too). The tables below include that difference: the 11 Null-consensus
-subnets of that block are within 0.017 percentage points of price drop at 1 day and 1 week and within 0.09
+subnets of that block are within 0.017 percentage points of price drop at 1 day and 1 week and within 0.10
 at 4 weeks, and within 0.35 % relative of alpha yield.
 
 **The step-1 pin.** `tests/simulate_fast.rs` runs both scenarios from recorded block 9,778,360
@@ -145,7 +145,7 @@ is a tolerance, not a byte match.
 day 12, then of 1,800. A long step goes wrong in two places. When a price has just moved, the chain's
 moving price is far behind it, and the emissions follow the moving price: so the first day has the
 shortest steps. And when all miners sell, the chain stops paying root on one day of the run (day 9 today):
-a long step puts that day wrong, and with it the 4-week price of a few small subnets, by up to 0.77 points
+a long step puts that day wrong, and with it the 4-week price of a few small subnets, by up to 0.81 points
 at `1800`. So the steps stay short up to day 12. After that a long step costs little. The default is the
 most exact choice we found that finishes within one block time on 2 cores. The table gives the cost of each
 choice and its distance from the
@@ -155,14 +155,11 @@ median and the largest.
 
 | `FORECAST_STEP` | Time, one scenario, one core | 1 day: price | 1 week: price | 4 weeks: price | 1 day: yield, % | 1 week: yield, % | 4 weeks: yield, % |
 |---|---|---|---|---|---|---|---|
-| `1800` | 3.2 s | 0.0003 / 0.071 | 0.0044 / 0.245 | 0.022 / 0.770 | 0.0005 / 3.59 | 0.0005 / 2.22 | 0.0006 / 0.684 |
-| `360` | 14.8 s | 0.0001 / 0.0056 | 0.0008 / 0.034 | 0.0041 / 0.197 | 0.0001 / 0.941 | 0.0001 / 0.475 | 0.0001 / 0.129 |
-| `60:7200,240:86400,1800` (default) | 11.0 s | 0.0001 / 0.0064 | 0.0006 / 0.021 | 0.0036 / 0.088 | 0.0000 / 0.169 | 0.0001 / 0.323 | 0.0004 / 0.168 |
-| `60` | 45.6 s | 0.0001 / 0.0064 | 0.0007 / 0.011 | 0.0006 / 0.025 | 0.0000 / 0.169 | 0.0000 / 0.095 | 0.0000 / 0.015 |
-| `20` | 118.3 s | 0.0001 / 0.0070 | 0.0008 / 0.0095 | - | 0.0000 / 0.050 | 0.0000 / 0.028 | - |
-
-The two 4-week columns, and the last line of the table further below, are measured against steps of 20 blocks,
-which are within 0.01 percentage points of the exact engine at 1 day and at 1 week.
+| `1800` | 3.2 s | 0.0003 / 0.071 | 0.0044 / 0.245 | 0.020 / 0.809 | 0.0005 / 3.59 | 0.0005 / 2.22 | 0.0007 / 0.702 |
+| `360` | 14.8 s | 0.0001 / 0.0056 | 0.0008 / 0.034 | 0.0026 / 0.236 | 0.0001 / 0.941 | 0.0001 / 0.475 | 0.0001 / 0.149 |
+| `60:7200,240:86400,1800` (default) | 11.0 s | 0.0001 / 0.0064 | 0.0006 / 0.021 | 0.0029 / 0.099 | 0.0000 / 0.169 | 0.0001 / 0.323 | 0.0004 / 0.169 |
+| `60` | 45.6 s | 0.0001 / 0.0064 | 0.0007 / 0.011 | 0.0023 / 0.064 | 0.0000 / 0.169 | 0.0000 / 0.095 | 0.0000 / 0.035 |
+| `20` | 118.3 s | 0.0001 / 0.0070 | 0.0008 / 0.0095 | 0.0027 / 0.039 | 0.0000 / 0.050 | 0.0000 / 0.028 | 0.0000 / 0.020 |
 
 A crash shows it best. Block 9,632,036 was recorded 148 blocks after subnet 35 had lost 71 % of its
 price (at runtime 497; the 601 runtime runs it here). The price drop of that subnet in `miners_hold`,
@@ -186,7 +183,7 @@ largest gap; the 4-week yield is `net_yield_pct` for `miners_hold` and `est_yiel
 | `miners_hold` | 4 weeks | 0.0009 / 0.088 (SN110) | 0.0003 / 0.244 (SN3) | 0.0009 / 0.090 (SN110) |
 | `miners_sell` | 1 day | 0.0001 / 0.0064 (SN141) | 0.0000 / 0.169 (SN66) |  |
 | `miners_sell` | 1 week | 0.0006 / 0.021 (SN130) | 0.0001 / 0.323 (SN3) |  |
-| `miners_sell` | 4 weeks | 0.0036 / 0.088 (SN116) | 0.0004 / 0.168 (SN3) | 0.0038 / 0.091 (SN116) |
+| `miners_sell` | 4 weeks | 0.0029 / 0.099 (SN116) | 0.0004 / 0.169 (SN131) | 0.0030 / 0.103 (SN116) |
 
 From one block to the next the numbers hold still: from blocks 9,778,360 and 9,778,362 the price drops of
 `miners_sell` differ by at most 0.015 percentage points at 1 day, 0.032 at 1 week and 0.019 at 4 weeks, on one

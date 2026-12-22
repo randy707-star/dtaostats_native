@@ -1937,12 +1937,14 @@ class OneBlock(unittest.TestCase):
     def test_a_node_that_refuses_ends_the_run_with_one_line_and_no_file(self):
         seed = golden_seed("golden2")
         B = seed["block"]
-        code, h = self.one(fake_node.chain_from_seed(seed, 2), B,
-                           fail=lambda n, post: (429, b"too many requests") if n >= 5 else None)
-        self.assertEqual(code, loop.EXIT_NO_FILE)
-        self.assertEqual(h.capture.lines("ERROR"), [
-            f"the node refused requests with HTTP 429; block {B} is not written; fix: check the node's rate limit"])
-        self.assertEqual((h.block_files(), h.capture.lines("WARN")), ([], []))
+        for status, fix in ((429, loop.REFUSED_FIX), (403, loop.FORBIDDEN_FIX)):
+            with self.subTest(status=status):
+                code, h = self.one(fake_node.chain_from_seed(seed, 2), B,
+                                   fail=lambda n, post, s=status: (s, b"no") if n >= 5 else None)
+                self.assertEqual(code, loop.EXIT_NO_FILE)
+                self.assertEqual(h.capture.lines("ERROR"), [
+                    f"the node refused requests with HTTP {status}; block {B} is not written; fix: {fix}"])
+                self.assertEqual((h.block_files(), h.capture.lines("WARN")), ([], []))
 
     def test_the_option_names_the_folder_and_takes_a_block_number_only(self):
         cfg = loop.settings(["--block", "9778824"], {"OUT_DIR": "/data"})
@@ -2412,13 +2414,14 @@ class NodeErrors(unittest.TestCase):
                 self.assertEqual(h.loop.run(), loop.EXIT_STOPPED)  # it ran on until the stop signal
                 self.assertEqual(len(h.node.posts), 6)
                 self.assertEqual(after, [3.0] * 4)  # four more polls, with no node call
+                fix = {403: loop.FORBIDDEN_FIX, 429: loop.REFUSED_FIX}[status]
                 self.assertEqual(h.capture.lines("ERROR"), [
-                    f"the node refused requests with HTTP {status}; reading has stopped; check the node's rate "
-                    f"limit, then restart (NODE_URL={config.redact(h.cfg.node_url)})"])
+                    f"the node refused requests with HTTP {status}; reading has stopped; {fix}, then restart "
+                    f"(NODE_URL={config.redact(h.cfg.node_url)})"])
                 doc, _ = check_file(self, os.path.join(h.out, "dtaostats.json"))
                 meta = doc["meta"]
                 self.assertEqual((meta["stale"], meta["stale_since"], meta["stale_fix"], meta["stale_reason"]),
-                                 (True, B + 1, loop.REFUSED_FIX,
+                                 (True, B + 1, f"{fix}, then restart this process",
                                   f"the node refused requests with HTTP {status}; reading has stopped"))
                 self.assertEqual((doc["block"], len([k for k in doc if k.startswith("sn")])), (B, 128))
                 self.assertEqual(h.block_files(), [f"dtaostats-{B}.json"])
@@ -2427,6 +2430,14 @@ class NodeErrors(unittest.TestCase):
                                    capture_output=True, text=True, timeout=30)
                 self.assertEqual(p.returncode, 1, p.stdout)
                 self.assertIn(f"HTTP {status}", p.stdout)
+
+    def test_the_fix_of_a_refusal_names_the_node_flag_for_403_and_the_rate_limit_for_the_rest(self):
+        said = {status: loop.refused_fix(seeder.NodeRefused(status, None)) for status in (403, 429)}
+        said[200] = loop.refused_fix(seeder.NodeRefused(200, None, "work rate limit exceeded"))
+        self.assertEqual(said, {
+            403: "if the node is yours, start it with --rpc-cors=all too (without that flag a subtensor node takes "
+                 "only requests addressed to localhost)",
+            429: "check the node's rate limit", 200: "check the node's rate limit"})
 
     def test_a_refusal_during_a_catch_up_ends_it_at_once(self):
         seed = golden_seed("golden2")
@@ -4582,7 +4593,7 @@ class Trap:
     answers it with one status, plus a Location header when one is given."""
 
     def __init__(self, test, status=200, location=None):
-        self.requests = []
+        self.requests, self.hosts = [], []  # hosts: every request's Host headers, a list each
         trap = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -4591,6 +4602,7 @@ class Trap:
                 if n:
                     self.rfile.read(n)
                 trap.requests.append((self.command, self.path))
+                trap.hosts.append(self.headers.get_all("Host"))
                 self.send_response(status)
                 if location:
                     self.send_header("Location", location)
@@ -4670,6 +4682,22 @@ class CommandLine(unittest.TestCase):
         except urllib.error.HTTPError:
             pass
         self.assertEqual(len(proxy.requests), 1)
+
+    def test_a_request_to_the_docker_host_is_addressed_to_localhost_and_any_other_to_its_own_host(self):
+        # A subtensor node without --rpc-cors=all takes only requests addressed to localhost, at its own port. Every
+        # name stands for this namespace's loopback here, so no name is looked up anywhere.
+        node, real = Trap(self), socket.getaddrinfo
+        with mock.patch.object(socket, "getaddrinfo", lambda host, *a, **k: real(config.LOOPBACK, *a, **k)):
+            for host, said in ((config.HOST_GATEWAY, "localhost"), ("node.invalid", "node.invalid"),
+                               (config.LOOPBACK, config.LOOPBACK)):
+                with self.subTest(host=host):
+                    self.assertEqual(seeder.HttpTransport("http" + ":" + "//" + f"{host}:{node.port}").post(b"{}"),
+                                     (200, b"{}"))
+                    self.assertEqual(node.hosts[-1], [f"{said}:{node.port}"])  # one Host header, not two
+        self.assertEqual(len(node.requests), 3)
+        # the default node, as the settings give it; and a TLS address, whose name must stay as it is
+        self.assertEqual(seeder.HttpTransport(config.load({}).node_url).headers["Host"], "localhost:9944")
+        self.assertNotIn("Host", seeder.HttpTransport("https" + ":" + "//" + f"{config.HOST_GATEWAY}:443").headers)
 
     def test_a_redirect_is_an_error_and_is_not_followed(self):
         target = Trap(self)

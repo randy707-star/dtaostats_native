@@ -1,7 +1,7 @@
 """The mirrored-code check of tools/bump.sh (step b): subtensor functions that this crate rebuilds.
 
 src/ff.rs (and the root sale's writes in src/sim.rs) rebuild some of subtensor's own functions
-instead of calling them: the pieces the README's src/ff.rs row names. A new release can change one
+instead of calling them: the pieces the src/ff.rs row of docs/upgrade.md names. A new release can change one
 of them while every storage declaration stays the same, and the forecast would then go on
 computing the old rule without a sign. tools/bump/mirror.txt names each rebuilt function: its file
 in subtensor's tree, its name (and, when the name is not unique in that file, the impl it is in),

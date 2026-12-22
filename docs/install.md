@@ -6,13 +6,13 @@ Part of the [dtaostats native backend](../README.md).
 
 | | |
 |---|---|
-| Node | `host.docker.internal:9944` as a ws address (written out in step 1 of the [front page](../README.md#start-in-3-steps)): your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node, `--rpc-external`, with port 9944 closed to the outside by your firewall. `0:9944` works: the tool tries it, then your server through `host.docker.internal`. Use your own node: it is the default. The main network's public entrypoint or archive host cannot keep up with the chain: the loop waits 2 s between posts to it, a block takes 12 or 13 posts, and it refuses after a number of reads. See **Keeping up** under [For the owners](operations.md#for-the-owners-refresh-node-use-install-logs). |
+| Node | `host.docker.internal:9944` as a ws address (written out in step 1 of the [front page](../README.md#start-in-3-steps)): your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node on the Docker host, `--rpc-external`, with port 9944 closed to the outside by your firewall. A node under any other address (another machine, another container by its name, or a port that Docker or a proxy maps onto the node's own port) also needs `--rpc-cors=all`: without that flag a subtensor node takes only requests addressed to localhost and answers the rest with HTTP 403. `0:9944` works: the tool tries it, then your server through `host.docker.internal`. Use your own node: it is the default. The main network's public entrypoint or archive host cannot keep up with the chain: the loop waits 2 s between posts to it, a block takes 12 or 13 posts, and it refuses after a number of reads. See **Keeping up** under [For the owners](operations.md#for-the-owners-refresh-node-use-install-logs). |
 | Port | 9944, in one place: the `NODE_URL` line of `docker-compose.yml` (that line also takes `NODE_URL` from your shell or from an `.env` file beside it, when set). It takes `host:port` or an http, https, ws or wss address. The service publishes no port. |
 | Build downloads | A first build downloads the two base images from Docker Hub (registry-1.docker.io, production.cloudfront.docker.com and auth.docker.io): `rust` (1,538 MB) and `python:3.12-slim` (120 MB), each pinned by its digest in the `Dockerfile`. The build then downloads the git dependencies from github.com (named in `Cargo.lock`) and the crates from index.crates.io and static.crates.io, cargo's default registry. |
 | Needs | A Linux host with Docker 20.10 or later (for `host-gateway`) and Compose v2. Keep about 8 GB of memory free for the build. The running service is limited to 2 GiB and used up to 146 MB in our runs. |
 | Run | `docker compose up -d --build`. Use `--build` every time, also after a `git pull`: a plain `docker compose up -d` keeps the image it built before, with the old binary and the old loop. |
 | One block | `docker compose run --rm native --block <N>` reads block N, makes the forecast from it, writes the files into `./data/block-<N>`, prints one line with the path and ends: 12.3 s in our run. A running service keeps its own files. See [One block](#one-block). |
-| Files | In `./data` beside `docker-compose.yml`, mounted at `/data`: `dtaostats-v2.json` (the new shape: per subnet the 4-week estimated yield `est_yield_w4_pct` and its price impact, no null; see [The v2 file](files.md#the-v2-file-dtaostats-v2json)), `dtaostats.json`, `dtaostats.csv` and `blocks/`. The service runs as uid 1000, gid 1000: run `sudo chown -R 1000:1000 ./data` once after the clone. |
+| Files | In `./data` beside `docker-compose.yml`, mounted at `/data`: `dtaostats-v2.json` (the new shape: per subnet the 4-week estimated yield `est_yield_w4_pct` and its price impact, no null; see [The v2 file](files.md#the-v2-file-dtaostats-v2json)), `dtaostats.json`, `dtaostats.csv` and `blocks/`. The service runs as uid 1000, gid 1000: if `id -u` does not print 1000, run `chmod a+rwx ./data` once after the clone, or `sudo chown -R 1000:1000 ./data`, the stricter way. |
 | After the build | The loop sends requests only to `NODE_URL`. The binary has no network code. At start the node must answer within 60 s and serve the first block, else one `ERROR STOP` line names the fix and the service exits (code 2). Later, a lost node gives one `WARN NODE_UNREACHABLE` line, retries with a backoff of at most 60 s, and one `INFO NODE_BACK` line when blocks come again. |
 | Forecast | The fast engine, both scenarios, with small steps near the start: 60 blocks for the first day, 240 up to day 12, then 1,800 (`FORECAST_STEP`). One forecast takes 11 s on 2 cores and 21 s on one core, beside the block reads, so the forecast in a block's file is 1 or 2 blocks old. Steps of 60 for the whole run, `FORECAST_STEP=60`, come closer to the exact engine and take four times as long: see [Fast and exact](forecast.md#fast-and-exact). The first file waits for the first complete forecast. |
 | Verify | `FORECAST_STEP=1 docker compose up -d` runs the exact engine instead: every block through the runtime's whole block hook. `SKIP_WASM_BUILD=1 cargo test --release --locked --test simulate_fast` checks the fast engine at step 1 against the exact engine over 720 blocks, for both scenarios: price drop within 0.05 percentage points, alpha yield within 0.001 % relative. This pins a tolerance, not bytes. |
@@ -76,7 +76,7 @@ docker compose run --rm native --block 9778824
 
 This reads that one block at its own hash, makes the forecast from it and writes `dtaostats.json`,
 `dtaostats-v2.json` and `dtaostats.csv` into `./data/block-9778824`. Then it ends, 12.3 s after
-the command in our run on 8 cores. The numbers are the ones the service writes for that block. The last line
+the command in our run on 8 cores. The numbers are the ones the service writes for that block, except the forecast: here it starts from this very block, in the service it is 1 to 3 blocks older. The last line
 names the file:
 
 ```text
@@ -88,8 +88,9 @@ files of a running service, so both can run side by side. The node must still ho
 the state of that block: a full node does for the newest blocks, an archive node for all. A block made by
 the rules of another runtime is refused with one line that names both, and no file is written:
 `ERROR STOP OTHER_RULES: block <N> was made by the rules of runtime <A>, this build holds the rules of
-runtime <B>`. The exit code is 0 when the file is written, 3 when the node did not give the block, 2 for a
-setting or a block this build cannot take.
+runtime <B>`. The exit code is 0 when the file is written; 2 for a wrong setting, no answer from the node at the
+start, a block the node does not hold, a block that is not final yet or a block of another runtime;
+3 when the node refused or failed while the block was being read; 4 when `MAX_CALLS` was reached.
 
 ## Settings
 
@@ -125,7 +126,8 @@ shows it restarting and the line repeats until the value is fixed.
 `--no-sim` win over the environment. `CARGO_JOBS`, set in the shell, limits the parallel compile jobs of the build.
 
 The loop also reads the six model settings `ALPHA_OUT`, `ALPHA_HELD`, `ALPHA_BURNED`,
-`ROOT_PROP`, `BURN_PCT` and `YIELD_BASE`, described above. Compose passes them the same way. Run
+`ROOT_PROP`, `BURN_PCT` and `YIELD_BASE`, each with its values under
+[The six model settings](forecast.md#the-six-model-settings). Compose passes them the same way. Run
 by hand, the options `--alpha-out` to `--yield-base` win over the environment. `ROOT_SELL` and
 `MINER_SELL` are no longer read: set, they stop the start (see
 [The six model settings](forecast.md#the-six-model-settings)).

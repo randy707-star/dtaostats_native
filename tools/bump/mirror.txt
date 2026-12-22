@@ -1,5 +1,5 @@
 # The subtensor functions that src/ff.rs, src/emission.rs and src/sim.rs rebuild instead of calling: every
-# piece the README names ("Where the chain logic is"), and the 2 per-block drivers whose order FastRun::step
+# piece docs/upgrade.md names ("Where the chain logic is"), and the 2 per-block drivers whose order FastRun::step
 # re-creates (block_step_for and run_coinbase_for: ff.rs calls neither, so a step a release adds to a block,
 # or a new order, changes their bodies). tools/bump.sh step b hashes each one at the new release
 # (tools/bump/mirror.py check) and stops if one changed or is gone.

@@ -20,7 +20,9 @@ services:
       # THE NODE: change the address or the port here. host:port, or an http, https, ws or wss address.
       # The default is the node's RPC port 9944 on the Docker host, by the name extra_hosts maps (above).
       # The node must listen where the container reaches it, not on 127.0.0.1 only (for a subtensor
-      # node: --rpc-external, with the port closed to the outside by the host's firewall).
+      # node: --rpc-external, with the port closed to the outside by the host's firewall). A subtensor
+      # node under any other address, such as one on another machine, needs --rpc-cors=all too: without
+      # that flag it takes only requests addressed to localhost.
       NODE_URL: ${NODE_URL:-ws://host.docker.internal:9944}
       # Every other setting of tools/loop/config.py, then its eight modelling choices, in its order
       # there, each passed in only when set in the shell or an .env file; otherwise the loop's own
@@ -66,7 +68,7 @@ services:
       YIELD_BASE:
     volumes:
       # ./data beside this file (the clone holds data/.gitkeep). The service runs as uid 1000, gid 1000:
-      # on the host, run sudo chown -R 1000:1000 ./data once.
+      # if id -u does not print 1000 on the host, run chmod a+rwx ./data once (or sudo chown -R 1000:1000 ./data).
       - ./data:/data
     read_only: true  # the loop writes only to /data (./data on the host), and to /tmp in memory
     tmpfs:
