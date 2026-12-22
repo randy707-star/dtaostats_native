@@ -218,7 +218,7 @@ fi
 # the lock when there is one.
 container() {
   local tag=$1 dir=$2 rc; shift 2
-  # B3 K3: no --rm (no removal of any kind); each container keeps its unique name and can be removed by a person.
+  # no --rm (no removal of any kind); each container keeps its unique name and can be removed by a person.
   local args=(run --name "coldev-p3-bump-$tag-$$" --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM"
     --user "$IDS" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/work/target
     -e "CARGO_BUILD_JOBS=${CPUS%.*}" -e SKIP_WASM_BUILD=1)
@@ -285,7 +285,7 @@ if [ -d "$WD/before" ]; then
     || stop "$WD/before/ holds the Cargo.toml and Cargo.lock from an earlier bump to this commit, and ours differ from them. After a bump to this commit that finished, that is expected and nothing is left to do (remove $WD to run it again). Otherwise copy those files back, or remove $WD, then run again; before/ is never overwritten"
   echo "BUMP NOTE kept $WD/before/ from an earlier run (it equals our Cargo.toml and Cargo.lock)"
 fi
-# B3 K3: no rm here (team rule: no rm on a variable target). Everything in the work folder except before/ and
+# No rm here (never one on a target that is a variable). Everything in the work folder except before/ and
 # earlier-*/ (an earlier run's outputs, and any other file found there) moves aside by mv, all into ONE new folder
 # earlier-<UTC time>-<pid>/ beside before/ (a person may remove it). Nothing is removed. The folder is made by a
 # plain mkdir (no -p): it fails if the folder exists, so nothing is ever merged into an older one.
@@ -325,7 +325,7 @@ NEW_SPEC=$(sed -n 's/^[[:space:]]*spec_version:[[:space:]]*\([0-9_]*\),.*/\1/p' 
 [ -n "$NEW_SPEC" ] || stop "no spec_version in runtime/src/lib.rs at $SHA"
 [ -z "$TAGN" ] || [ "$NEW_SPEC" = "$TAGN" ] \
   || stop "tag v$TAGN is commit ${SHA:0:12}, whose runtime/src/lib.rs says spec_version $NEW_SPEC, not $TAGN; pass the commit instead"
-# B3 C1: each crate we vendor must be the one subtensor's Cargo.lock takes, else our [patch] would put
+# Each crate we vendor must be the one subtensor's Cargo.lock takes, else our [patch] would put
 # our copy in place of another revision unseen, or patch nothing.
 for VM in vendor/*/VENDORED.md; do
   [ -f "$VM" ] || continue
@@ -401,7 +401,7 @@ py "$HERE/manifest.py" trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.t
   --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --out "$WD/trial/Cargo.toml" > "$WD/trial-manifest.log" 2>&1 || stop "the trial manifest could not be written: $(last "$WD/trial-manifest.log")"
 printf 'fn main() {}\n' > "$WD/trial/src/main.rs"
-# B3 C1: a [patch] path entry of ours (vendor/...) is relative to the manifest. The trial's manifest sits 4
+# A [patch] path entry of ours (vendor/...) is relative to the manifest. The trial's manifest sits 4
 # levels below ours, so its vendor is a relative link to ours (the same inside the container's /work).
 if [ -d vendor ]; then
   ln -s ../../../../vendor "$WD/trial/vendor" || stop "cannot link $WD/trial/vendor to our vendor/"
@@ -428,7 +428,7 @@ container lock . cargo fetch > "$WD/lock-fetch.log" 2>&1 \
 WAITS="$WAITS d=$(waited "$WD/lock-fetch.log")"
 py "$HERE/manifest.py" unused Cargo.lock > "$WD/lock-unused.log" 2>&1 \
   || stop "the new Cargo.lock still lists unused patch entries: $(grep -c '^UNUSED ' "$WD/lock-unused.log") (see $WD/lock-unused.log)"
-# B3 fork pin (cm 16:10Z): each package that depends on one of subtensor's "-subtensor" forks in subtensor's
+# The fork pin: each package that depends on one of subtensor's "-subtensor" forks in subtensor's
 # Cargo.lock must depend on that fork version in ours too; a miss (cargo took another version of the name) stops
 # here with one "ERROR STOP BUMP_FORK_PIN <name>: ..." line per name, before any build.
 py "$HERE/manifest.py" forkcheck --upstream-lock "$WD/subtensor-Cargo.lock" Cargo.lock > "$WD/forkcheck.log" 2>&1; frc=$?

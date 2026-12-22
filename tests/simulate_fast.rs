@@ -1,4 +1,4 @@
-//! The fast engine (--engine fast, src/ff.rs) on the recorded golden-2 fixture, run on the built
+//! The fast engine (--engine fast, src/ff.rs) on a recorded block of subtensor 601 (golden601a), run on the built
 //! binary:
 //! - at --step 1 it follows the exact engine (the runtime's whole block hook, every block) within
 //!   a stated tolerance, for both forecast scenarios, over 720 blocks;
@@ -6,7 +6,9 @@
 //!   at every horizon, and the meta names the engine and the step;
 //! - every step that holds a block of the emission gate bar's grid (a multiple of 360) reads its
 //!   terms there, so the bar is refreshed as the chain refreshes it, also when the steps start off
-//!   that grid (golden-2's block + 1 is 89 past a multiple of 360).
+//!   that grid (the fixture's block + 1 is 41 past a multiple of 360);
+//! - with finer steps near the start (--step 20:100,50:200,90) each part runs at its own step, cut at
+//!   its end and at the horizons.
 //! Writes only under cargo's temporary directory for tests.
 
 mod common;
@@ -18,11 +20,11 @@ use std::process::Command;
 const BIN: &str = env!("CARGO_BIN_EXE_dtaostats-native-s3");
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden2").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden601a").join(name)
 }
 
 fn fixture_spec() -> String {
-    let seed: serde_json::Value = serde_json::from_slice(&fs::read(fixture("seed-9631888.json")).unwrap()).unwrap();
+    let seed: serde_json::Value = serde_json::from_slice(&fs::read(fixture("seed-9778360.json")).unwrap()).unwrap();
     seed["spec_version"].as_u64().expect("the fixture's spec_version").to_string()
 }
 
@@ -31,7 +33,7 @@ fn run(out: &Path, extra: &[&str]) -> (serde_json::Value, String) {
     fs::create_dir_all(out).unwrap();
     let o = Command::new(BIN)
         .arg("simulate")
-        .arg(fixture("seed-9631888.json"))
+        .arg(fixture("seed-9778360.json"))
         .arg(fixture("decls.txt"))
         .arg(out)
         .args(["--label", "f"])
@@ -52,7 +54,7 @@ fn k1_follows_exact(scenario: &str) {
     fast_args.extend_from_slice(&["--engine", "fast", "--step", "1"]);
     let (fast, out) = run(&d.join("fast"), &fast_args);
     assert!(out.contains("engine=fast"), "{out}");
-    // At step 1 every block is its own step: the bar's grid blocks in (9631888, 9632608] are 2.
+    // At step 1 every block is its own step: the bar's grid blocks in (9778360, 9779080] are 2.
     assert_eq!(fast["meta"]["fast"]["gate_bar_reads"].as_u64(), Some(2), "{}", fast["meta"]["fast"]);
     assert_eq!((fast["meta"]["engine"].as_str(), fast["meta"]["step_k"].as_u64()), (Some("fast"), Some(1)));
     // The k = 1 bar and the cell compare: tests/common/mod.rs (the flag-off fixture uses them too).
@@ -71,6 +73,17 @@ fn fast_step_1_follows_the_exact_engine_miners_sell() {
 }
 
 #[test]
+fn finer_steps_near_the_start_run_as_written() {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("simulate-fast-plan");
+    let (v, out) = run(&d, &["--blocks", "400", "--horizons", "130,400", "--scenario", "root", "--engine", "fast", "--step", "20:100,50:200,90"]);
+    assert!(out.contains("engine=fast step=20:100,50:200,90 steps=11 "), "{out}");
+    assert_eq!((v["meta"]["step_k"].as_u64(), v["meta"]["step_plan"].as_str()), (Some(90), Some("20:100,50:200,90")));
+    let csv = fs::read_to_string(d.join("sim-f-blocks.csv")).unwrap();
+    let steps: Vec<u32> = csv.lines().skip(1).map(|l| l.split(',').nth(1).unwrap().parse().unwrap()).collect();
+    assert_eq!(steps, [20, 20, 20, 20, 20, 30, 50, 20, 90, 90, 20]);
+}
+
+#[test]
 fn fast_default_step_writes_every_cell_at_every_horizon() {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("simulate-fast-default");
     let (v, out) = run(&d, &["--blocks", "7200", "--horizons", "3600,7200", "--scenario", "root-miner", "--engine", "fast"]);
@@ -79,7 +92,7 @@ fn fast_default_step_writes_every_cell_at_every_horizon() {
     assert_eq!((m["engine"].as_str(), m["step_k"].as_u64(), m["complete"].as_bool()), (Some("fast"), Some(360), Some(true)), "{m}");
     let f = &m["fast"];
     assert_eq!(f["steps"].as_u64(), Some(20), "{f}");
-    // 20 steps of 360 blocks from block 9631889: each holds exactly one multiple of 360.
+    // 20 steps of 360 blocks from block 9778361: each holds exactly one multiple of 360.
     assert_eq!(f["gate_bar_reads"].as_u64(), Some(20), "{f}");
     assert!(f["epochs_drained"].as_u64().unwrap() > 0, "{f}");
     assert!(f["miner_lots_sold"].as_u64().unwrap() > 0 && f["root_lots_sold"].as_u64().unwrap() > 0, "{f}");

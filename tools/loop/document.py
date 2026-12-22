@@ -1,15 +1,17 @@
 """The per-block JSON: its rows and groups, its meta, and the atomic writes of its two files.
 
-Layout (keys in this order; groups and meta in a fixed order too, so the bytes are deterministic):
+Layout (keys in this order; groups and meta in a fixed order too, so the bytes are deterministic). A key
+without a value is None in the document built here and left out of the file (file_bytes):
   time            when the file was written (seconds since 1970, UTC)
   block           block number H
   sn<netuid>      one row per started non-root subnet, in ascending price (then netuid), as today:
                     today's keys (legacy.LEGACY_KEYS) first, in today's order, as the modelling choices count them
                       (legacy.py; config.CHOICES);
                     observed: the Python program's observed keys at H, in its order (legacy.py);
-                      the ones this build does not compute are null with their reason; gate and
-                      gate_bits only where that program writes them (legacy.demand_shares);
-                    drain_note: the note on a subnet whose epoch consensus is Null, else null;
+                      the ones this build does not compute are left out, with their reason in
+                      meta.native_null_reasons; gate and gate_bits only where that program writes them
+                      (legacy.demand_shares);
+                    drain_note: the note, only on a subnet whose epoch consensus is Null;
                     next: the 12 per-subnet counters of H+1 from the replay, raw decimal strings;
                     sim: <scenario>.<horizon> from the newest simulation result, when there is one
                       and it is not stale; every row carries the same run, or no row does;
@@ -19,7 +21,7 @@ Layout (keys in this order; groups and meta in a fixed order too, so the bytes a
                   totals also holds the gate bar, the bar rank and the block emission in rao
   next            the global counter of H+1 from the replay: EmissionGateBar (raw bits as a string)
   meta            how the file was made (build_meta), the choices of the run in meta.choices,
-                  the subnets flagged root-only (4b) in meta.root_only.
+                  the subnets flagged root-only in meta.root_only.
 The same bytes go to blocks/dtaostats-<block>.json and to dtaostats.json.
 """
 import csv
@@ -45,8 +47,6 @@ SUB = "SubtensorModule"
 # The row key for a Null-consensus subnet, kept in this one constant: its name may still change.
 DRAIN_NOTE_KEY = "drain_note"
 DRAIN_NOTE = "null consensus: if no UID holds stake, this drain goes to miners, not validators"
-# Why drain_note is null on a row (the Python program writes null there too).
-NO_DRAIN_NOTE = "the subnet's epoch consensus at H (SubtensorModule.SubnetEpochConsensus) is Yuma, not Null"
 SIM_STALE_BLOCKS = 21_600  # rows drop a simulation older than this (3 days of blocks)
 # meta.alpha_held_source by ALPHA_HELD, in the Python program's words.
 ALPHA_HELD_SOURCE = {
@@ -57,7 +57,7 @@ ALPHA_HELD_SOURCE = {
 }
 # meta.sell_scenario: the fixed object of the shared schema, in the Python program's words. This program does
 # not run every scenario it names (its forecast has no scenario without a sale), so meta.model_pending always
-# lists sell_scenario, and yield_4wpct while some row has it null.
+# lists sell_scenario, and yield_4wpct while some row has no value for it.
 SELL_SCENARIO = {"yield_4wpct": "root_miner", "new_default": "none"}
 NOT_REACHED = "not reached yet"
 # The forecast (SIM_CMD empty, forecast.py): the simulate scenario -> the forecast name, in the forecast's
@@ -65,11 +65,16 @@ NOT_REACHED = "not reached yet"
 FORECAST_NAMES = {"root": "miners_hold", "root-miner": "miners_sell"}
 FORECAST_ORDER = ("miners_hold", "miners_sell")
 FORECAST_YIELD = {"miners_hold": "net_yield_pct", "miners_sell": "est_yield_pct"}
+# A horizon's key in the file and in the CSV's column names: the owner's rule is that no key starts with a
+# digit, so that `jq .sn1.sim.miners_sell.w4` works. The simulation's own result keeps the block counts.
+HORIZON_NAMES = {7200: "d1", 50400: "w1", 201600: "w4"}  # 1 day, 1 week, 4 weeks; any other: b<blocks>
 # The legacy yield_4wpct (the site's est_yield_per_4week%) is read from the row's forecast cell at 4 weeks.
-FOUR_WEEKS = "201600"
-NO_OBSERVED_4W = "the row's observed 4-week yield (observed.yield_per_4week) is null, so this yield is too"
+FOUR_WEEKS = HORIZON_NAMES[201600]
+NO_OBSERVED_4W = "the row has no observed 4-week yield (observed.yield_per_4week), so it has no yield here either"
 CSV_LATEST = "dtaostats.csv"
 METER_MISMATCHES = 5
+# The counters that the meter sets apart on a subnet whose epoch ran in the block (verify.py's own rule).
+SET_APART_WHEN_DRAINED = {item for item, _, phase in verify.GOLDEN if phase in verify.REPORT_WHEN_DRAINED}
 BLOCK_FILE = re.compile(r"dtaostats-(\d+)\.json\Z")
 LATEST = "dtaostats.json"
 BLOCKS_DIR = "blocks"
@@ -97,43 +102,39 @@ TOP_KEYS = (*PAGE_TOP, "dereg_next", "totals")
 # A key is written only when its value is a number: an absent key is a blank cell on the page.
 PAGE_OBSERVED = ("moving_price", "registered_at", "alpha_protocol", "yield_per_day")  # the same name in observed
 PAGE_SCENARIO = "miners_hold"  # the page's yields and price drops: root sells, the miners keep their alpha
-PAGE_SIM = (  # (the page's key, the horizon in blocks, the key of that cell of sim.miners_hold)
-    ("yield_per_week", "50400", "alpha_yield_pct"),
-    ("yield_per_4week", "201600", "alpha_yield_pct"),
-    ("price_drop_one_day", "7200", "price_drop_pct"),
-    ("price_drop_one_week", "50400", "price_drop_pct"),
-    ("price_drop_four_weeks", "201600", "price_drop_pct"),
-    ("net_yield_per_4week", "201600", "net_yield_pct"),
+PAGE_SIM = (  # (the page's key, the horizon's key, the key of that cell of sim.miners_hold)
+    ("yield_per_week", "w1", "alpha_yield_pct"),
+    ("yield_per_4week", "w4", "alpha_yield_pct"),
+    ("price_drop_one_day", "d1", "price_drop_pct"),
+    ("price_drop_one_week", "w1", "price_drop_pct"),
+    ("price_drop_four_weeks", "w4", "price_drop_pct"),
+    ("net_yield_per_4week", "w4", "net_yield_pct"),
 )
 # yield_per_year: the simulated 4-week alpha yield scaled to 365.25 days, not compounded (no run goes further).
-PAGE_YEAR = ("yield_per_year", "201600", "alpha_yield_pct", 365.25 * 7200 / 201600)
+PAGE_YEAR = ("yield_per_year", "w4", "alpha_yield_pct", 365.25 * 7200 / 201600)
 # miner_burn: SubtensorModule.MinerBurned at H as a percent (rows_at_h puts it into the row parts).
 PAGE_PARTS = ("miner_burn",)
 PAGE_KEYS = (*PAGE_OBSERVED, *(k for k, _, _ in PAGE_SIM), PAGE_YEAR[0], *PAGE_PARTS)
-# dereg_next is null when the runtime API answers that no subnet would be deregistered.
+# Why dereg_next is left out when the runtime API answers that no subnet would be deregistered.
 NO_DEREG = "the runtime API (SubnetInfoRuntimeApi_get_subnet_to_prune) names no subnet to deregister at H"
 # The Python program's meta keys this program writes, in that program's order (its forecast's sim_labels and
 # its settings are not written here), then choices.
 META_ORDER = ("block", "hash", "time", "spec_version", "calls", "requests", "bytes_up", "bytes_down",
               "http_seconds", "wall_seconds", "sim_s", "horizons", "sim_block", "sim_age_blocks", "step",
-              "sell_scenario", "oracle", "version", "labels", "not_started", "model_pending", "rejected_lots",
-              "alpha_held_source", "selfcheck", "choices")
+              "sell_scenario", "oracle", "version", "not_started", "model_pending", "alpha_held_source", "choices")
 NO_SIM = "no simulation result is carried (meta.model_pending lists sim)"
 NO_REPLAY = "no replay ran for this file"
 META_NULL_REASONS = {
     "time": "Timestamp.Now is absent at H",
-    "step": "no forecast result is carried (meta.forecast is null)",
-    "labels": "the group labels do not fit: next here is the state of H+1 after any epoch drain",
-    "rejected_lots": "the native simulation reports no rejected claim slices",
-    "selfcheck": "no runtime self-check; the live next-block meter (native_meter) checks the replay instead",
+    "step": "no forecast result is carried",
     "oracle": NO_SIM, "sim_block": NO_SIM, "sim_age_blocks": NO_SIM, "native_horizons_reached": NO_SIM,
     "native_meter": "no meter: the block before this one was not processed just before it",
     "native_step_s": NO_REPLAY, "native_seed_sha12": NO_REPLAY, "native_drained": NO_REPLAY,
     "not_started": NO_REPLAY, "alpha_held_source": NO_REPLAY,
-    "stale_reason": "not stale", "stale_fix": "not stale", "stale_since": "not stale",
-    "native_spec_mismatch": "the node runs this build's runtime spec",
     "forecast": "no forecast result is carried: SIM_CMD is not the forecast, or no forecast run has finished yet",
 }
+# Keys that are there only when there is something to say; left out, they need no reason.
+META_ONLY_WHEN_SET = ("native_spec_mismatch", "stale_fix", "stale_reason", "stale_since")
 
 
 class BadSeed(Exception):
@@ -258,16 +259,15 @@ def global_uint(seed, item, size, default=0):
 
 
 def gated(seed):
-    """The netuids the Python program has a gate factor for at H+1: the emit set, less a zero demand share
-    (legacy.demand_shares), from the state at H."""
+    """The netuids with a gate factor at H+1: the emit set, less a zero demand share (legacy.demand_shares),
+    from the state at H."""
     sv = SeedValues(seed)
     subnets = {n: {"networks_added": sv.flag("NetworksAdded", n),
                    "first_emission": sv.raw("FirstEmissionBlockNumber", n),
                    "subtoken_enabled": sv.flag("SubtokenEnabled", n),
                    "registration_allowed": sv.flag("NetworkRegistrationAllowed", n, default=True),
                    "mechanism": sv.uint("SubnetMechanism", n, 2),
-                   "moving_price_bits": sv.uint("SubnetMovingPrice", n, 16, signed=True),
-                   "miner_burned_bits": sv.uint("MinerBurned", n, 16)}
+                   "moving_price_bits": sv.uint("SubnetMovingPrice", n, 16, signed=True)}
                for n in seed["netuids"] if n != 0}
     return {n for n, share in legacy.demand_shares(subnets).items() if share}
 
@@ -325,7 +325,7 @@ def top_at_h(seed, parts, info):
     (the TAO put into the pools) at H, each summed over the rows. Then the subnet to prune (the other
     runtime API answer), and the totals: tao_in_total over the rows; root_sell_tao_observed_rao,
     SubnetRootSellTao summed as the Python program sums it (over root and every added subnet, each netuid
-    once); root_sell_tao_per_block, null (meta.model_pending names it); and this program's own raw numbers
+    once); root_sell_tao_per_block, without a value (meta.model_pending names it); and this program's own raw numbers
     (TOTALS_OWN): the stored emission gate bar and bar rank, and the block emission."""
     sv = SeedValues(seed)
 
@@ -376,11 +376,6 @@ def observed_null_reasons(parts, undefined):
     return dict(sorted(out.items()))
 
 
-def row_null_reasons(parts):
-    """{key: reason} for the null keys of today's part of the rows: drain_note where a row has no note."""
-    return {DRAIN_NOTE_KEY: NO_DRAIN_NOTE} if any(p["drain_note"] is None for p in parts.values()) else {}
-
-
 def undefined_text(undefined):
     """One line naming every undefined output, by row and cause; "" when there is none."""
     parts = []
@@ -419,25 +414,33 @@ def counter_values(kv, netuids, label):
     return {n: dict(sorted(v.items())) for n, v in per.items()}, top
 
 
-def meter(predicted, predicted_top, predicted_at, chain_seed):
+def meter(predicted, predicted_top, predicted_at, chain_seed, drained=None):
     """The next-block meter: the `next` values predicted at H against the chain's values in the seed
     of H+1, all 13 counters on every subnet both hold. A subnet is equal when its 12 counters and the
-    global EmissionGateBar all match."""
+    global EmissionGateBar all match. One value is set apart, as tools/verify/verify.py does: RootProp of
+    a subnet whose epoch ran in H+1 (drained = the step's own list; None = not known, so nothing is set
+    apart). It follows the payout per neuron, which the light seed does not hold. not_counted lists it
+    with both values, equal or not."""
     netuids = [n for n in sorted(predicted) if n in set(chain_seed["netuids"])]
+    paid = set(drained or ())
     chain, chain_top = counter_values(chain_seed["kv"], netuids, "seed of H+1")
     misses = []
     gate_ok = predicted_top["EmissionGateBar"] == chain_top["EmissionGateBar"]
     if not gate_ok:
         misses.append({"netuid": None, "counter": "EmissionGateBar",
                        "ours": predicted_top["EmissionGateBar"], "chain": chain_top["EmissionGateBar"]})
-    equal = 0
+    equal, apart = 0, []
     for n in netuids:
-        bad = [item for item in predicted[n] if predicted[n][item] != chain[n][item]]
+        both = [{"netuid": n, "counter": item, "ours": predicted[n][item], "chain": chain[n][item]}
+                for item in predicted[n]]
+        if n in paid:
+            apart += [x for x in both if x["counter"] in SET_APART_WHEN_DRAINED]
+            both = [x for x in both if x["counter"] not in SET_APART_WHEN_DRAINED]
+        bad = [x for x in both if x["ours"] != x["chain"]]
         equal += gate_ok and not bad
-        misses += [{"netuid": n, "counter": item, "ours": predicted[n][item], "chain": chain[n][item]}
-                   for item in bad]
+        misses += bad
     return {"predicted_at": predicted_at, "subnets": len(netuids), "counters": len(verify.GOLDEN),
-            "equal": equal, "mismatch": misses[:METER_MISMATCHES]}
+            "equal": equal, "mismatch": misses[:METER_MISMATCHES], "not_counted": apart}
 
 
 # ---- the simulation groups ------------------------------------------------------------------------
@@ -463,6 +466,11 @@ def forecast_yield(cell, key, observed_4w):
 YIELD_4WPCT_SOURCE = ("miners_sell", "est_yield_pct")
 
 
+def horizon_key(blocks):
+    """The key of a horizon of this many blocks (HORIZON_NAMES): d1, w1, w4, or b<blocks>."""
+    return HORIZON_NAMES.get(blocks, f"b{blocks}")
+
+
 def yield_4wpct(sim_group):
     """The row's yield_4wpct: the value of YIELD_4WPCT_SOURCE's key in the 4-week (FOUR_WEEKS) cell of the
     row's sim group. None when there is no group, when no 4-week cell holds that key (the 201600 horizon is
@@ -482,20 +490,21 @@ def sim_groups(sim, netuids, horizons, block, observed_4w=None):
     so that every row carries the same run and every configured horizon. The forecast's scenarios
     take their forecast names (FORECAST_NAMES: root = miners_hold, root-miner = miners_sell), in
     that order, and their last horizon gains net_yield_pct / est_yield_pct (forecast_yield) from the
-    row's observed.yield_per_4week (observed_4w: {netuid: value or None})."""
+    row's observed.yield_per_4week (observed_4w: {netuid: value or None}). A cell's key is its horizon's
+    (horizon_key)."""
     if sim is None or block - sim["sim_block"] > SIM_STALE_BLOCKS:
         return {}, False
     found = {s for per in sim["subnets"].values() for s in per}
     scenarios = [s for s in FORECAST_NAMES if s in found] + sorted(found - set(FORECAST_NAMES))
     missing = {"alpha_yield_pct": None, "price_drop_pct": None,
                "reason": f"the simulation from block {sim['sim_block']} has no result for this subnet"}
-    last = str(max(horizons))
+    last = horizon_key(max(horizons))
     out = {}
     for n in netuids:
         per = sim["subnets"].get(str(n)) or {}
         group = {}
         for s in scenarios:
-            cells = {str(h): dict((per.get(s) or {}).get(str(h)) or missing) for h in horizons}
+            cells = {horizon_key(h): dict((per.get(s) or {}).get(str(h)) or missing) for h in horizons}
             name = FORECAST_NAMES.get(s, s)
             if name in FORECAST_YIELD:
                 cells[last] = forecast_yield(cells[last], FORECAST_YIELD[name], (observed_4w or {}).get(n))
@@ -507,16 +516,22 @@ def sim_groups(sim, netuids, horizons, block, observed_4w=None):
 def forecast_meta(sim, horizons):
     """meta.forecast (the shared format) of a carried forecast result, else None: run_id =
     "<base block>-<step>-<the first 12 hex of sha256 of the scenario names joined by commas>", and last,
-    only when the result names one, root_sell_rule (ROOT_SELL_RULE, the rule both scenarios sold by)."""
+    only when the result names them, root_sell_rule (ROOT_SELL_RULE, the rule both scenarios sold by),
+    chain_settings (the chain's switches at base_block, held through the forecast) and step_plan
+    (FORECAST_STEP with finer steps near the start; it then joins the names in the run_id's hash)."""
     fc = (sim or {}).get("forecast")
     if not fc:
         return None
-    names = list(fc["scenarios"])
-    out = {"run_id": f"{sim['sim_block']}-{fc['step_k']}-{scenario_set_hash12(names)}",
+    names, plan = list(fc["scenarios"]), fc.get("step_plan")
+    out = {"run_id": f"{sim['sim_block']}-{fc['step_k']}-{scenario_set_hash12(names + ([plan] if plan else []))}",
            "base_block": sim["sim_block"], "step_k": fc["step_k"], "mode": fc["mode"],
            "seconds": float(sim["sim_s"]), "scenarios": names, "horizons": list(horizons)}
     if fc.get("root_sell_rule") is not None:
         out["root_sell_rule"] = fc["root_sell_rule"]
+    if fc.get("chain_settings") is not None:
+        out["chain_settings"] = dict(fc["chain_settings"])
+    if plan:
+        out["step_plan"] = plan
     return out
 
 
@@ -530,9 +545,9 @@ def sim_columns(horizons):
     """The shared sim columns (the shared format), by their JSON path: scenario (miners_hold, miners_sell)
     x horizon ascending x (price_drop_pct, alpha_yield_pct), then the last horizon's net_yield_pct and
     est_yield_pct. 14 for three horizons."""
-    cols = [f"sim.{name}.{h}.{col}" for name in FORECAST_ORDER for h in horizons
+    cols = [f"sim.{name}.{horizon_key(h)}.{col}" for name in FORECAST_ORDER for h in horizons
             for col in ("price_drop_pct", "alpha_yield_pct")]
-    return cols + [f"sim.{name}.{max(horizons)}.{FORECAST_YIELD[name]}" for name in FORECAST_ORDER]
+    return cols + [f"sim.{name}.{horizon_key(max(horizons))}.{FORECAST_YIELD[name]}" for name in FORECAST_ORDER]
 
 
 def csv_header(horizons):
@@ -593,7 +608,7 @@ def page_keys(parts, sim_group):
 
 def assemble_row(parts, nxt, sim_group):
     """Today's keys (legacy.LEGACY_KEYS) first, in today's order, then observed and drain_note (the note or
-    null), as the Python program writes them, then next and sim, then the page's flat keys (page_keys).
+    None), as the Python program writes them, then next and sim, then the page's flat keys (page_keys).
     yield_4wpct comes from the sim group by the one selling rule (yield_4wpct)."""
     row = dict(parts["legacy"])
     row["yield_4wpct"] = yield_4wpct(sim_group)
@@ -628,10 +643,10 @@ def iso_ms(ms):
 
 def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried, has_rows, not_started_list,
                step_s, binary_sha12, seed_sha12, drained, meter_now, meter_total, observed_nulls=None,
-               top_nulls=None, row_nulls=None, choices=None, spec_mismatch=None, lending_active=False,
+               top_nulls=None, choices=None, spec_mismatch=None, lending_active=False,
                yield_null=True, root_only=None):
-    """meta: the Python program's key names, with this program's value where it has one and null
-    where it has none; then keys of its own (the stale keys and the native_ keys). Every null is
+    """meta: the Python program's key names, with this program's value where it has one and None
+    where it has none; then keys of its own (the stale keys and the native_ keys). Every None is
     named in native_null_reasons with its reason (or, for yield_4wpct and sim, in model_pending).
     choices = the run's modelling choices ({setting: value}; the defaults when None), recorded in
     meta.choices in the Python program's order; meta.alpha_held_source names ALPHA_HELD's definition.
@@ -640,9 +655,9 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     node's runtime spec, this build's, the block since when and the fix, while they differ.
     lending_active: the Lending pallet's switches or TotalPositions read on at this block; then
     meta.lending_active is true (the forecast leaves out lending trades); off, the key is absent, so
-    a file of a chain without lending has no new key. yield_null: whether some row's yield_4wpct is
-    null; model_pending then lists yield_4wpct. root_only = meta.root_only (terms.root_only: the
-    rule, the flagged netuids, their count, the state and its reason; never null); None (no terms
+    a file of a chain without lending has no new key. yield_null: whether some row has no
+    yield_4wpct; model_pending then lists it. root_only = meta.root_only (terms.root_only: the
+    rule, the flagged netuids, their count, the state and its reason; always there); None (no terms
     file read for this file) writes state "unknown"."""
     chosen = {**legacy.DEFAULT_CHOICES, **(choices or {})}
     sim_block = sim["sim_block"] if carried else None
@@ -665,12 +680,9 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
         "sell_scenario": dict(SELL_SCENARIO),
         "oracle": "maintained" if carried else None,
         "version": version,
-        "labels": None,
         "not_started": not_started_list,
         "model_pending": sorted(pending),
-        "rejected_lots": None,
         "alpha_held_source": ALPHA_HELD_SOURCE[chosen["ALPHA_HELD"]] if has_rows else None,
-        "selfcheck": None,
         "choices": {name: chosen[name] for name in legacy.DEFAULT_CHOICES},
         "horizons": list(horizons),
         "sim_block": sim_block,
@@ -694,31 +706,47 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
         values["native_run_checks_pending"] = list(sim["run_checks_pending"])
     if lending_active:  # absent when off: a file of a chain without lending has no new key
         values["lending_active"] = True
-    values["native_null_reasons"] = null_reasons(values, has_rows, observed_nulls, top_nulls, row_nulls)
+    values["native_null_reasons"] = null_reasons(values, has_rows, observed_nulls, top_nulls)
     meta = {k: values[k] for k in META_ORDER}
     meta.update((k, values[k]) for k in sorted(values) if k not in meta)
     return meta
 
 
 def top_null_reasons(top):
-    """{key: reason} for the null top-level keys (dereg_next when no subnet would go)."""
+    """{key: reason} for the top-level keys without a value (dereg_next when no subnet would go)."""
     return {"dereg_next": NO_DEREG} if top.get("dereg_next", 0) is None else {}
 
 
-def null_reasons(meta, has_rows, observed_nulls=None, top_nulls=None, row_nulls=None):
-    """{"meta", "rows", "observed", "top": {key: reason}} for every null this file holds (rows: today's
-    keys and drain_note; observed: the keys of the rows' observed groups; top: the top-level keys).
-    totals.root_sell_tao_per_block is named in meta.model_pending instead."""
+def null_reasons(meta, has_rows, observed_nulls=None, top_nulls=None):
+    """{"meta", "observed", "top": {key: reason}} for every key without a value, which the file leaves out
+    (file_bytes): the meta keys but META_ONLY_WHEN_SET, the keys of the rows' observed groups and the
+    top-level keys. meta.model_pending names yield_4wpct and totals.root_sell_tao_per_block instead; a
+    row's drain_note is there only where there is a note."""
     return {"meta": {k: META_NULL_REASONS.get(k, "no value for this block") for k in sorted(meta)
-                     if meta[k] is None},
-            "rows": dict(sorted({**legacy.NULL_REASONS, **(row_nulls or {})}.items())) if has_rows else {},
+                     if meta[k] is None and k not in META_ONLY_WHEN_SET},
             "observed": dict(sorted((observed_nulls or {}).items())) if has_rows else {},
             "top": dict(sorted((top_nulls or {}).items())) if has_rows else {}}
 
 
 def render(doc):
-    """The file bytes: compact, in the order the dicts were built, no NaN or infinity."""
+    """JSON bytes: compact, in the order the dicts were built, no NaN or infinity."""
     return json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
+
+
+def without_nulls(x):
+    """x with every key whose value is None left out, at any depth; x itself is not changed."""
+    if isinstance(x, dict):
+        return {k: without_nulls(v) for k, v in x.items() if v is not None}
+    if isinstance(x, list):
+        return [without_nulls(v) for v in x]
+    return x
+
+
+def file_bytes(doc):
+    """The bytes of dtaostats.json and of a block file: no null in it. The document built here holds None
+    for a key without a value; the file leaves that key out, and meta.native_null_reasons (or, beside a
+    forecast cell, its reason) says why."""
+    return render(without_nulls(doc))
 
 
 def stale_bytes(previous, *, reason, fix, since, info, version, horizons, binary_sha12, meter_total, counters,
@@ -746,7 +774,7 @@ def stale_bytes(previous, *, reason, fix, since, info, version, horizons, binary
     if isinstance(reasons, dict) and isinstance(reasons.get("meta"), dict):
         for k in ("stale_fix", "stale_reason", "stale_since"):
             reasons["meta"].pop(k, None)
-    return render(doc)
+    return file_bytes(doc)
 
 
 # ---- files -----------------------------------------------------------------------------------------

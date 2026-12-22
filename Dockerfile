@@ -12,8 +12,6 @@ WORKDIR /work
 # Dependencies first, in their own layers, from the manifest, the lock file and a stub main.rs.
 # A later change to src/ alone reuses these layers and needs no network.
 COPY Cargo.toml Cargo.lock ./
-# B3 C1: the vendored crate that Cargo.toml's [patch] names (see vendor/safe-bigmath/VENDORED.md).
-COPY vendor/ vendor/
 RUN mkdir src && echo 'fn main() {}' > src/main.rs
 # The only step that downloads: exactly the crate versions and git revisions that Cargo.lock
 # names, for this machine's platform.
@@ -41,6 +39,8 @@ RUN set -eu; \
     if [ -z "$u" ]; then useradd --uid 1000 --gid 1000 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin dtaostats; \
     elif [ "$u" != dtaostats ]; then usermod -l dtaostats -g 1000 -d /nonexistent -s /usr/sbin/nologin "$u"; fi; \
     install -d -o 1000 -g 1000 /data
+# `docker compose exec native status` prints the service's state in one line.
+RUN printf '#!/bin/sh\nexec python3 /app/tools/loop/health.py\n' > /usr/local/bin/status; chmod 0755 /usr/local/bin/status
 ENV OUT_DIR=/data BIN=/app/bin/dtaostats-native-s3 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY --from=build /work/target/release/dtaostats-native-s3 bin/dtaostats-native-s3

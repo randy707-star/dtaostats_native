@@ -8,14 +8,15 @@ the spec the fixtures were recorded at.
 """
 import contextlib
 import csv
+import dataclasses
 import fcntl
 import hashlib
-import io
 import http.server
 import io
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -61,6 +62,11 @@ FAKE_SIM = os.path.join(TESTS, "fake_sim.py")
 REAL_BIN = os.environ.get("LOOP_TEST_REAL_BIN")
 needs_bin = unittest.skipUnless(REAL_BIN and os.access(REAL_BIN, os.X_OK), "LOOP_TEST_REAL_BIN names no binary")
 GOLDEN = {"golden1": 9632036, "golden2": 9631888}
+# The three blocks of tests/golden.sh, recorded at spec 601: the real binary is checked against the chain on
+# these. (golden1 and golden2 were recorded at spec 497: the chain's rules changed since, so they are input only.)
+GOLDEN601 = {"golden601a": 9778360, "golden601b": 9778362, "golden601c": 9778319}
+DRAINED = {"golden601a": [66], "golden601b": [36, 64], "golden601c": [107]}  # epochs in block B+1
+BLOCK_OF = {**GOLDEN, **GOLDEN601}
 # sha256 of the main network's public domain: the test pins config.PUBLIC_DOMAIN without naming it in
 # this file.
 PUBLIC_DOMAIN_SHA256 = "c89ea5765f1f372bdae0358d63dfdb2430932c4a2c3953cd7929174e44f6ef7b"
@@ -73,11 +79,11 @@ def read_json(path):
 
 
 def golden_seed(name):
-    return read_json(os.path.join(FIX, name, f"seed-{GOLDEN[name]}.json"))
+    return read_json(os.path.join(FIX, name, f"seed-{BLOCK_OF[name]}.json"))
 
 
 def golden_child(name):
-    return read_json(os.path.join(FIX, name, f"child-{GOLDEN[name] + 1}.json"))
+    return read_json(os.path.join(FIX, name, f"child-{BLOCK_OF[name] + 1}.json"))
 
 
 class Capture(logging.Handler):
@@ -93,30 +99,44 @@ class Capture(logging.Handler):
         return [m for lv, m in self.records if lv == level and text in m]
 
 
+KEY_RULE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")  # the owner's rule: no key starts with a digit or holds a %
+
+
+def every(x, where=""):
+    """(path, key or None, value) of every value of a JSON document."""
+    for k, v in x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ():
+        yield f"{where}.{k}", k if isinstance(x, dict) else None, v
+        yield from every(v, f"{where}.{k}")
+
+
 def check_file(test, path):
     """The schema, and the rules a schema cannot state, on one written file."""
     with open(path, "rb") as f:
         data = f.read()
     doc = json.loads(data)
     test.assertEqual(schema_check.errors(SCHEMA, doc), [], path)
+    test.assertEqual([p for p, _, v in every(doc) if v is None], [], "a null in the file")
+    test.assertEqual([p for p, k, _ in every(doc) if k is not None and not KEY_RULE.fullmatch(k)], [])
     meta = doc["meta"]
     rows = {k: v for k, v in doc.items() if k.startswith("sn")}
     reasons = meta["native_null_reasons"]
-    for k, v in meta.items():
-        if v is None:
-            test.assertIn(k, reasons["meta"], f"meta.{k} is null without a reason")
+    for k in document.META_ORDER:
+        test.assertTrue(k in meta or k in reasons["meta"], f"meta.{k} is left out without a reason")
+    test.assertEqual([k for k in reasons["meta"] if k in meta], [])
     for row in rows.values():
-        test.assertEqual(tuple(row)[:14], legacy.LEGACY_KEYS)
-        for k, v in row.items():
-            if v is None:
-                test.assertTrue(k in reasons["rows"] or k in meta["model_pending"], f"{k} is null without a reason")
-        gateless = tuple(k for k in legacy.OBSERVED_KEYS if k not in legacy.GATE_KEYS)
-        test.assertIn(tuple(row["observed"]), (legacy.OBSERVED_KEYS, gateless))  # both gate keys, or neither
-        test.assertEqual(list(row)[14:16], ["observed", "drain_note"])
-        test.assertIn(row["drain_note"], (None, document.DRAIN_NOTE))
-        for k, v in row["observed"].items():
-            if v is None:
-                test.assertIn(k, reasons["observed"], f"observed.{k} is null without a reason")
+        today = tuple(k for k in legacy.LEGACY_KEYS if k in row)
+        test.assertEqual(tuple(row)[:len(today)], today)
+        for k in set(legacy.LEGACY_KEYS) - set(today):
+            test.assertIn(k, meta["model_pending"], f"{k} is left out without a reason")
+        observed = tuple(k for k in legacy.OBSERVED_KEYS if k in row["observed"])
+        test.assertEqual(tuple(row["observed"]), observed)
+        gates = [k for k in legacy.GATE_KEYS if k not in observed]
+        test.assertIn(len(gates), (0, len(legacy.GATE_KEYS)))  # both gate keys, or neither
+        for k in set(legacy.OBSERVED_KEYS) - set(observed) - set(gates):
+            test.assertIn(k, reasons["observed"], f"observed.{k} is left out without a reason")
+        test.assertEqual(list(row)[len(today)], "observed")
+        if "drain_note" in row:
+            test.assertEqual((list(row)[len(today) + 1], row["drain_note"]), ("drain_note", document.DRAIN_NOTE))
     test.assertEqual(list(meta["choices"]), list(config.CHOICES))
     test.assertIn("sell_scenario", meta["model_pending"])
     with_sim = [k for k, row in rows.items() if "sim" in row]
@@ -126,7 +146,7 @@ def check_file(test, path):
         test.assertEqual(meta["sim_age_blocks"], meta["block"] - meta["sim_block"])
         for row in rows.values():
             for by_h in row["sim"].values():
-                test.assertEqual(list(by_h), [str(h) for h in meta["horizons"]])
+                test.assertEqual(list(by_h), [document.horizon_key(h) for h in meta["horizons"]])
     elif rows:
         test.assertIn("sim", meta["model_pending"])
     return doc, data
@@ -221,16 +241,16 @@ class Settings(unittest.TestCase):
                    "OUT_DIR": "/elsewhere", "BIN": "/other/bin", "SIM_CMD": "sim --x", "POLL_SECONDS": "1.5",
                    "MAX_CALLS_PER_BLOCK": "7", "BATCH_REQUESTS": "4", "LOG_LEVEL": "debug", "MAX_BLOCKS": "3",
                    "MAX_CALLS": "9", "CATCHUP_MAX_BLOCKS": "5", "SIM_MAX_SECONDS": "60", "FORECAST_STEP": "720",
-                   "FORECAST_PARALLEL": "off", "ROOT_SELL_RULE": "chain-flag"}
+                   "FORECAST_PARALLEL": "off", "ROOT_SELL_RULE": "all"}
         self.assertEqual(set(changes), set(config.DEFAULTS))
         default = config.load({})
         self.assertEqual((default.request_spacing, default.retention_blocks, default.horizons, default.out_dir,
                           default.sim_cmd, default.max_blocks, default.max_calls, default.log_level),
                          (0.0, 7200, (7200, 50400, 201600), "/data",
                           (sys.executable or "python3", "-I", config.FORECAST_PY, "--parallel", "auto", "--root-sell",
-                           "all", default.bin, "1800"), 0, 0, "INFO"))
+                           "chain-flag", default.bin, "60:7200,240:86400,1800"), 0, 0, "INFO"))
         self.assertEqual((default.forecast, default.forecast_step, default.forecast_parallel, default.root_sell_rule),
-                         (True, 1800, "auto", "all"))
+                         (True, "60:7200,240:86400,1800", "auto", "chain-flag"))
         self.assertEqual(config.load({"SIM_CMD": "sim --x"}).forecast, False)
         self.assertEqual((default.catchup_max_blocks, default.sim_max_seconds), (100, 21600))
         fields = {"NODE_URL": "node_url", "REQUEST_SPACING": "request_spacing", "RETENTION_BLOCKS": "retention_blocks",
@@ -250,7 +270,9 @@ class Settings(unittest.TestCase):
                             ("RETENTION_BLOCKS", "0"), ("REQUEST_SPACING", "-1"), ("POLL_SECONDS", "0"),
                             ("NODE_URL", "no scheme"), ("LOG_LEVEL", "loud"), ("MAX_CALLS", "-2"),
                             ("CATCHUP_MAX_BLOCKS", "-1"), ("CATCHUP_MAX_BLOCKS", "x"), ("SIM_MAX_SECONDS", "0"),
-                            ("FORECAST_STEP", "0"), ("FORECAST_STEP", "x"), ("NODE_URL", "[::1"),
+                            ("FORECAST_STEP", "0"), ("FORECAST_STEP", "x"), ("FORECAST_STEP", "20:7200"),
+                            ("FORECAST_STEP", "20:7200,60:7200,360"), ("FORECAST_STEP", "20,60,360"),
+                            ("FORECAST_STEP", "0:7200,360"), ("FORECAST_STEP", "-20:7200,360"), ("NODE_URL", "[::1"),
                             ("FORECAST_PARALLEL", "yes"), ("FORECAST_PARALLEL", "AUTO"), ("FORECAST_PARALLEL", "2"),
                             ("ROOT_SELL_RULE", "none"), ("ROOT_SELL_RULE", "ALL"), ("ROOT_SELL_RULE", "chain_flag")):
             with self.subTest(name=name, value=value), self.assertRaises(config.ConfigError):
@@ -304,17 +326,22 @@ class Settings(unittest.TestCase):
         self.assertEqual(loop.settings(["--alpha-held", "unburned"], every_empty).chosen["ALPHA_HELD"], "unburned")
         self.assertEqual(config.load({**every_empty, **dict.fromkeys(config.REMOVED_SELL, " ")}), default)
 
-    def test_the_default_forecast_step_is_1800(self):
-        # C4 (cm 18:13Z, 23:39Z item 2): the default step is 1800 in DEFAULTS, in the Config field and in the
-        # forecast command config.load builds with nothing set.
-        self.assertEqual(config.DEFAULTS["FORECAST_STEP"], "1800")
-        self.assertEqual(config.Config.__dataclass_fields__["forecast_step"].default, 1800)
+    def test_the_default_forecast_step_is_finer_near_the_start(self):
+        # 60 blocks for the first day, 240 up to day 12, then 1,800: in DEFAULTS, in the Config field
+        # and in the forecast command config.load builds with nothing set.
+        plan = "60:7200,240:86400,1800"
+        self.assertEqual(config.DEFAULTS["FORECAST_STEP"], plan)
+        self.assertEqual(config.Config.__dataclass_fields__["forecast_step"].default, plan)
         cfg = config.load({})
-        self.assertEqual((cfg.forecast_step, cfg.sim_cmd[-1]), (1800, "1800"))
-        self.assertEqual(config.load({"FORECAST_STEP": ""}).forecast_step, 1800)
+        self.assertEqual((cfg.forecast_step, cfg.sim_cmd[-1]), (plan, plan))
+        self.assertEqual(config.load({"FORECAST_STEP": ""}).forecast_step, plan)
+        # one number is one step for the whole run; a stray space or carriage return is not part of the value
+        for given, used in (("20:7200,60:50400,360", "20:7200,60:50400,360"), ("1800", "1800"), ("1", "1"), (" 360\r", "360"), ("007:0720,360", "7:720,360")):
+            cfg = config.load({"FORECAST_STEP": given})
+            self.assertEqual((cfg.forecast_step, cfg.sim_cmd[-1]), (used, used))
 
     def test_forecast_parallel_is_auto_by_default_and_goes_to_the_forecast_as_parallel(self):
-        # C0160 R4/R1 (cm 10:37Z item 1): one setting, auto by default, on and off as overrides; the forecast
+        # one setting, auto by default, on and off as overrides; the forecast
         # command carries it as forecast.py --parallel <value>; a SIM_CMD that is not the forecast does not.
         self.assertEqual(config.FORECAST_PARALLEL, forecast.PARALLEL)
         self.assertEqual(config.DEFAULTS["FORECAST_PARALLEL"], "auto")
@@ -331,7 +358,7 @@ class Settings(unittest.TestCase):
                 config.load(env)
 
     def test_forecast_parallel_ignores_the_spaces_and_cr_round_it(self):
-        # C0163 F-a N2: an .env line written on Windows ends in CR; the value is stripped as SIM_CMD is, and a
+        # an .env line written on Windows ends in CR; the value is stripped as SIM_CMD is, and a
         # refused value is shown as it was given.
         for raw, value in (("off\r", "off"), (" on ", "on"), ("auto\n", "auto")):
             with self.subTest(raw=raw):
@@ -343,10 +370,12 @@ class Settings(unittest.TestCase):
             config.load({"FORECAST_PARALLEL": "of f\r"})
 
     def test_root_sell_rule_goes_to_the_forecast_only_and_is_not_a_removed_selling_choice(self):
-        # cm 10:41Z: ROOT_SELL_RULE = all (the default) or chain-flag, as forecast.py --root-sell; never to a SIM_CMD
+        # ROOT_SELL_RULE = chain-flag (the default) or all, as forecast.py --root-sell; never to a SIM_CMD
         # that is not the forecast (simrunner gives that one --scenario none, which takes no --root-sell)
         self.assertEqual(config.ROOT_SELL_RULE, forecast.ROOT_SELL)
-        self.assertEqual(config.DEFAULTS["ROOT_SELL_RULE"], "all")
+        self.assertEqual(config.DEFAULTS["ROOT_SELL_RULE"], "chain-flag")
+        self.assertEqual(config.Config.__dataclass_fields__["root_sell_rule"].default, "chain-flag")
+        self.assertEqual(config.load({"ROOT_SELL_RULE": ""}).root_sell_rule, "chain-flag")
         self.assertNotIn("ROOT_SELL_RULE", config.REMOVED_SELL)
         for raw, value in (("all", "all"), ("chain-flag", "chain-flag"), (" chain-flag\r", "chain-flag")):
             with self.subTest(raw=raw):
@@ -380,7 +409,7 @@ class Settings(unittest.TestCase):
                 self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR STOP BAD_SETTING: " + name + "\\b")
 
     def test_a_leftover_root_sell_or_miner_sell_stops_the_start_with_one_line_and_exit_2(self):
-        # A1 (cm 23:49Z): the selling choices are removed (one rule). Either one set in the environment stops the
+        # the selling choices are removed (one rule). Either one set in the environment stops the
         # start: exit 2 and one BAD_SETTING line that names it. Blank is unset: a normal start. (The flags: the
         # next test.)
         self.assertEqual(config.REMOVED_SELL, ("ROOT_SELL", "MINER_SELL"))
@@ -416,7 +445,7 @@ class Settings(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
 
     def test_a_removed_selling_flag_is_argparses_unknown_option_exit_2_naming_it(self):
-        # cm 00:22Z item 9 (the CLI form of cm 23:51Z): no code of ours for the removed flags; argparse refuses
+        # the command-line form of the test above: no code of ours for the removed flags; argparse refuses
         # them as unknown options: exit 2, its usage error names the flag, nothing logged, no loop.
         flags = ["--" + name.lower().replace("_", "-") for name in config.REMOVED_SELL]
         self.assertEqual(flags, ["--root-sell", "--miner-sell"])
@@ -544,11 +573,11 @@ def items(path):
 class Seeder(unittest.TestCase):
     def test_the_decls_copies_keep_the_recorder_items(self):
         # decls-counters.txt is a byte copy; decls.txt has five comments rewritten in plain words and, after the
-        # golden-2 fixture's items, items of its own: the last two are the dividend maps of 4b.
+        # golden-2 fixture's items, items of its own: the dividend maps of 4b, then the 36 items of subtensor 601.
         self.assertEqual(sha12_of(seeder.COUNTER_DECLS), "f2aef9779f5e")
-        self.assertEqual(sha12_of(seeder.DECLS), "9c45a8e0f3a0")
+        self.assertEqual(sha12_of(seeder.DECLS), "13dba3875588")
         ours, fixture = items(seeder.DECLS), items(os.path.join(FIX, "golden2", "decls.txt"))
-        self.assertEqual(len(ours), 115)
+        self.assertEqual(len(ours), 151)
         self.assertEqual(ours[:len(fixture)], fixture)
         self.assertEqual(items(seeder.COUNTER_DECLS)[:20], items(os.path.join(FIX, "golden2", "decls-counters.txt")))
 
@@ -572,9 +601,9 @@ class Seeder(unittest.TestCase):
         self.assertTrue(all(rebuilt["kv"][k] is None for k in extra))
         c = rpc.counters
         # the head read + 6 info reads + 4 first key pages (NetworksAdded and the 3 DMAP items; 4b: the two
-        # dividend maps, empty here) + K2's one request for the 4 Lending items, then 24 storage reads (33
-        # before K2 and 4b, 34 with K2 alone, 35 with 4b alone)
-        self.assertEqual((c.calls, c.requests), (3, 36))
+        # dividend maps, empty here) + K2's one request for the 4 Lending items, then 27 storage reads (24
+        # before the 36 items of subtensor 601)
+        self.assertEqual((c.calls, c.requests), (3, 39))
         for post in node.posts[1:]:  # every read after the head read names the head hash
             for method, params in post:
                 self.assertIn(head, params, method)
@@ -728,8 +757,8 @@ class LendingSwitches(unittest.TestCase):
                   wall_seconds=0.0, version=loop.VERSION, horizons=(1,), sim=None, carried=False, has_rows=False,
                   not_started_list=None, step_s=None, binary_sha12="0" * 12, seed_sha12=None, drained=None,
                   meter_now=None, meter_total={"blocks": 0, "subnet_blocks": 0, "equal": 0})
-        default, off, on = (document.build_meta(**kw), document.build_meta(**kw, lending_active=False),
-                            document.build_meta(**kw, lending_active=True))
+        default, off, on = (document.without_nulls(document.build_meta(**kw, **more)) for more in
+                            ({}, {"lending_active": False}, {"lending_active": True}))
         self.assertNotIn("lending_active", off)
         self.assertEqual(document.render(off), document.render(default))
         self.assertEqual(schema_check.errors(SCHEMA["$defs"]["meta"], on, SCHEMA), [])
@@ -939,7 +968,7 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual(reasons["etao"], legacy.OBSERVED_NULL_REASONS["etao"])
 
     def test_tao_dereg_excess_is_written_nowhere(self):
-        # h3 (OPEN-8a DROP; cm 23:39Z item 2): no chain rule defines it, so it leaves both shapes: the rows
+        # no chain rule defines it, so it leaves both shapes: the rows
         # (alpha_in above alpha_held or not), the observed group, the undefined outputs and both schemas.
         self.assertEqual(legacy.DROPPED_KEYS, ("tao_dereg_excess",))
         self.assertNotIn("tao_dereg_excess", legacy.LEGACY_KEYS + legacy.OBSERVED_KEYS + legacy.USES_HELD)
@@ -961,8 +990,9 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual(tuple(props), terms.observed_order(legacy.OBSERVED_KEYS))
 
 
-# The Python program's rows without a gate factor on golden 2 (its file writes no gate / gate_bits there).
-GOLDEN2_GATELESS = [10, 23, 27, 47, 52, 69, 70, 72, 74, 78, 84, 87, 95, 100, 108, 115, 119, 126, 129, 130]
+# The rows without a gate factor on golden 2: none. (At spec 497 the chain lowered a share by 1 - MinerBurned,
+# so 20 rows whose miners burned everything had none; it no longer does.)
+GOLDEN2_GATELESS = []
 
 
 def chosen_row(changes, netuid=4, **raw):
@@ -1093,14 +1123,14 @@ class Choices(unittest.TestCase):
         self.assertTrue(out.getvalue().rstrip("\n").endswith(" ERROR STOP BAD_SETTING: ALPHA_OUT must be one of "
                                                              "chain, site, not ''"), out.getvalue())
 
-    def test_the_gate_keys_are_left_out_where_the_python_program_has_no_gate_factor(self):
+    def test_the_gate_keys_are_left_out_where_a_row_has_no_share(self):
         q64 = 1 << 64
         base = dict(networks_added=True, first_emission=b"\x01", subtoken_enabled=True, registration_allowed=True,
-                    mechanism=1, moving_price_bits=1 << 32, miner_burned_bits=0)
+                    mechanism=1, moving_price_bits=1 << 32)
         shares = legacy.demand_shares({
             0: base,  # root: never in the emit set
             1: base,
-            2: {**base, "miner_burned_bits": 1 << 32},  # its miners burn everything: a zero share
+            2: {**base, "moving_price_bits": 1 << 33},  # twice the price, twice the share
             3: {**base, "moving_price_bits": -(1 << 32)},  # a negative moving price counts as 0
             4: {**base, "registration_allowed": False},
             5: {**base, "first_emission": None},
@@ -1108,7 +1138,7 @@ class Choices(unittest.TestCase):
             7: {**base, "networks_added": False},
             8: {**base, "subtoken_enabled": False},
         })
-        self.assertEqual(shares, {1: q64 // 2, 2: 0, 3: 0, 6: q64 // 2})
+        self.assertEqual(shares, {1: q64 // 4, 2: q64 // 2, 3: 0, 6: q64 // 4})
         parts, _, _ = document.rows_at_h(golden_seed("golden2"))
         self.assertEqual(sorted(n for n, p in parts.items() if "gate" not in p["observed"]), GOLDEN2_GATELESS)
         self.assertTrue(all(("gate" in p["observed"]) == ("gate_bits" in p["observed"]) for p in parts.values()))
@@ -1139,7 +1169,7 @@ class ChoicesInTheFile(unittest.TestCase):
                 self.assertEqual(row["alpha_held"], row["observed"]["alpha_out_unburned"], name)
         start = h.capture.lines("INFO", "start version=")
         self.assertEqual(len(start), 1)
-        # C0163 F-a S2 and ROOT_SELL_RULE: no forecast, no setting of it
+        # no forecast, no setting of it
         self.assertIn(" sim=off forecast_parallel=- root_sell_rule=- choices=", start[0])
         self.assertTrue(start[0].endswith(" choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
                                           "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site"), start[0])
@@ -1257,31 +1287,39 @@ def two_golden_blocks(name, tamper=None):
 @needs_bin
 class GoldenEndToEnd(unittest.TestCase):
     def test_next_equals_the_chain_record_of_the_next_block(self):
-        for name in GOLDEN:
+        for name in GOLDEN601:
             with self.subTest(name=name):
                 seed, child = golden_seed(name), golden_child(name)
                 h = Harness(self, [fake_node.block_from_seed(seed)]).start()
                 doc = read_json(h.at(0))
                 emit, drained = verify.derive_sets(seed, seed["block"] + 1)
-                self.assertEqual((len(emit), drained), (128, []))
+                self.assertEqual((len(emit), sorted(drained)), (139, DRAINED[name]))
                 chain, chain_top = document.counter_values(child["kv"], emit, "child")
                 compared = 0
                 for n in emit:
-                    self.assertEqual(doc[f"sn{n}"]["next"], chain[n], f"netuid {n}")
-                    compared += len(chain[n])
+                    ours, want = dict(doc[f"sn{n}"]["next"]), dict(chain[n])
+                    if n in drained:  # as tools/verify: RootProp follows the epoch's payout, so it is not compared
+                        del ours["RootProp"], want["RootProp"]
+                    self.assertEqual(ours, want, f"netuid {n}")
+                    compared += len(want)
                 self.assertEqual(doc["next"], chain_top)
-                self.assertEqual(compared + 1, 128 * 12 + 1)
+                self.assertEqual(compared + 1, 139 * 12 - len(drained) + 1)
                 self.assertEqual(h.bin_calls(), ["version", "step"])
 
-    def test_the_meter_counts_128_of_128_and_finds_one_tampered_counter(self):
-        h = Harness(self, two_golden_blocks("golden2")).start()
-        B = GOLDEN["golden2"]
-        self.assertIsNone(read_json(h.at(0))["meta"]["native_meter"])
+    def test_the_meter_sets_the_epoch_subnets_root_share_apart_and_finds_one_tampered_counter(self):
+        h = Harness(self, two_golden_blocks("golden601a")).start()
+        B = GOLDEN601["golden601a"]
+        self.assertNotIn("native_meter", read_json(h.at(0))["meta"])
         meta = read_json(h.at(1))["meta"]
-        self.assertEqual(meta["native_meter"], {"predicted_at": B, "subnets": 128, "counters": 13, "equal": 128,
-                                                "mismatch": []})
-        self.assertEqual(meta["native_meter_total"], {"blocks": 1, "subnet_blocks": 128, "equal": 128})
-        self.assertEqual(len(h.capture.lines("INFO", "meter=128/128")), 1)
+        # subnet 66 had its epoch in this block: its RootProp follows the payout, so it is listed apart
+        m = meta["native_meter"]
+        self.assertEqual({k: v for k, v in m.items() if k != "not_counted"},
+                         {"predicted_at": B, "subnets": 139, "counters": 13, "equal": 139, "mismatch": []})
+        self.assertEqual([(x["netuid"], x["counter"]) for x in m["not_counted"]], [(66, "RootProp")])
+        self.assertNotEqual(m["not_counted"][0]["ours"], m["not_counted"][0]["chain"])
+        self.assertEqual(meta["native_meter_total"], {"blocks": 1, "subnet_blocks": 139, "equal": 139})
+        self.assertEqual(len(h.capture.lines("INFO", "meter=139/139")), 1)
+        self.assertIn("; next-block check 139 of 139 subnets equal", health.check(h.out)[1])
 
         key = verify.sub_key("SubnetTaoInEmission", 5)
 
@@ -1289,10 +1327,10 @@ class GoldenEndToEnd(unittest.TestCase):
             v = int.from_bytes(bytes.fromhex(kv[key][2:]), "little") + 1
             kv[key] = "0x" + v.to_bytes(8, "little").hex()
 
-        h = Harness(self, two_golden_blocks("golden2", tamper)).start()
+        h = Harness(self, two_golden_blocks("golden601a", tamper)).start()
         h.at(0)
         m = read_json(h.at(1))["meta"]["native_meter"]
-        self.assertEqual((m["subnets"], m["equal"], len(m["mismatch"])), (128, 127, 1))
+        self.assertEqual((m["subnets"], m["equal"], len(m["mismatch"]), len(m["not_counted"])), (139, 138, 1, 1))
         miss = m["mismatch"][0]
         self.assertEqual((miss["netuid"], miss["counter"], int(miss["chain"]) - int(miss["ours"])),
                          (5, "SubnetTaoInEmission", 1))
@@ -1368,8 +1406,8 @@ def null_paths(value, path="$"):
 
 @needs_bin
 class RootOnly(unittest.TestCase):
-    """4b: the root-only flag reaches the output JSON only as meta.root_only, which holds no null, for golden-2
-    as the loop reads it (both dividend maps paged to the end and empty: no mark, F1, so unknown) and for a
+    """The root-only flag reaches the output JSON only as meta.root_only, which holds no null, for golden-2
+    as the loop reads it (both dividend maps paged to the end and empty: no mark, so unknown) and for a
     flagged seed (the step's terms file as a seed that holds both dividend maps makes it: one row true, every
     other row false). Block B + 1 of golden-2 with the fake simulation carried, as Simulation runs it. The
     seeds with the maps themselves: RootOnlySeeds."""
@@ -1407,7 +1445,7 @@ class RootOnly(unittest.TestCase):
 
         before, after = self.block_with_sim(), self.block_with_sim(flag)
         n = flagged[0]
-        ro = before["meta"]["root_only"]  # both maps paged to the end, both empty: the alpha map holds no key (F1)
+        ro = before["meta"]["root_only"]  # both maps paged to the end, both empty: the alpha map holds no key
         self.assertEqual((ro["rule"], ro["netuids"], ro["count"], ro["state"]), (terms.ROOT_ONLY_RULE, [], 0, "unknown"))
         ro = after["meta"]["root_only"]  # the flagged seed: known, the one row
         self.assertEqual((ro["netuids"], ro["count"], ro["state"]), ([n], 1, "known"))
@@ -1456,7 +1494,7 @@ def reading(change):
 
 @needs_bin
 class RootOnlySeeds(unittest.TestCase):
-    """4b on seeds that hold the dividend maps (cm 18:06Z): golden-2's block with the maps added (sn n:
+    """The root-only rule on seeds that hold the dividend maps: golden-2's block with the maps added (sn n:
     root dividends only, so root-only; sn m: both, so not; sn p: alpha dividends only), read by the loop's
     own seeder from the fake node, replayed by the binary. KNOWN only when the seed marks both maps as read
     to the end (paged_prefixes); a map missing or cut short is UNKNOWN, the rows as before 4b."""
@@ -1539,9 +1577,9 @@ class RootOnlySeeds(unittest.TestCase):
 
 
 class RootOnlyMark(unittest.TestCase):
-    """F1 (cm 21:46Z): the loop's seeder marks the two dividend maps as read in full (paged_prefixes) only at
+    """The loop's seeder marks the two dividend maps as read in full (paged_prefixes) only at
     a block of this build's runtime spec, and only when AlphaDividendsPerSubnet holds a key. Without the mark
-    the rule reads unknown and every row is as before 4b (RootOnlySeeds b, c). The seeder reads golden-2's
+    the rule reads unknown and every row is as without the rule (RootOnlySeeds b, c). The seeder reads golden-2's
     block from the fake node, with root dividends on one subnet; no binary is run."""
 
     @staticmethod
@@ -1600,7 +1638,7 @@ class Cadence(unittest.TestCase):
         self.assertIsNone(h.at(4))  # the same head again: nothing to do
         h.at(5)
         self.assertEqual(h.block_files(), [f"dtaostats-{b}.json" for b in (B, B + 4, B + 5)])
-        self.assertIsNone(read_json(os.path.join(h.out, "blocks", f"dtaostats-{B + 4}.json"))["meta"]["native_meter"])
+        self.assertNotIn("native_meter", read_json(os.path.join(h.out, "blocks", f"dtaostats-{B + 4}.json"))["meta"])
         self.assertEqual(h.latest()["meta"]["native_meter"]["predicted_at"], B + 4)
         self.assertEqual(len(h.capture.lines("INFO", "flags=gap")), 1)
         self.assertEqual(h.bin_calls().count("step"), 3)
@@ -1758,7 +1796,7 @@ class CatchUp(unittest.TestCase):
             f"gap: blocks {B + 1} to {B + 100} were not read (100 blocks, more than CATCHUP_MAX_BLOCKS=100 behind); "
             f"jumping to block {B + 101}"])
         self.assertEqual(h.capture.lines("INFO", "catching up"), [])
-        self.assertIsNone(h.latest()["meta"]["native_meter"])
+        self.assertNotIn("native_meter", h.latest()["meta"])
         self.assertEqual(h.bin_calls().count("step"), 2)
 
     def test_a_missed_block_without_a_hash_is_skipped_with_one_warning(self):
@@ -1776,7 +1814,7 @@ class CatchUp(unittest.TestCase):
         self.assertEqual(h.waits[-2:], [1.0, 2.0])
         self.assertEqual(len(h.capture.lines("WARN", f"the hash of block {B + 1} failed 3 times")), 1)
         self.assertEqual(h.block_files(), [f"dtaostats-{B}.json", f"dtaostats-{B + 2}.json"])
-        self.assertIsNone(h.latest()["meta"]["native_meter"])
+        self.assertNotIn("native_meter", h.latest()["meta"])
 
     def test_a_hash_that_gives_another_block_ends_the_catch_up_with_one_warning(self):
         seed = golden_seed("golden2")
@@ -1793,7 +1831,7 @@ class CatchUp(unittest.TestCase):
         self.assertEqual(len(posts), 4)
         self.assertEqual(asked(posts, "chain_getHeader"), [chain[3]["hash"], chain[2]["hash"]])
         self.assertEqual(h.block_files(), [f"dtaostats-{B}.json", f"dtaostats-{B + 3}.json"])
-        self.assertIsNone(h.latest()["meta"]["native_meter"])  # no meter across the blocks not read
+        self.assertNotIn("native_meter", h.latest()["meta"])  # no meter across the blocks not read
         self.assertEqual(h.bin_calls().count("step"), 2)
 
 
@@ -1827,7 +1865,94 @@ def capture_log():
     return capture
 
 
-SPEC_FIX = loop.SPEC_FIX  # one text for every node spec (a4)
+SPEC_FIX = loop.SPEC_FIX  # one text for every node spec
+
+
+
+@needs_bin
+class OneBlock(unittest.TestCase):
+    """loop.py --block N: one named block, its files in a folder of its own, then the end."""
+
+    def one(self, blocks, n, head=None, **kw):
+        """(exit code, harness) of a --block n run on these blocks."""
+        h = Harness(self, blocks, **kw)
+        h.node.head = len(blocks) - 1 if head is None else head
+        h.root = h.out
+        h.cfg = dataclasses.replace(h.cfg, block=n, out_dir=os.path.join(h.out, f"block-{n}"))
+        h.out = h.cfg.out_dir
+        h.loop = loop.Loop(h.cfg, transport=fake_node.InProcessTransport(h.node), sleep=h.waits.append)
+        self.addCleanup(lambda: h.loop.sims and h.loop.sims.stop())
+        return h.loop.run_block(), h
+
+    def test_one_block_is_read_at_its_own_hash_and_written_into_its_own_folder(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        code, h = self.one(fake_node.chain_from_seed(seed, 4), B + 1)
+        self.assertEqual((code, h.capture.lines("WARN"), h.capture.lines("ERROR")), (0, [], []))
+        path = os.path.join(h.root, f"block-{B + 1}", "dtaostats.json")
+        doc, _ = check_file(self, path)
+        self.assertEqual((doc["block"], doc["meta"]["stale"]), (B + 1, False))
+        self.assertEqual(h.block_files(), [f"dtaostats-{B + 1}.json"])
+        self.assertEqual(os.listdir(h.root), [f"block-{B + 1}"])  # nothing where a running service writes
+        self.assertEqual(len(h.capture.lines("INFO", f"block {B + 1} is written: {path} (")), 1)
+        # the numbers are those the service writes for that block
+        s = Harness(self, fake_node.chain_from_seed(seed, 4)).start()
+        s.at(1)
+        rows = lambda d: {k: v for k, v in d.items() if k.startswith("sn")}  # noqa: E731
+        self.assertEqual(rows(s.latest()), rows(doc))
+
+    def test_the_file_of_one_block_carries_the_forecast_from_that_block(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        env = {"SIM_CMD": "", "HORIZONS": "360,720", "FORECAST_STEP": "360"}
+        code, h = self.one(fake_node.chain_from_seed(seed, 3), B + 1, env=env)
+        self.assertEqual(code, 0)
+        doc, _ = check_file(self, os.path.join(h.out, "dtaostats.json"))
+        self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["sim_age_blocks"]), (B + 1, 0))
+        self.assertEqual(list(doc["sn1"]["sim"]["miners_sell"]), ["b360", "b720"])
+        self.assertTrue(os.path.exists(os.path.join(h.out, "dtaostats.csv")))
+        self.assertEqual(h.bin_calls().count("simulate"), 2)  # its two scenarios once, and no next forecast
+
+    def test_a_block_of_another_runtime_is_refused_with_one_line_that_names_both(self):
+        seed = golden_seed("golden2")
+        B, ours = seed["block"], seed["spec_version"]
+        code, h = self.one(spec_chain(seed, [ours - 1, ours]), B)
+        self.assertEqual(code, loop.EXIT_SETUP)
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"STOP OTHER_RULES: block {B} was made by the rules of runtime {ours - 1}, this build holds the rules of "
+            f"runtime {ours}; no file is written; fix: use a build of runtime {ours - 1} (an earlier or later commit of "
+            f"this repository)"])
+        self.assertFalse(os.path.exists(os.path.join(h.out, "dtaostats.json")))
+        self.assertEqual(h.block_files(), [])
+
+    def test_a_block_after_the_finalized_head_is_refused(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        code, h = self.one(fake_node.chain_from_seed(seed, 3), B + 2, head=1)
+        self.assertEqual(code, loop.EXIT_SETUP)
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"STOP BLOCK_NOT_FINAL: block {B + 2} is not final yet: the finalized head is block {B + 1}; fix: ask for a "
+            "block up to the finalized head"])
+
+    def test_a_node_that_refuses_ends_the_run_with_one_line_and_no_file(self):
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        code, h = self.one(fake_node.chain_from_seed(seed, 2), B,
+                           fail=lambda n, post: (429, b"too many requests") if n >= 5 else None)
+        self.assertEqual(code, loop.EXIT_NO_FILE)
+        self.assertEqual(h.capture.lines("ERROR"), [
+            f"the node refused requests with HTTP 429; block {B} is not written; fix: check the node's rate limit"])
+        self.assertEqual((h.block_files(), h.capture.lines("WARN")), ([], []))
+
+    def test_the_option_names_the_folder_and_takes_a_block_number_only(self):
+        cfg = loop.settings(["--block", "9778824"], {"OUT_DIR": "/data"})
+        self.assertEqual((cfg.block, cfg.out_dir), (9778824, "/data/block-9778824"))
+        self.assertEqual(dataclasses.replace(cfg, block=0, out_dir="/data"), loop.settings([], {"OUT_DIR": "/data"}))
+        for bad in ("0", "-5"):
+            with self.assertRaisesRegex(config.ConfigError, "--block takes a block number above 0"):
+                loop.settings(["--block", bad], {})
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            loop.settings(["--block", "latest"], {})
 
 
 @needs_bin
@@ -1853,9 +1978,7 @@ class SpecChange(unittest.TestCase):
         h = Harness(self, chain).start()
         h.at(0)
         h.at(1)
-        self.assertIsNone(h.latest()["meta"]["native_spec_mismatch"])
-        self.assertEqual(h.latest()["meta"]["native_null_reasons"]["meta"]["native_spec_mismatch"],
-                         "the node runs this build's runtime spec")
+        self.assertNotIn("native_spec_mismatch", h.latest()["meta"])
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
         self.assertNotIn("runtime spec", line)
@@ -1883,7 +2006,7 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 2)
         # the node runs this build's spec again: one INFO line, the flag cleared
         h.at(4)
-        self.assertIsNone(h.latest()["meta"]["native_spec_mismatch"])
+        self.assertNotIn("native_spec_mismatch", h.latest()["meta"])
         again = h.capture.lines("INFO", "again, this build's")
         self.assertEqual(again, [f"the node runs runtime spec {ours} again, this build's, at block {B + 4} "
                                  f"(it ran spec {other} from block {B + 2})"])
@@ -1990,7 +2113,7 @@ class SpecChange(unittest.TestCase):
         self.assertEqual((len(h.capture.lines("ERROR", "SPEC_MISMATCH: ")), len(h.capture.lines("WARN"))), (1, 0))
         for i, want in ((1, None), (2, self.mismatch(ours + 1, ours, B + 2)), (4, self.mismatch(ours + 1, ours, B + 2))):
             with open(os.path.join(h.out, "blocks", f"dtaostats-{B + i}.json")) as f:
-                self.assertEqual(json.load(f)["meta"]["native_spec_mismatch"], want, i)
+                self.assertEqual(json.load(f)["meta"].get("native_spec_mismatch"), want, i)
 
     def test_a_catch_up_goes_on_past_new_spec_blocks_that_lack_the_runtime_apis(self):
         seed = golden_seed("golden2")
@@ -2033,6 +2156,15 @@ class Health(unittest.TestCase):
         self.assertEqual(health.check(self.out, now=t)[0], 1)
         t = self.put(json.dumps({"meta": {"stale": True, "stale_since": 9, "stale_reason": "another spec"}}))
         self.assertEqual(health.check(self.out, now=t), (1, "UNHEALTHY stale since block 9: another spec"))
+
+    def test_the_line_names_the_rules_and_the_forecast(self):
+        none = {"native_null_reasons": {"meta": {"sim_block": document.NO_SIM}}}  # as the file says it
+        for more, words in ((none, "no forecast in the file"),
+                            ({"sim_block": 6, "sim_age_blocks": 1}, "forecast from block 6, 1 block old"),
+                            ({"sim_block": 4, "sim_age_blocks": 3}, "forecast from block 4, 3 blocks old")):
+            t = self.put(json.dumps({"block": 7, "meta": {"block": 7, "stale": False, "spec_version": 601, **more}}))
+            self.assertEqual(health.check(self.out, now=t + 2),
+                             (0, f"HEALTHY block 7, file 2 s old; {words}; rules of runtime 601"))
 
     def test_the_command_reads_the_output_folder_setting(self):
         cmd = [sys.executable, "-I", "-B", os.path.join(LOOP_DIR, "health.py")]
@@ -2147,8 +2279,8 @@ class SimResultFile(unittest.TestCase):
         sim = {"sim_block": 1000, "subnets": {"1": {"none": {"10": {"alpha_yield_pct": 1.0, "price_drop_pct": 0.5}}}}}
         groups, carried = document.sim_groups(sim, [1, 2], (10,), 1000 + 21_600)
         self.assertTrue(carried)
-        self.assertEqual(groups[1]["none"]["10"], {"alpha_yield_pct": 1.0, "price_drop_pct": 0.5})
-        self.assertIsNone(groups[2]["none"]["10"]["alpha_yield_pct"])
+        self.assertEqual(groups[1]["none"]["b10"], {"alpha_yield_pct": 1.0, "price_drop_pct": 0.5})
+        self.assertIsNone(groups[2]["none"]["b10"]["alpha_yield_pct"])
         self.assertEqual(document.sim_groups(sim, [1, 2], (10,), 1000 + 21_601), ({}, False))
         self.assertEqual(document.SIM_STALE_BLOCKS, 21_600)
 
@@ -2707,7 +2839,7 @@ class SetupFaults(unittest.TestCase):
         flags = []
         for theirs, block in ((498, 10), (498, 11), (499, 12)):
             h.loop._check_spec({"block": block, "spec_version": theirs}, flags)
-        # a4 (cm 18:06Z item 1): the ruled fix text, the same for every node spec
+        # the fix text, the same for every node spec
         fix = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
         self.assertEqual(loop.SPEC_FIX, fix)
         line = ("SPEC_MISMATCH: node spec {n}, build spec 497 (first block {b}); output continues with the spec 497 "
@@ -2885,7 +3017,7 @@ class Caps(unittest.TestCase):
                                  1 - files)
 
     def test_a_block_with_the_recorded_dividend_maps_is_written_on_the_default_and_skipped_at_the_old_cap(self):
-        # commit 23 (cm 00:22Z item 6): the main network's map sizes, not typed ones (REC_DIVIDEND_KEYS)
+        # the main network's map sizes, not typed ones (REC_DIVIDEND_KEYS)
         seed = with_dividend_maps(golden_seed("golden2"), REC_DIVIDEND_KEYS)
         B = GOLDEN["golden2"]
         for env, files in (({}, 1), ({"MAX_CALLS_PER_BLOCK": str(OLD_MAX_CALLS_PER_BLOCK)}, 0)):
@@ -3156,9 +3288,9 @@ class Simulation(unittest.TestCase):
         self.assertEqual(doc["meta"]["native_horizons_reached"], [7200, 50400, 201600])
         self.assertEqual(doc["meta"]["oracle"], "maintained")
         row = doc["sn1"]
-        self.assertEqual(row["sim"]["none"]["7200"], {"alpha_yield_pct": 1.5, "price_drop_pct": 0.25})
-        self.assertEqual(list(row)[14:18], ["observed", "drain_note", "next", "sim"])
-        self.assertEqual(list(row)[18:], [k for k in document.PAGE_KEYS if k in row])  # then the page's flat keys
+        self.assertEqual(row["sim"]["none"]["d1"], {"alpha_yield_pct": 1.5, "price_drop_pct": 0.25})
+        self.assertEqual(list(row)[13:16], ["observed", "next", "sim"])  # no yield_4wpct: not the forecast's names
+        self.assertEqual(list(row)[16:], [k for k in document.PAGE_KEYS if k in row])  # then the page's flat keys
         self.assertFalse(os.path.exists(run_dir))  # the seed copy is gone when its simulation ends
         self.assertTrue(os.path.isfile(os.path.join(h.out, "sim", "latest.json")))
         self.assertEqual(len(h.capture.lines("INFO", "sim_age=2")), 1)
@@ -3187,7 +3319,7 @@ class Simulation(unittest.TestCase):
         self.assertIsNotNone(proc)
         h.at(1)  # no gate open: the run waits, no second run, no forecast yet
         self.assertIs(h.loop.sims.proc, proc)
-        self.assertIsNone(h.latest()["meta"]["sim_block"])
+        self.assertNotIn("sim_block", h.latest()["meta"])
 
         def end_the_run():
             self.assertIsNone(proc.poll())  # iterate's own poll has just seen it running
@@ -3327,8 +3459,8 @@ class Simulation(unittest.TestCase):
         self.assertEqual(doc["meta"]["native_horizons_reached"], [7200])
         self.assertEqual(len(h.capture.lines("INFO", "flags=sim_updated")), 1)
         sim = doc["sn1"]["sim"]["none"]
-        self.assertEqual(sim["7200"]["alpha_yield_pct"], 1.5)
-        self.assertEqual(sim["50400"], {"alpha_yield_pct": None, "price_drop_pct": None, "reason": "not reached yet"})
+        self.assertEqual(sim["d1"]["alpha_yield_pct"], 1.5)
+        self.assertEqual(sim["w1"], {"reason": "not reached yet"})  # no value yet: the reason stands alone
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished"))
         h.at(2)
         self.assertEqual(h.latest()["meta"]["native_horizons_reached"], [7200, 50400, 201600])
@@ -3343,7 +3475,7 @@ class Simulation(unittest.TestCase):
         proc = h.loop.sims.proc
         out = os.path.join(h.out, "sim", f"run-{B}", "out")
         h.at(1)  # no checkpoint yet: no forecast
-        self.assertIsNone(h.latest()["meta"]["sim_block"])
+        self.assertNotIn("sim_block", h.latest()["meta"])
         for i, x in enumerate(hs):
             open(os.path.join(gates, f"go-{x}"), "w").close()  # the run passes horizon x
             self.assertTrue(wait_for(lambda: os.path.exists(os.path.join(out, f"sim-b{B}.upto-{x}.json"))))
@@ -3353,11 +3485,11 @@ class Simulation(unittest.TestCase):
             self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["native_horizons_reached"]), (B, hs[:i + 1]))
             self.assertEqual(doc["meta"]["native_run_checks_pending"], ["drains_vs_epochs", "bucket_conservation"])
             for y in hs:
-                cell = doc["sn1"]["sim"]["none"][str(y)]
+                cell = doc["sn1"]["sim"]["none"][document.horizon_key(y)]
                 if y in hs[:i + 1]:
                     self.assertEqual(cell, {"alpha_yield_pct": 1.5 + y / 1e6, "price_drop_pct": 0.25})
                 else:
-                    self.assertEqual(cell, {"alpha_yield_pct": None, "price_drop_pct": None, "reason": "not reached yet"})
+                    self.assertEqual(cell, {"reason": "not reached yet"})
             self.assertFalse(os.path.exists(os.path.join(h.out, "sim", "latest.json")))  # a checkpoint is never saved
         self.assertEqual(len(h.capture.lines("INFO", "flags=sim_updated")), 3)
         open(os.path.join(gates, "go-final"), "w").close()
@@ -3378,7 +3510,7 @@ class Simulation(unittest.TestCase):
         h.at(6)
         doc = h.latest()
         self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["native_horizons_reached"]), (B, hs))
-        self.assertEqual(doc["sn1"]["sim"]["none"]["201600"]["alpha_yield_pct"], 1.5 + 201600 / 1e6)
+        self.assertEqual(doc["sn1"]["sim"]["none"]["w4"]["alpha_yield_pct"], 1.5 + 201600 / 1e6)
         self.assertEqual(len(h.capture.lines("INFO", "flags=sim_updated")), 3)
 
     def test_an_unusable_final_file_withdraws_the_carried_checkpoint(self):
@@ -3401,7 +3533,7 @@ class Simulation(unittest.TestCase):
         self.assertIn(f"meta.sim_block is {B + 1}, not the run's block {B}", warns[0])
         self.assertIn("its carried result is withdrawn", warns[0])
         h.at(2)
-        cell = h.latest()["sn1"]["sim"]["none"]["7200"]
+        cell = h.latest()["sn1"]["sim"]["none"]["d1"]
         self.assertEqual(cell["reason"], simrunner.NOT_CHECKED.format(block=B, why="exit 0 with no usable final file"))
         self.assertFalse(os.path.exists(os.path.join(h.out, "sim", "latest.json")))
 
@@ -3434,8 +3566,7 @@ class Simulation(unittest.TestCase):
                 self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["native_horizons_reached"]), (B, []))
                 reason = simrunner.NOT_CHECKED.format(block=B, why="exit 0 with no usable final file")
                 for y in hs:
-                    self.assertEqual(doc["sn1"]["sim"]["none"][str(y)],
-                                     {"alpha_yield_pct": None, "price_drop_pct": None, "reason": reason})
+                    self.assertEqual(doc["sn1"]["sim"]["none"][document.horizon_key(y)], {"reason": reason})
                 self.assertFalse(os.path.exists(os.path.join(h.out, "sim", "latest.json")))
 
     def test_a_final_file_that_is_not_complete_keeps_the_held_result_and_saves_nothing(self):
@@ -3477,7 +3608,7 @@ class Simulation(unittest.TestCase):
         self.assertEqual(len(warns), 1)
         self.assertIn("its carried result is withdrawn", warns[0])
         h.at(2)
-        cell = h.latest()["sn1"]["sim"]["none"]["7200"]
+        cell = h.latest()["sn1"]["sim"]["none"]["d1"]
         self.assertEqual(cell["reason"], simrunner.NOT_CHECKED.format(block=B, why="stopped after 101 s"))
 
     def test_an_older_simulate_without_pending_checks_adds_no_key(self):
@@ -3529,7 +3660,7 @@ class Simulation(unittest.TestCase):
             self.assertEqual((meta["sim_block"], meta["native_horizons_reached"]), (B - 10, hs))
             self.assertNotIn("native_run_checks_pending", meta)
             self.assertEqual({k: v["alpha_yield_pct"] for k, v in h.latest()["sn1"]["sim"]["none"].items()},
-                             {str(y): 2.0 for y in hs})
+                             {document.horizon_key(y): 2.0 for y in hs})
         self.assertEqual(h.capture.lines("INFO", "flags=sim_updated"), [])
         with open(os.path.join(h.out, "sim", "latest.json"), "rb") as f:
             self.assertEqual(f.read(), saved)
@@ -3538,7 +3669,7 @@ class Simulation(unittest.TestCase):
         h.at(4)
         doc = h.latest()
         self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["native_horizons_reached"]), (B, hs))
-        self.assertEqual(doc["sn1"]["sim"]["none"]["201600"]["alpha_yield_pct"], 1.5 + 201600 / 1e6)
+        self.assertEqual(doc["sn1"]["sim"]["none"]["w4"]["alpha_yield_pct"], 1.5 + 201600 / 1e6)
         self.assertEqual(read_json(os.path.join(h.out, "sim", "latest.json"))["sim_block"], B)
 
     def test_a_run_that_fails_its_end_checks_after_a_carried_checkpoint_is_withdrawn(self):
@@ -3552,7 +3683,7 @@ class Simulation(unittest.TestCase):
         open(os.path.join(gates, "go-7200"), "w").close()
         self.assertTrue(wait_for(lambda: os.path.exists(os.path.join(out, f"sim-b{B}.upto-7200.json"))))
         h.at(1)
-        self.assertEqual(h.latest()["sn1"]["sim"]["none"]["7200"]["alpha_yield_pct"], 1.5 + 7200 / 1e6)
+        self.assertEqual(h.latest()["sn1"]["sim"]["none"]["d1"]["alpha_yield_pct"], 1.5 + 7200 / 1e6)
         for name in ("go-50400", "go-201600", "go-final"):
             open(os.path.join(gates, name), "w").close()
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "failed"))  # exit 3 after its checkpoints
@@ -3567,8 +3698,7 @@ class Simulation(unittest.TestCase):
         self.assertNotIn("native_run_checks_pending", doc["meta"])
         reason = simrunner.NOT_CHECKED.format(block=B, why="exit 3")
         for y in hs:
-            self.assertEqual(doc["sn1"]["sim"]["none"][str(y)],
-                             {"alpha_yield_pct": None, "price_drop_pct": None, "reason": reason})
+            self.assertEqual(doc["sn1"]["sim"]["none"][document.horizon_key(y)], {"reason": reason})
         self.assertFalse(os.path.exists(os.path.join(h.out, "sim", "latest.json")))  # nothing to load at a restart
 
     def test_a_failed_run_puts_back_the_result_carried_before_it(self):
@@ -3625,19 +3755,23 @@ class Simulation(unittest.TestCase):
                 if carried:
                     self.assertEqual(len(h.capture.lines("INFO", "carrying the saved simulation")), 1)
                     self.assertEqual(doc["meta"]["sim_age_blocks"], 7200)
-                    self.assertEqual(doc["sn1"]["sim"]["none"]["7200"]["alpha_yield_pct"], 2.0)
-                    self.assertIn("has no result for this subnet", doc["sn2"]["sim"]["none"]["7200"]["reason"])
+                    self.assertEqual(doc["sn1"]["sim"]["none"]["d1"]["alpha_yield_pct"], 2.0)
+                    self.assertIn("has no result for this subnet", doc["sn2"]["sim"]["none"]["d1"]["reason"])
                 else:
                     self.assertEqual(len(h.capture.lines("INFO", "not carried")), 1)
-                    self.assertIsNone(doc["meta"]["sim_block"])
+                    self.assertNotIn("sim_block", doc["meta"])
 
     @needs_bin
     def test_a_saved_forecast_is_carried_only_at_the_same_step_and_rule_and_a_verify_run_waits_for_its_own(self):
-        # worker4 SHOULD-1 on commit 29 r1: the rule as the step; a saved forecast that names no rule is not carried
+        # the rule counts as the step does; a saved forecast that names no rule is not carried
         B = GOLDEN["golden2"]
-        for step, rule, saved_rule, carried in (("360", None, "all", True), ("720", None, "all", False),
-                                                ("360", "chain-flag", "all", False), ("360", None, None, False)):
-            with self.subTest(step=step, rule=rule, saved_rule=saved_rule):
+        finer = "180:360,360"
+        flag = config.DEFAULTS["ROOT_SELL_RULE"]
+        for step, rule, saved_rule, saved_plan, carried in (
+                ("360", None, flag, None, True), ("720", None, flag, None, False),
+                ("360", None, "all", None, False), ("360", "all", flag, None, False), ("360", None, None, None, False),
+                (finer, None, flag, finer, True), (finer, None, flag, None, False), ("360", None, flag, finer, False)):
+            with self.subTest(step=step, rule=rule, saved_rule=saved_rule, saved_plan=saved_plan):
                 out = os.path.join(tempfile.mkdtemp(prefix="loop-test-"), "out")
                 self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
                 os.makedirs(os.path.join(out, "sim"))
@@ -3645,7 +3779,8 @@ class Simulation(unittest.TestCase):
                 saved = {"complete": True, "sim_block": B, "sim_s": 1.5, "label": f"b{B}",
                          "horizons": [360, 720], "horizons_reached": [360, 720],
                          "forecast": {"step_k": 360, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"],
-                                      **({"root_sell_rule": saved_rule} if saved_rule else {})},
+                                      **({"root_sell_rule": saved_rule} if saved_rule else {}),
+                                      **({"step_plan": saved_plan} if saved_plan else {})},
                          "subnets": {"1": {"root": cells, "root-miner": cells}}}  # the simulator's names
                 with open(os.path.join(out, "sim", "latest.json"), "w") as f:
                     json.dump(saved, f)
@@ -3656,20 +3791,22 @@ class Simulation(unittest.TestCase):
                 doc = h.latest()
                 self.assertEqual(h.capture.lines("WARN", "is not used"), [])  # the saved file itself loads
                 waited = h.capture.lines("INFO", "computing the forecast before the file")
-                self.assertEqual((doc["meta"]["forecast"]["step_k"], doc["meta"]["step"]), (int(step), int(step)))
+                last = int(step.split(",")[-1])
+                self.assertEqual((doc["meta"]["forecast"]["step_k"], doc["meta"]["step"]), (last, last))
+                self.assertEqual(doc["meta"]["forecast"].get("step_plan"), step if step == finer else None)
                 # the file names the rule this run uses, carried (the saved file's, read back by load) or new
-                self.assertEqual(doc["meta"]["forecast"]["root_sell_rule"], rule or "all")
+                self.assertEqual(doc["meta"]["forecast"]["root_sell_rule"], rule or flag)
                 if carried:
                     self.assertEqual(len(h.capture.lines("INFO", "carrying the saved simulation")), 1)
                     self.assertEqual(len(waited), 0)
-                    self.assertEqual(doc["sn1"]["sim"]["miners_hold"]["360"]["alpha_yield_pct"], 2.0)
+                    self.assertEqual(doc["sn1"]["sim"]["miners_hold"]["b360"]["alpha_yield_pct"], 2.0)
                 else:
-                    made = f"FORECAST_STEP=360, ROOT_SELL_RULE={saved_rule or '(none named)'}"
-                    runs = f"FORECAST_STEP={step}, ROOT_SELL_RULE={rule or 'all'}"
+                    made = f"FORECAST_STEP={saved_plan or 360}, ROOT_SELL_RULE={saved_rule or '(none named)'}"
+                    runs = f"FORECAST_STEP={step}, ROOT_SELL_RULE={rule or flag}"
                     self.assertEqual(len(h.capture.lines("INFO", f"was made with {made} and this run uses {runs}: "
                                                                  "not carried")), 1)
                     self.assertEqual(len(waited), 1)
-                    self.assertNotEqual(doc["sn1"]["sim"]["miners_hold"]["360"]["alpha_yield_pct"], 2.0)
+                    self.assertNotEqual(doc["sn1"]["sim"]["miners_hold"]["b360"]["alpha_yield_pct"], 2.0)
 
     def test_the_gamma_add_on_is_merged_into_the_simulation_copy_only(self):
         seed = golden_seed("golden2")
@@ -3700,10 +3837,10 @@ class Simulation(unittest.TestCase):
         self.assertEqual(h.latest()["meta"]["calls"], 4)
 
     def test_the_run_cap_reached_at_the_add_on_post_still_writes_the_block_file(self):
-        # With BATCH_REQUESTS 12 the storage of one block takes 2 posts: head, info and storage are 4
+        # With BATCH_REQUESTS 14 the storage of one block takes 2 posts: head, info and storage are 4
         # posts, and the gamma add-on read would be the 5th, past a run cap of 4.
         h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 3),
-                    env={"SIM_CMD": SIM_CMD, "BATCH_REQUESTS": "12", "MAX_CALLS": "4"})
+                    env={"SIM_CMD": SIM_CMD, "BATCH_REQUESTS": "14", "MAX_CALLS": "4"})
 
         def sleep(s):
             h.waits.append(s)
@@ -3798,10 +3935,11 @@ class Forecast(unittest.TestCase):
     def test_the_shared_sim_columns_are_14_for_three_horizons_in_the_agreed_order(self):
         cols = document.sim_columns((7200, 50400, 201600))
         self.assertEqual(len(cols), 14)
-        self.assertEqual(cols[:4], ["sim.miners_hold.7200.price_drop_pct", "sim.miners_hold.7200.alpha_yield_pct",
-                                    "sim.miners_hold.50400.price_drop_pct", "sim.miners_hold.50400.alpha_yield_pct"])
-        self.assertEqual(cols[6], "sim.miners_sell.7200.price_drop_pct")
-        self.assertEqual(cols[-2:], ["sim.miners_hold.201600.net_yield_pct", "sim.miners_sell.201600.est_yield_pct"])
+        self.assertEqual(cols[:4], ["sim.miners_hold.d1.price_drop_pct", "sim.miners_hold.d1.alpha_yield_pct",
+                                    "sim.miners_hold.w1.price_drop_pct", "sim.miners_hold.w1.alpha_yield_pct"])
+        self.assertEqual(cols[6], "sim.miners_sell.d1.price_drop_pct")
+        self.assertEqual(cols[-2:], ["sim.miners_hold.w4.net_yield_pct", "sim.miners_sell.w4.est_yield_pct"])
+        self.assertEqual([document.horizon_key(h) for h in (7200, 50400, 201600, 360)], ["d1", "w1", "w4", "b360"])
         header = document.csv_header((7200, 50400, 201600))
         self.assertEqual(header[:15], ["netuid", *legacy.LEGACY_KEYS])
         self.assertEqual(header[-2:], ["block", "sim.run_id"])
@@ -3815,7 +3953,7 @@ class Forecast(unittest.TestCase):
         self.assertEqual((fc["base_block"], fc["step_k"], fc["mode"], fc["horizons"]),
                          (9650300, 1800, "fast", [7200, 50400, 201600]))
         self.assertIsNone(document.forecast_meta({"sim_block": 1, "sim_s": 1.0}, (10,)))
-        # cm 12:17Z (ASK-3): a result that names no rule (one from before the key) publishes none; one that names
+        # a result that names no rule (one from before the key) publishes none; one that names
         # it publishes it last, one key more, and every other key as before
         self.assertNotIn("root_sell_rule", fc)
         named = document.forecast_meta({**sim, "forecast": {**sim["forecast"], "root_sell_rule": "chain-flag"}},
@@ -3823,6 +3961,13 @@ class Forecast(unittest.TestCase):
         self.assertEqual(list(named), [*fc, "root_sell_rule"])
         self.assertEqual(({k: v for k, v in named.items() if k != "root_sell_rule"}, named["root_sell_rule"]),
                          (fc, "chain-flag"))
+        # finer steps near the start: named last, and part of the run id, so it is not the plain step's
+        plan = "20:7200,60:50400,360"
+        finer = document.forecast_meta({**sim, "forecast": {**sim["forecast"], "step_k": 360, "step_plan": plan}},
+                                       (7200, 50400, 201600))
+        self.assertEqual((list(finer), finer["step_plan"]), ([*fc, "step_plan"], plan))
+        self.assertEqual(finer["run_id"], "9650300-360-" + document.scenario_set_hash12(["miners_hold", "miners_sell", plan]))
+        self.assertRegex(finer["run_id"], SCHEMA["$defs"]["meta"]["properties"]["forecast"]["properties"]["run_id"]["pattern"])
 
     def test_the_yield_after_the_price_change(self):
         cell = {"alpha_yield_pct": 2.0, "price_drop_pct": 10.0}
@@ -3833,17 +3978,16 @@ class Forecast(unittest.TestCase):
         self.assertNotIn("net_yield_pct", cell)  # the carried cell is not changed
 
     def test_yield_4wpct_is_miners_sells_4_week_est_yield_by_the_one_selling_rule(self):
-        group = {"miners_hold": {"7200": {"price_drop_pct": 1.0},
-                                 "201600": {"price_drop_pct": 3.0, "net_yield_pct": -1.5}},
-                 "miners_sell": {"7200": {"price_drop_pct": 2.0},
-                                 "201600": {"price_drop_pct": 5.0, "est_yield_pct": -3.25}}}
+        group = {"miners_hold": {"d1": {"price_drop_pct": 1.0},
+                                 "w4": {"price_drop_pct": 3.0, "net_yield_pct": -1.5}},
+                 "miners_sell": {"d1": {"price_drop_pct": 2.0},
+                                 "w4": {"price_drop_pct": 5.0, "est_yield_pct": -3.25}}}
         self.assertEqual(document.YIELD_4WPCT_SOURCE, ("miners_sell", "est_yield_pct"))
         self.assertEqual(document.yield_4wpct(group), -3.25)
         self.assertIsNone(document.yield_4wpct(None))
         self.assertIsNone(document.yield_4wpct({"miners_hold": group["miners_hold"]}))  # never the hold scenario
-        self.assertIsNone(document.yield_4wpct({"miners_sell": {"7200": {"price_drop_pct": 2.0}}}))
-        self.assertIsNone(document.yield_4wpct({"miners_sell": {"201600": {"price_drop_pct": None,
-                                                                           "est_yield_pct": None}}}))
+        self.assertIsNone(document.yield_4wpct({"miners_sell": {"d1": {"price_drop_pct": 2.0}}}))
+        self.assertIsNone(document.yield_4wpct({"miners_sell": {"w4": {"price_drop_pct": None, "est_yield_pct": None}}}))
 
     def test_a_row_takes_yield_4wpct_from_its_forecast_and_keeps_the_key_in_its_place(self):
         cells = {"7200": {"alpha_yield_pct": 0.1, "price_drop_pct": 1.0},
@@ -3856,8 +4000,8 @@ class Forecast(unittest.TestCase):
         part = {"legacy": dict.fromkeys(legacy.LEGACY_KEYS, 0.0), "observed": {}, "drain_note": None}
         row = document.assemble_row(part, None, groups[1])
         self.assertAlmostEqual(row["yield_4wpct"], 105 * 0.9 - 100)
-        self.assertEqual(row["yield_4wpct"], row["sim"]["miners_sell"]["201600"]["est_yield_pct"])
-        self.assertNotEqual(row["yield_4wpct"], row["sim"]["miners_hold"]["201600"]["net_yield_pct"])  # not hold's
+        self.assertEqual(row["yield_4wpct"], row["sim"]["miners_sell"]["w4"]["est_yield_pct"])
+        self.assertNotEqual(row["yield_4wpct"], row["sim"]["miners_hold"]["w4"]["net_yield_pct"])  # not hold's
         self.assertEqual(tuple(row)[:14], legacy.LEGACY_KEYS)
         self.assertIsNone(document.assemble_row(part, None, groups[2])["yield_4wpct"])  # no result
         self.assertIsNone(document.assemble_row(part, None, None)["yield_4wpct"])  # no forecast
@@ -3880,10 +4024,10 @@ class Forecast(unittest.TestCase):
         hold = row["sim"]["miners_hold"]
         self.assertEqual({k: row[k] for k in document.PAGE_KEYS}, {
             "moving_price": 0.25, "registered_at": 1234, "alpha_protocol": 7.5, "yield_per_day": 0.09,
-            "yield_per_week": hold["50400"]["alpha_yield_pct"], "yield_per_4week": hold["201600"]["alpha_yield_pct"],
-            "price_drop_one_day": hold["7200"]["price_drop_pct"], "price_drop_one_week": hold["50400"]["price_drop_pct"],
-            "price_drop_four_weeks": hold["201600"]["price_drop_pct"],
-            "net_yield_per_4week": hold["201600"]["net_yield_pct"],
+            "yield_per_week": hold["w1"]["alpha_yield_pct"], "yield_per_4week": hold["w4"]["alpha_yield_pct"],
+            "price_drop_one_day": hold["d1"]["price_drop_pct"], "price_drop_one_week": hold["w1"]["price_drop_pct"],
+            "price_drop_four_weeks": hold["w4"]["price_drop_pct"],
+            "net_yield_per_4week": hold["w4"]["net_yield_pct"],
             "yield_per_year": row["yield_per_year"], "miner_burn": 12.5})
         self.assertAlmostEqual(row["yield_per_year"], 2.0 * 365.25 / 28, places=12)
         # the week and longer are the simulated yields, not the day's rate times 7, 28 or 365.25 (observed keeps those)
@@ -3912,8 +4056,8 @@ class Forecast(unittest.TestCase):
         doc = h.latest()
         rows = {k: v for k, v in doc.items() if k.startswith("sn")}
         for key, row in rows.items():
-            self.assertEqual(row["yield_4wpct"], row["sim"]["miners_sell"]["201600"]["est_yield_pct"], key)
-        ys = [row["yield_4wpct"] for row in rows.values()]
+            self.assertEqual(row.get("yield_4wpct"), row["sim"]["miners_sell"]["w4"].get("est_yield_pct"), key)
+        ys = [row.get("yield_4wpct") for row in rows.values()]
         self.assertGreaterEqual(sum(isinstance(y, float) for y in ys), 100)
         self.assertEqual("yield_4wpct" in doc["meta"]["model_pending"], any(y is None for y in ys))
         with open(os.path.join(h.out, "dtaostats.csv"), newline="") as f:
@@ -3961,17 +4105,22 @@ class Forecast(unittest.TestCase):
         self.assertEqual(fc["run_id"], f"{B}-360-90bd7616a33e")
         self.assertEqual((fc["base_block"], fc["step_k"], fc["mode"], fc["scenarios"], fc["horizons"]),
                          (B, 360, "fast", ["miners_hold", "miners_sell"], [360, 720]))
-        # cm 12:17Z (ASK-3): the published file names the rule the loop gave the forecast (the default, all), last
+        # the published file names the rule the loop gave the forecast (the default, chain-flag)
         self.assertEqual(list(fc), ["run_id", "base_block", "step_k", "mode", "seconds", "scenarios", "horizons",
-                                    "root_sell_rule"])
-        self.assertEqual(fc["root_sell_rule"], "all")
+                                    "root_sell_rule", "chain_settings"])
+        self.assertEqual(fc["root_sell_rule"], "chain-flag")
+        # the chain's switches at the start block, from the engine: in the file, and in one log line
+        self.assertEqual(list(fc["chain_settings"]), list(simrunner.CHAIN_SETTINGS))
+        self.assertEqual(h.capture.lines("INFO", "chain settings at block "),
+                         [f"chain settings at block {B}, held through the forecast: "
+                          f"{simrunner.settings_text(fc['chain_settings'])}"])
         self.assertEqual(meta["step"], 360)
         self.assertNotIn("step", meta["native_null_reasons"]["meta"])
         self.assertEqual((meta["sim_block"], meta["sim_age_blocks"]), (B, 0))
         self.assertEqual(len(h.capture.lines("INFO", "computing the forecast before the file")), 1)
-        # C0163 F-a S2: the start line names the setting, and the first finished forecast says how it ran (once:
+        # the start line names the setting, and the first finished forecast says how it ran (once:
         # every later one here runs the same way)
-        self.assertIn(" sim=on forecast_parallel=auto root_sell_rule=all choices=",
+        self.assertIn(" sim=on forecast_parallel=auto root_sell_rule=chain-flag choices=",
                       h.capture.lines("INFO", "start version=")[0])
         way = h.capture.lines("INFO", "the forecast ran its two scenarios ")
         cores = forecast.usable_cores()
@@ -3979,18 +4128,18 @@ class Forecast(unittest.TestCase):
         self.assertEqual(way, [f"the forecast ran its two scenarios {how} (usable cores: {cores}, "
                                "FORECAST_PARALLEL=auto)"])
         rows = {k: v for k, v in doc.items() if k.startswith("sn")}
-        # no 4-week horizon here, so yield_4wpct is null on every row and model_pending names it
-        self.assertTrue(all(row["yield_4wpct"] is None for row in rows.values()))
+        # no 4-week horizon here, so no row has yield_4wpct and model_pending names it
+        self.assertFalse(any("yield_4wpct" in row for row in rows.values()))
         self.assertIn("yield_4wpct", meta["model_pending"])
         filled = 0
         for key, row in rows.items():
             sim = row["sim"]
             self.assertEqual(list(sim), ["miners_hold", "miners_sell"], key)
             for name, last_key in (("miners_hold", "net_yield_pct"), ("miners_sell", "est_yield_pct")):
-                self.assertEqual(list(sim[name]), ["360", "720"])
-                self.assertIn(last_key, sim[name]["720"])
-                self.assertNotIn(last_key, sim[name]["360"])
-                if isinstance(sim[name]["720"]["price_drop_pct"], float):
+                self.assertEqual(list(sim[name]), ["b360", "b720"])
+                self.assertEqual(last_key in sim[name]["b720"], "reason" not in sim[name]["b720"])
+                self.assertNotIn(last_key, sim[name]["b360"])
+                if isinstance(sim[name]["b720"].get("price_drop_pct"), float):
                     filled += 1
         self.assertGreaterEqual(filled, 2 * 100)
         # the CSV beside it: the same rows, in the same order, with the same values
@@ -4006,10 +4155,10 @@ class Forecast(unittest.TestCase):
             self.assertEqual(got["block"], str(B))
             self.assertEqual(got["sim.run_id"], fc["run_id"])
             for k in legacy.LEGACY_KEYS:
-                self.assertEqual(got[k], document.csv_cell(row[k]), k)
+                self.assertEqual(got[k], document.csv_cell(row.get(k)), k)
             for col in document.sim_columns((360, 720)):
                 _, name, hz, field = col.split(".")
-                v = row["sim"][name][hz][field]
+                v = row["sim"][name][hz].get(field)
                 self.assertEqual(got[col], "" if v is None else repr(v) if isinstance(v, float) else str(v), col)
         # the next block starts the next run (no second run from block 0)
         h.at(1)
@@ -4039,7 +4188,9 @@ if os.environ.get("FAKE_FAIL") == scen:
     sys.exit(3)
 cells = {"7200": {"price_drop_pct": 1.5 if scen == "root" else 2.5, "alpha_yield_pct": 0.25}}
 doc = {"meta": {"sim_block": 100, "complete": True, "horizons": [7200], "blocks_run": 7200,
-                "root_sell_rule": os.environ.get("FAKE_RULE", "all" if rs == "-" else rs)},
+                "root_sell_rule": os.environ.get("FAKE_RULE", "all" if rs == "-" else rs),
+                **({"step_plan": a[a.index("--step") + 1]} if "--step" in a else {}),
+                **json.loads(os.environ.get("FAKE_META_" + scen.replace("-", "_"), "{}"))},
        "subnets": {"1": {scen: cells}, "2": {scen: {"7200": {"price_drop_pct": None, "alpha_yield_pct": None}}}}}
 with open(os.path.join(d, f"sim-{label}.json"), "w") as f:
     json.dump(doc, f)
@@ -4048,7 +4199,7 @@ note("end")
 
 
 class ForecastSideBySide(unittest.TestCase):
-    """C0160 R4/R1: forecast.py runs its two scenarios side by side (FORECAST_PARALLEL, forecast.py --parallel):
+    """forecast.py runs its two scenarios side by side (FORECAST_PARALLEL, forecast.py --parallel):
     both at once, the first failure seen stops the other, one after the other on one usable core, and the same
     merged file either way. A fake simulate stands in for the binary."""
 
@@ -4069,10 +4220,10 @@ class ForecastSideBySide(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir, True)
 
-    def run_forecast(self, mode, label, lead=(), tail=(), **env):
+    def run_forecast(self, mode, label, lead=(), tail=(), step="1800", **env):
         out = os.path.join(self.dir, label)
         os.makedirs(out)
-        args = (["--parallel", mode] if mode else []) + [*lead, self.bin, "1800", self.seed, self.seed, out, "--label",
+        args = (["--parallel", mode] if mode else []) + [*lead, self.bin, step, self.seed, self.seed, out, "--label",
                                                         label, "--blocks", "7200", "--horizons", "7200", "--scenario",
                                                         "none", *tail]
         t0 = time.monotonic()
@@ -4144,7 +4295,7 @@ class ForecastSideBySide(unittest.TestCase):
                 self.assertTrue(self.gone(runs[0][2]), "the other run is still running")
 
     def test_a_sigterm_to_the_forecast_alone_stops_its_runs_first(self):
-        # C0163 F-a S5: a timeout or a kill of forecast.py alone (not its process group) leaves no run behind
+        # a timeout or a kill of forecast.py alone (not its process group) leaves no run behind
         for mode, started in (("on", ["root", "root-miner"]), ("off", ["root"])):
             with self.subTest(mode=mode):
                 open(self.log, "w").close()
@@ -4167,7 +4318,7 @@ class ForecastSideBySide(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(out, "sim-t.json")))
 
     def test_the_sigterm_handler_raises_and_ignores_a_second_sigterm(self):
-        # C0163 commit 28 NIT-1: the stop that follows a SIGTERM is not cut short by another one
+        # the stop that follows a SIGTERM is not cut short by another one
         old = signal.getsignal(signal.SIGTERM)
         try:
             with self.assertRaises(SystemExit) as e:
@@ -4178,7 +4329,7 @@ class ForecastSideBySide(unittest.TestCase):
             signal.signal(signal.SIGTERM, old)
 
     def test_the_loop_logs_how_the_forecast_ran_once_and_again_only_when_it_changes(self):
-        # C0163 F-a S2: one INFO line from a finished forecast's parallel and cores; nothing without both
+        # one INFO line from a finished forecast's parallel and cores; nothing without both
         lines = []
 
         class Log:
@@ -4227,6 +4378,83 @@ class ForecastSideBySide(unittest.TestCase):
         self.assertEqual(json.dumps(on["meta"]), json.dumps(off["meta"]))
         self.assertEqual(list(on["meta"]["forecast"]), ["step_k", "mode", "scenarios", "cores", "root_sell_rule"])
 
+    def test_finer_steps_near_the_start_go_to_both_runs_and_into_the_published_file(self):
+        fc_schema = SCHEMA["$defs"]["meta"]["properties"]["forecast"]
+        plan = "20:7200,60:50400,360"
+        # the stand-in answers with the step it was given, and forecast.py checks that answer for both runs
+        p, doc, _ = self.run_forecast("off", "plan", step=plan)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual((doc["meta"]["forecast"]["step_k"], doc["meta"]["forecast"]["mode"],
+                          doc["meta"]["forecast"]["step_plan"]), (360, "fast", plan))
+        for cells in doc["subnets"]["2"].values():  # the stand-in's null cells get the reason the binary gives
+            cells["7200"]["reason"] = "no result"
+        sim = simrunner.parse_result(doc, (7200,), complete=True)
+        self.assertEqual((sim["forecast"]["step_k"], sim["forecast"]["step_plan"]), (360, plan))
+        sim["sim_s"] = 1.0
+        published = document.forecast_meta(sim, (7200,))
+        self.assertEqual((list(published)[-1], published["step_plan"], published["step_k"]), ("step_plan", plan, 360))
+        self.assertEqual(schema_check.errors(fc_schema, published, SCHEMA), [])
+        self.assertNotEqual(schema_check.errors(fc_schema, {**published, "step_plan": "360"}, SCHEMA), [])
+        # a result whose plan is not one, or does not end in step_k, is refused
+        for bad in ("360", "20:7200,60", "60:7200,20:360,360", "x", 360, ""):
+            doc["meta"]["forecast"]["step_plan"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(simrunner.BadResult, "step_plan is malformed"):
+                simrunner.parse_result(doc, (7200,), complete=True)
+        # an engine that ran another plan than it was given: no file
+        for scen, name in (("root", "miners_hold (--scenario root)"), ("root_miner", "miners_sell (--scenario root-miner)")):
+            with self.subTest(scen=scen):
+                p, doc, _ = self.run_forecast("off", f"plan-lost-{scen}", step=plan,
+                                              **{f"FAKE_META_{scen}": json.dumps({"step_plan": "360"})})
+                self.assertEqual((p.returncode, doc), (1, None))
+                self.assertEqual(p.stderr.splitlines(), [f"forecast: {name}: step_plan '360' is not {plan!r}"])
+
+    def test_the_chain_settings_pass_from_both_runs_to_the_published_file(self):
+        on = {"price_gate": True, "price_gate_rank": 48, "flow_ranking": False, "recent_buying_discount": 1.0,
+              "pool_tax_pct_per_year": 18.0}
+        with open(SCHEMA_PATH) as f:
+            fc_schema = json.load(f)["$defs"]["meta"]["properties"]["forecast"]
+        self.assertEqual(list(fc_schema["properties"]["chain_settings"]["properties"]), list(simrunner.CHAIN_SETTINGS))
+        self.assertNotIn("chain_settings", fc_schema["required"])
+        both = {f"FAKE_META_{s}": json.dumps({"chain_settings": on}) for s in ("root", "root_miner")}
+        p, doc, _ = self.run_forecast("on", "settings", **both)
+        self.assertEqual((p.returncode, doc["meta"]["forecast"]["chain_settings"]), (0, on))
+        for per in doc["subnets"].values():  # the stand-in's null cells have no reason: give one, as simulate does
+            for cells in per.values():
+                cells["7200"].setdefault("reason", "x")
+        sim = simrunner.parse_result(doc, [7200], 100, complete=True)
+        self.assertEqual(sim["forecast"]["chain_settings"], on)
+        published = document.forecast_meta({**sim, "sim_s": 1.0}, [7200])
+        self.assertEqual((list(published)[-1], published["chain_settings"]), ("chain_settings", on))
+        self.assertEqual(simrunner.settings_text(on), "price_gate=on price_gate_rank=48 flow_ranking=off "
+                                                      "recent_buying_discount=1.0 pool_tax_pct_per_year=18.0")
+        # a switch missing, unknown or of another type: the result is not used
+        for bad in ({k: v for k, v in on.items() if k != "flow_ranking"}, {**on, "x": 1}, {**on, "price_gate": 1},
+                    {**on, "price_gate_rank": True}, {**on, "pool_tax_pct_per_year": "18"}, []):
+            doc["meta"]["forecast"]["chain_settings"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(simrunner.BadResult, "chain_settings is malformed"):
+                simrunner.parse_result(doc, [7200], 100, complete=True)
+        # the two runs start from one seed, so other settings in one of them is a fault: no file
+        both["FAKE_META_root_miner"] = json.dumps({"chain_settings": {**on, "flow_ranking": True}})
+        p, doc, _ = self.run_forecast("off", "settings-differ", **both)
+        self.assertEqual((p.returncode, doc), (1, None))
+        self.assertIn("its chain settings are not those of the other scenario", p.stderr)
+
+    def test_a_changed_chain_setting_is_logged_once_with_the_value_before(self):
+        capture = Capture()
+        log = logging.getLogger("test-chain-settings")
+        log.addHandler(capture)
+        log.setLevel(logging.DEBUG)
+        self.addCleanup(log.removeHandler, capture)
+        r = simrunner.SimRunner(config.load({"OUT_DIR": self.dir}), [], None, log)
+        on = {"price_gate": True, "price_gate_rank": 48, "flow_ranking": False, "recent_buying_discount": 1.0,
+              "pool_tax_pct_per_year": 18.0}
+        for block, s in ((1, on), (2, dict(on)), (3, {**on, "flow_ranking": True}), (4, None)):
+            r._log_chain_settings({"sim_block": block, "forecast": {"chain_settings": s} if s else None})
+        a = "price_gate=on price_gate_rank=48 flow_ranking={} recent_buying_discount=1.0 pool_tax_pct_per_year=18.0"
+        self.assertEqual(capture.lines("INFO", "chain settings"),
+                         [f"chain settings at block 1, held through the forecast: {a.format('off')}",
+                          f"chain settings at block 3, held through the forecast: {a.format('on')} (before: {a.format('off')})"])
+
     def test_a_bad_parallel_value_is_refused_before_any_run(self):
         for args in (["--parallel", "yes"], ["--parallel"]):
             with self.subTest(args=args):
@@ -4238,7 +4466,7 @@ class ForecastSideBySide(unittest.TestCase):
         self.assertFalse(os.path.exists(self.log))  # no run started
 
     def test_root_sell_goes_to_both_runs_once_and_each_run_must_name_it(self):
-        # ROOT_SELL_RULE (cm 10:41Z): forecast.py --root-sell gives the rule to both runs, in place of one given after
+        # ROOT_SELL_RULE: forecast.py --root-sell gives the rule to both runs, in place of one given after
         # the step, and each run's meta.root_sell_rule must name it; with none given, neither run gets one
         for mode in ("on", "off"):
             for rule in ("all", "chain-flag"):
@@ -4264,7 +4492,7 @@ class ForecastSideBySide(unittest.TestCase):
         self.assertIsNone(doc)
 
     def test_the_published_meta_forecast_names_the_rule_in_both_modes_and_for_both_rules(self):
-        """cm 12:10Z / 12:17Z (ASK-2, ASK-3): forecast.py's merged file, then simrunner.parse_result (the carried
+        """forecast.py's merged file, then simrunner.parse_result (the carried
         result, and the saved one read back), then document.forecast_meta (the published meta.forecast), checked
         against the schema: root_sell_rule = the rule, last, in both --parallel modes and for both rules. The key is
         optional in the schema, so a file from before it still passes."""
@@ -4325,7 +4553,7 @@ class ForecastSideBySide(unittest.TestCase):
         self.assertFalse(os.path.exists(self.log))  # no run started
 
     def test_usable_cores_counts_the_affinity_set_capped_by_the_cgroup_quota(self):
-        # worker4 INFO-1 (10:50Z): os.cpu_count() reports the whole machine inside a --cpuset-cpus container.
+        # os.cpu_count() reports the whole machine inside a --cpuset-cpus container.
         v2, v1, none = (os.path.join(self.dir, n) for n in ("cg2", "cg1", "cg0"))
         for d in (v2, os.path.join(v1, "cpu"), none):
             os.makedirs(d)

@@ -18,7 +18,7 @@ A row:
   est_yield_w4_pct    = s1.w4.est_yield_pct (THE number); yield_4wpct, the site's key, the same value
   price_impact_w4_pct = s1.w4.price_drop_pct
   s0, s1        {d1, w1, w4: {est_yield_pct, price_drop_pct, alpha_yield_pct}}: s0 = the forecast's
-                miners_hold, s1 = miners_sell; d1 / w1 / w4 = the horizons 7200 / 50400 / 201600.
+                miners_hold, s1 = miners_sell; d1 / w1 / w4 = the horizons 7200 / 50400 / 201600, as there.
                 price_drop_pct and alpha_yield_pct are the dtaostats.json cells; est_yield_pct =
                 document.forecast_yield with the row's observed yield of that horizon (yield_per_day,
                 yield_per_week, yield_per_4week = 100 x y(h)), so at w4 it is dtaostats.json's
@@ -36,7 +36,7 @@ O-rule that covers it, and the rule's flag on the row:
                     document.sim_groups' reason on every cell), and a netuid of meta.not_started (no row
                     in dtaostats.json): every cell, est and price impact 0; the not-started row's site
                     keys 0 too
-OMIT (cm 00:26Z OPEN-A and OPEN-B): a subnet whose numbers have no defined value is left out of
+OMIT: a subnet whose numbers have no defined value is left out of
 "subnets" and named in "omitted", never guessed:
   dissolving        a cell's price_drop_pct null with a start price above 0 in the simulation's reason:
                     the subnet has no pool price at that horizon
@@ -49,7 +49,7 @@ a yield null with any other cause refuses the file.
 Any other null, a value that is not a finite number, a key that does not match, or a w4 est that is not
 dtaostats.json's own value: the file is REFUSED for this block (Refused), the previous v2 file stays.
 Not written either, the previous file stays, with an INFO line (a state of the run, not a fault of the
-data): no forecast carried (meta.forecast null: SIM_CMD not the forecast, no run finished yet, or a stale
+data): no forecast carried (no meta.forecast: SIM_CMD not the forecast, no run finished yet, or a stale
 one); a carried checkpoint before the forecast's first complete result (a cell "not reached yet");
 HORIZONS other than 7200,50400,201600.
 write() never raises: a refusal or any failure logs one line (again only when the reason changes) and
@@ -83,8 +83,8 @@ SIM_NO_S0 = "alpha_yield_pct: the outstanding alpha base at the start block is n
 SIM_NO_PRICE = re.compile(r"price_drop_pct: no positive pool price at the start block \(price ([^)]*)\)")  # same
 TERMS_NO_S0 = "the staked alpha base S0 is not above 0 on these rows: "  # terms.fill
 TERMS_NO_S0_ROW = re.compile(r"(?:^|; )sn([0-9]+) S0 ")
-NO_FORECAST = ("no forecast is carried (meta.forecast is null: SIM_CMD is not the forecast, no forecast run has "
-               "finished yet, or the carried one is stale)")
+NO_FORECAST = ("no forecast is carried (no meta.forecast: SIM_CMD is not the forecast, no forecast run has finished "
+               "yet, or the carried one is stale)")
 NOT_REACHED = ("the carried forecast has not reached every horizon yet (a checkpoint before its first complete "
                "result)")
 
@@ -138,8 +138,8 @@ def _no_result(sim, missing):
         cells = sim.get(name)
         if not isinstance(cells, dict):
             return False
-        for _, h, _ in HORIZONS:
-            c = cells.get(str(h))
+        for h, _, _ in HORIZONS:
+            c = cells.get(h)
             if not (isinstance(c, dict) and c.get("reason") == missing
                     and c.get("alpha_yield_pct") is None and c.get("price_drop_pct") is None):
                 return False
@@ -227,7 +227,7 @@ def _row(n, row, missing, observed_reasons, causes):
                 y_cause = terms.CAUSE_S0 if n in _s0_rows(observed_reasons.get(ykey)) else None
             else:
                 y_cause = (causes.get(n) or {}).get(ykey)
-            groups[s][h] = _cell(f"{name}.{s}.{h}", cells.get(str(blocks)), fname, observed.get(ykey), y_cause,
+            groups[s][h] = _cell(f"{name}.{s}.{h}", cells.get(h), fname, observed.get(ykey), y_cause,
                                  blocks == HORIZONS[-1][1], flags)
     w4 = groups["s1"]["w4"]
     out.update(est_yield_w4_pct=w4["est_yield_pct"], yield_4wpct=w4["est_yield_pct"],

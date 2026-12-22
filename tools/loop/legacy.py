@@ -151,24 +151,18 @@ def effective_moving(netuid, mechanism, moving_price_bits):
 
 
 def demand_shares(subnets):
-    """{netuid: demand share, U64F64 bits} of the emit set, as the Python program's chain code computes
-    them from the state at H (the input of the block-start hook of H+1). subnets = {netuid: {
-    "networks_added", "first_emission" (None = unset), "subtoken_enabled", "registration_allowed",
-    "mechanism", "moving_price_bits", "miner_burned_bits"}}. The emit set: the non-root subnets added,
-    with a first emission block, the subtoken enabled and registration allowed. A share is the subnet's
-    effective moving price over their sum, then reweighted by 1 - MinerBurned. That program has a gate
-    factor exactly for the subnets whose share is above 0."""
+    """{netuid: demand share, U64F64 bits} of the emit set, from the state at H (the input of the
+    block-start hook of H+1). subnets = {netuid: {"networks_added", "first_emission" (None = unset),
+    "subtoken_enabled", "registration_allowed", "mechanism", "moving_price_bits"}}. The emit set: the
+    non-root subnets added, with a first emission block, the subtoken enabled and registration allowed.
+    A share is the subnet's effective moving price over their sum. (The chain once
+    reweighted the shares by 1 - MinerBurned. It no longer does: MinerBurned lowers no share.) A subnet has a
+    gate factor exactly when its share is above 0."""
     prices = {n: effective_moving(n, s["mechanism"], s["moving_price_bits"]) for n, s in subnets.items()
               if n and s["networks_added"] and s["first_emission"] is not None and s["subtoken_enabled"]
               and s["registration_allowed"]}
     total = sum(prices.values())
-    shares = {n: udiv(p, min(total, U128_MAX), 64) for n, p in prices.items()}
-    products = {n: umul(share, FRAC64 - min(FRAC64, subnets[n]["miner_burned_bits"] << 32), 64)
-                for n, share in shares.items()}
-    mass = min(sum(products.values()), U128_MAX)
-    if mass:
-        shares = {n: udiv(product, mass, 64) for n, product in products.items()}
-    return shares
+    return {n: udiv(p, min(total, U128_MAX), 64) for n, p in prices.items()}
 
 
 def legacy_inputs(netuid, raw, chosen, weighted_root):

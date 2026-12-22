@@ -345,6 +345,12 @@ class DockerfileUser(unittest.TestCase):
             self.assertIn(part, run)
         self.assertTrue(run.startswith("RUN set -eu;"), run[:40])
 
+    def test_the_status_command_runs_the_health_check(self):
+        stage = runtime_stage(read(DOCKERFILE))
+        self.assertIn("exec python3 /app/tools/loop/health.py", stage)
+        self.assertIn("chmod 0755 /usr/local/bin/status", stage)
+        self.assertLess(stage.index("/usr/local/bin/status"), stage.index("\nUSER "))  # made as root, run as 1000
+
     @unittest.skipUnless(os.environ.get("DTAOSTATS_IMAGE"), "DTAOSTATS_IMAGE names no built image")
     def test_the_built_image_runs_as_1000_1000(self):
         for flag in ("-u", "-g"):

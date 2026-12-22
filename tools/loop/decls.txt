@@ -106,10 +106,46 @@ Swap SwapBalancer MAP Twox64Concat NetUid pallets/swap/src/pallet/mod.rs
 Balances TotalIssuance SKIP
 System LastRuntimeUpgrade VALUE - - polkadot-sdk/frame/system (the runtime upgrade record; the replay checks its spec version)
 System Number VALUE - - polkadot-sdk/frame/system (read so the replay can check its dynamic info at H)
-SubtensorModule TokenSymbol MAP Identity NetUid pallets/subtensor/src/lib.rs:2426
-SubtensorModule SubnetIdentitiesV3 MAP Blake2_128Concat NetUid pallets/subtensor/src/lib.rs:3360 (free text: never posted)
-MevShield CounterForPendingExtrinsics VALUE - - pallets/shield/src/lib.rs:199 (pending shielded transactions)
-MevShield NextPendingExtrinsicIndex VALUE - - pallets/shield/src/lib.rs:204 (pending shielded transactions)
+SubtensorModule TokenSymbol MAP Identity NetUid pallets/subtensor/src/lib.rs:2612
+SubtensorModule SubnetIdentitiesV3 MAP Blake2_128Concat NetUid pallets/subtensor/src/lib.rs:3704 (free text: never posted)
+MevShield CounterForPendingExtrinsics VALUE - - pallets/shield/src/lib.rs:240 (pending shielded transactions)
+MevShield NextPendingExtrinsicIndex VALUE - - pallets/shield/src/lib.rs:245 (pending shielded transactions)
 Scheduler Agenda MAP Twox64Concat BlockNext polkadot-sdk/frame/scheduler (the agenda due at B+1)
-SubtensorModule AlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1955 (the last epoch's dividends: the root-only rule, 4b)
-SubtensorModule RootAlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:1968 (the last epoch's dividends: the root-only rule, 4b)
+SubtensorModule AlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:2006 (the last epoch's dividends: the root-only rule, 4b)
+SubtensorModule RootAlphaDividendsPerSubnet DMAP Identity,Blake2_128Concat NetUid,T::AccountId pallets/subtensor/src/lib.rs:2019 (the last epoch's dividends: the root-only rule, 4b)
+SubtensorModule FlowStartBlock VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowGateEnabled VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowDecayRate VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowDecayCheckpoint VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowMaturityCheckpoint VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowGateTemperature VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule PriceGateEnabled VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowPriceMaturityLambda VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowMaturityRate VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowCoverCapBps VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowShortMinHold VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowPendingCoverBps VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowBurnBonusBps VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule FlowLockBonusBps VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule PoolLiquidityTaxBps VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule StakerYieldHalfLifeBlocks VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule RemovalMode VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TotalTaoBurned VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TotalTaoRecycled VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TaoBurnedThisBlock VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TaoRecycledThisBlock VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TaoBurnedLastBlock VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule TaoRecycledLastBlock VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule IssuanceAccountingGap VALUE - - pallets/subtensor/src/lib.rs
+SubtensorModule SubnetInitialFunding MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule FlowNetLast MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule FlowNet MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule FlowUnmatured MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule PendingPoolLiquidityTax MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule SubnetStakerYieldEma MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule SubnetStakerYieldStakePeak MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule SubnetCumulativeTaoEmission MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule SubnetBasketSellRate MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule SubnetBasketLiveAlpha MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule MinerBurnedAutoBurn MAP Identity NetUid pallets/subtensor/src/lib.rs
+SubtensorModule MinerBurnedAutoRecycle MAP Identity NetUid pallets/subtensor/src/lib.rs

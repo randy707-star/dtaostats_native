@@ -31,20 +31,28 @@ empty value.)
                        simulation. Any other value = that command prefix, given the arguments a
                        simulate command takes, with --scenario none (one run, no forecast group
                        names; for tests and checks).
-  FORECAST_STEP        the forecast's step in blocks. Default 1800: the fast engine (--engine fast
-                       --step 1800). 1 = the exact engine
-                       (the runtime's whole block hook every block; one scenario of four weeks took
-                       1 h 46 min on one core): the verify mode.
+  FORECAST_STEP        the forecast's step in blocks: one number, or finer steps near the start. Default
+                       60:7200,240:86400,1800 = the fast engine (--engine fast --step ...) with steps of 60
+                       blocks for the first day (up to block 7,200 of the forecast), of 240 up to day 12
+                       (block 86,400), then of 1,800: on two cores a forecast is ready within the 12
+                       seconds of one block. The steps stay short up to day 12 because the chain stops
+                       paying root in that time when all miners sell (ROOT_SELL_RULE), and a long step
+                       puts that day wrong. One number is one step for the whole run: 60 is closer to the
+                       exact engine and takes four times as long, 1800 is the fastest and the coarsest.
+                       1 = the exact engine (the runtime's whole block hook every block; one scenario of
+                       four weeks takes over an hour on one core): the verify mode.
   FORECAST_PARALLEL    how the forecast runs its two scenarios (forecast.py --parallel): auto (the
                        default) = side by side when the container has 2 or more usable cores (the CPUs
                        it may run on, capped by its CPU quota), else one after the other; on = always
                        side by side; off = always one after the other. Any other value stops the start.
   ROOT_SELL_RULE       which root alpha the forecast's two scenarios sell (forecast.py --root-sell, then
-                       simulate --root-sell): all (the default) = root's alpha dividends at every drain,
-                       whatever the chain's root sell flag (in a flag-off block the chain's recycle of
-                       them is undone); chain-flag = only what the chain queues while its root sell flag
-                       is on, as on chain. Given to the forecast only (never to a SIM_CMD that is not the
-                       forecast: --scenario none takes no --root-sell). Any other value stops the start.
+                       simulate --root-sell): chain-flag (the default) = every dividend the chain pays
+                       root. The chain pays root only while its root sell flag is on (the moving prices of
+                       the subnets add up to more than 1); with the flag off it recycles that alpha, and
+                       nobody can sell it. all = root's alpha at every drain whatever the flag (the
+                       chain's recycle of it is undone). Given to the forecast only (never to a SIM_CMD
+                       that is not the forecast: --scenario none takes no --root-sell). Any other value
+                       stops the start.
                        Not a removed selling choice (REMOVED_SELL names ROOT_SELL and MINER_SELL only).
   SIM_MAX_SECONDS      the wall-clock limit of one simulation run: a run still going after this many
                        seconds is stopped and counts as failed. Default 21600 (6 hours).
@@ -80,7 +88,7 @@ empty value.)
                        low_ratio_pct, liq_ratio_pct and alpha_burned_pct, as in the Python program.
                        No other observed key follows them: the rest are the chain's own numbers
                        (alpha_out_rao, alpha_out_unburned, alpha_burned_counter, root_prop_stored and
-                       burn_share among them) or null. YIELD_BASE changes no key of this file: the
+                       burn_share among them) or left out. YIELD_BASE changes no key of this file: the
                        Python program uses it for its CSV yield columns. All six are recorded in
                        meta.choices. A value not listed stops the start.
   ROOT_SELL, MINER_SELL
@@ -89,15 +97,17 @@ empty value.)
                        4-week est_yield_pct. Either one set in the environment (not blank) stops the
                        start with one BAD_SETTING line; --root-sell / --miner-sell is an unknown
                        option (argparse's usage error, exit 2).
-loop.py also takes --max-blocks N, --max-calls N, --no-sim (= SIM_CMD off: no simulation and no
-read for it) and one option per choice (--alpha-out VALUE ... --yield-base VALUE); a flag wins over
-the environment.
+loop.py also takes --block N (read that one block, write its files into OUT_DIR/block-N and end),
+--max-blocks N, --max-calls N, --no-sim (= SIM_CMD off: no simulation and no read for it) and one
+option per choice (--alpha-out VALUE ... --yield-base VALUE); a flag wins over the environment.
 """
 import dataclasses
 import os
 import shlex
 import sys
 import urllib.parse
+
+import forecast
 
 # The forecast (SIM_CMD empty): both sell scenarios of one update, one result (forecast.py).
 FORECAST_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "forecast.py")
@@ -137,9 +147,9 @@ DEFAULTS = {
     "OUT_DIR": "/data",
     "BIN": "/usr/local/bin/dtaostats-native-s3",
     "SIM_CMD": "",
-    "FORECAST_STEP": "1800",
+    "FORECAST_STEP": "60:7200,240:86400,1800",
     "FORECAST_PARALLEL": "auto",
-    "ROOT_SELL_RULE": "all",
+    "ROOT_SELL_RULE": "chain-flag",
     "SIM_MAX_SECONDS": "21600",
     "POLL_SECONDS": "3",
     "MAX_CALLS_PER_BLOCK": "30",  # twice rec2a's and rec2b's calls=14, rounded up to the next 10 (docstring)
@@ -198,12 +208,13 @@ class Config:
     max_calls: int = 0
     catchup_max_blocks: int = 100
     sim_max_seconds: int = 21600
-    forecast_step: int = 1800  # FORECAST_STEP: the forecast's step (1 = the exact engine)
+    forecast_step: str = "60:7200,240:86400,1800"  # FORECAST_STEP: the forecast's step ("1" = the exact engine)
     forecast_parallel: str = "auto"  # FORECAST_PARALLEL: auto, on or off (forecast.py --parallel)
-    root_sell_rule: str = "all"  # ROOT_SELL_RULE: all or chain-flag (forecast.py --root-sell)
+    root_sell_rule: str = "chain-flag"  # ROOT_SELL_RULE: chain-flag or all (forecast.py --root-sell)
     forecast: bool = False  # True when SIM_CMD is empty: the simulation is the two-scenario forecast
     warnings: tuple = ()  # WARN lines the loop prints once at start
     choices: tuple = DEFAULT_CHOICES  # ((setting, value), ...) in CHOICES order
+    block: int = 0  # loop.py --block N: that one block, then the end; 0 = follow the head (no setting sets it)
 
     @property
     def chosen(self):
@@ -326,7 +337,11 @@ def load(env):
 
     out_dir = _get(env, "OUT_DIR")
     binary = _get(env, "BIN")
-    step = _number(env, "FORECAST_STEP", int, 1)
+    raw = _get(env, "FORECAST_STEP")
+    try:
+        step, _ = forecast.step_plan(raw.strip())
+    except ValueError as x:
+        raise ConfigError(f"FORECAST_STEP={raw!r} {x}")
     raw = _get(env, "FORECAST_PARALLEL")  # checked whatever SIM_CMD is: a bad value always stops the start
     parallel = raw.strip()  # as SIM_CMD below: a trailing CR or space from an .env file is not part of the value
     if parallel not in FORECAST_PARALLEL:
@@ -336,12 +351,12 @@ def load(env):
     if root_sell not in ROOT_SELL_RULE:
         raise ConfigError(f"ROOT_SELL_RULE must be one of {', '.join(ROOT_SELL_RULE)}, not {raw!r}")
     raw = _get(env, "SIM_CMD").strip()
-    forecast = raw == ""
+    is_forecast = raw == ""
     if raw == "off":
         sim_cmd = ()
-    elif forecast:
+    elif is_forecast:
         sim_cmd = (sys.executable or "python3", "-I", FORECAST_PY, "--parallel", parallel, "--root-sell", root_sell,
-                   binary, str(step))
+                   binary, step)
     else:
         try:
             sim_cmd = tuple(shlex.split(raw))
@@ -383,7 +398,7 @@ def load(env):
         forecast_step=step,
         forecast_parallel=parallel,
         root_sell_rule=root_sell,
-        forecast=forecast,
+        forecast=is_forecast,
         warnings=(warning,) if warning else (),
         choices=tuple(chosen),
     )

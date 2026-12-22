@@ -5,53 +5,51 @@
 //! inside a storage transaction that is rolled back before the step, with the runtime log off, so
 //! the replayed step, its log and its candidate do not change. The step then checks them against
 //! the hook it replays (the guards):
-//!   - the hook's own debug lines (run_coinbase.rs:33-35, :50, :55-56) must equal the same lines
-//!     made from our values: the block number and emission, the emit set, the emissions map;
-//!   - each emit-set subnet's alpha_out, floored, must equal SubnetAlphaOutEmission at B+1
-//!     (run_coinbase.rs:313-314);
-//!   - its owner, validator and miner parts, unfloored, must equal the hook's owner_cut_i,
-//!     total_validator_alpha and pending_server_alpha lines (run_coinbase.rs:346, :361-362), three per
-//!     emit-set subnet in emit order. The burn, recycle and gamma parts have no hook line: they are
-//!     checked only through alpha_out.
+//!   - the hook's own debug lines (run_coinbase.rs run_coinbase_for) must equal the same lines made
+//!     from our values: the block number and emission, the emit set, the emissions map;
+//!   - each emit-set subnet's alpha_out, in whole rao, must equal SubnetAlphaOutEmission at B+1;
+//!   - its owner, validator and miner parts must equal the hook's owner_cut_alpha,
+//!     total_validator_alpha and pending_server_alpha lines (run_coinbase.rs emit_to_subnets), three
+//!     per emit-set subnet in emit order. The burn, recycle and gamma parts have no hook line: they
+//!     are checked only through alpha_out.
 //! A failed line check nulls every value; a failed alpha_out or part check nulls that subnet's etao,
 //! and a wrong count of part lines every etao. Each null carries its reason. No value is ever
 //! guessed, and no value is ever taken from a log line.
 //!
-//! tao_emission_rao: the subnet's entry of get_subnet_block_emissions (subnet_emissions.rs:34-75)
-//! for the block emission of get_block_emission (block_emission.rs:21-29) and the emit set of
-//! get_subnets_to_emit_to (subnet_emissions.rs:21-32), floored to rao.
-//! etao_rao: alpha_out from get_subnet_terms (run_coinbase.rs:233-283) times
-//! emission_weight_to_fixed of each slot of the subnet's emission weights (burn, recycle, owner,
-//! validator: the whole slot, before root's part; miner) and of its gamma shares summed
-//! (SubnetGammaEmission), each floored to rao (run_coinbase.rs:316-392). A subnet outside the emit
-//! set gets nothing from the hook: 0 everywhere.
+//! tao_emission_rao: the subnet's TAO emission from the chain's public view of the emission gate
+//! (src/emission.rs) for the block emission of get_block_emission (block_emission.rs) and the emit set
+//! of get_subnets_to_emit_to (subnet_emissions.rs), floored to rao.
+//! etao_rao: the whole rao of alpha_out from get_subnet_terms (run_coinbase.rs), divided over the
+//! subnet's emission weights (burn, recycle, owner, validator: the whole slot, before root's part;
+//! miner) and its summed gamma shares (SubnetGammaEmission) by the largest remainder, as
+//! emit_to_subnets divides them since subtensor 508, so the parts add up to alpha_out exactly. A
+//! subnet outside the emit set gets nothing from the hook: 0 everywhere.
 //!
 //! The two inputs of the observed yields:
-//! validator_pending_rao (a): what the hook's emit_to_subnets (run_coinbase.rs:289-408) adds to
-//! the subnet's PendingValidatorEmission: the validator slot less root's part, floored
-//! (run_coinbase.rs:359-396). It is taken by running emit_to_subnets itself, with the block's
-//! credit and get_network_root_sell_flag, in the same rolled-back transaction, after the values
-//! above: PendingValidatorEmission after it less before it. Its guard: the hook logs
-//! "pending_validator_alpha: <U96F32>" once per emit-set subnet (run_coinbase.rs:376), in the order
-//! of the emit set; the whole part of each line must equal a. A failed guard nulls a.
+//! validator_pending_rao (a): what the hook's emit_to_subnets adds to the subnet's
+//! PendingValidatorEmission: the validator slot less root's part. It is taken by running
+//! emit_to_subnets itself, with the block's credit and the root sell flag, in the same rolled-back
+//! transaction, after the values above: PendingValidatorEmission after it less before it. Its guard:
+//! the hook logs "pending_validator_alpha: <amount>" once per emit-set subnet, in the order of the
+//! emit set; each amount must equal a. A failed guard nulls a.
 //! stake_base_rao (S0): the staked alpha base at B, read from the seed state: SubnetAlphaOut less
 //! SubnetProtocolAlpha, AlphaAssets.AlphaBurned, the five pending amounts (PendingOwnerCut,
 //! PendingServerEmission, PendingGammaEmission, PendingValidatorEmission, PendingRootAlphaDivs)
 //! and the gamma the subnet has allotted to other subnets and not yet converted
 //! (UnconvertedGammaEmission of the subnet, summed over its targets). It can be 0 or below.
 //!
-//! emission_share_bits and gate_bits (U64F64 bits): the share code the hook runs is private to the
-//! runtime crate, so mod port below is a line-for-line port of it from the pinned source
-//! (pallets/subtensor/src/coinbase/subnet_emissions.rs), run on the same state at B+1 before
-//! get_subnet_block_emissions, reading storage only. The share is the one after the gate and the
-//! enable switch; the gate is the Hill factor of a subnet whose share before the gate is above 0
-//! (none when the bar is 0). Its guards: the hook's own line "Subnet emission shares = {shares:?}"
-//! (subnet_emissions.rs:41) must equal the port's shares before the enable switch, and the block
-//! emission times each final share must give get_subnet_block_emissions' entry exactly
-//! (subnet_emissions.rs:72-73). A failed guard nulls both keys on every row.
+//! emission_share_bits and gate_bits (U64F64 bits): the share is the one the chain pays on, after
+//! every stage and the enable switch; the gate is the price gate's Hill factor of a subnet whose share
+//! before that gate is above 0 (none when the bar is 0 or the price gate is off). The discount for
+//! recent buying and, when the chain has it on, the flow ranking come from the chain's public gate
+//! view; mod port below is a line-for-line port of the private code between them (pallets/subtensor/
+//! src/coinbase/subnet_emissions.rs), run on the same state at B+1, reading storage only. The guards:
+//! the hook's own line "Subnet emission shares = {shares:?}" must equal the port's shares before the
+//! enable switch, and the block emission times each final share must give the subnet's emission
+//! exactly. A failed guard nulls both keys on every row.
 //!
-//! root_only_last_epoch (4b): whether the subnet's last epoch, as the seed state at B stores it, was
-//! root-only, a subnet whose validator alpha subtensor 502 recycles whole (run_coinbase.rs:970-982);
+//! root_only_last_epoch: whether the subnet's last epoch, as the seed state at B stores it, was
+//! root-only, a subnet whose validator alpha the chain recycles whole (run_coinbase.rs distribute_emission);
 //! see root_only_last_epoch. Read at B like S0; no hook line to check it against. Null on every row,
 //! with its reason, unless the seed marks both dividend maps as read in full (its paged_prefixes; a
 //! seed recorded before 4b has no mark).
@@ -81,9 +79,9 @@ const EMIT_LINE: &str = "Subnets to emit to: ";
 const EMISSIONS_LINE: &str = "Subnet emissions: ";
 const PVA_LINE: &str = "pending_validator_alpha: ";
 const SHARES_LINE: &str = "Subnet emission shares = ";
-/// The three etao parts the hook logs for each emit-set subnet, in its order (run_coinbase.rs:346,
-/// :361-362): the owner, validator and miner slots, unfloored.
-const PART_LINES: [&str; 3] = ["owner_cut_i: ", "total_validator_alpha: ", "pending_server_alpha: "];
+/// The three etao parts the hook logs for each emit-set subnet, in its order (emit_to_subnets):
+/// The owner, validator and miner slots in whole rao.
+const PART_LINES: [&str; 3] = ["owner_cut_alpha: ", "total_validator_alpha: ", "pending_server_alpha: "];
 
 /// On while the step runs: the runtime logger hands each record's text to capture_line.
 pub static CAPTURE: AtomicBool = AtomicBool::new(false);
@@ -132,14 +130,16 @@ pub struct Pre {
     pub share_failed: Option<String>,
     /// root_only_last_epoch at B of every subnet but root (None: a seed recorded before 4b).
     pub root_only: BTreeMap<u16, Option<bool>>,
+    /// The chain settings the block was made with (emission::switches).
+    pub settings: Value,
 }
 
 /// Line-for-line ports of the private share code of pallets/subtensor/src/coinbase/
-/// subnet_emissions.rs at the pinned rev (line numbers below are that file's), with
-/// FixedExt::safe_div of primitives/safe-math/src/lib.rs:222-224. They read storage only: the bar
-/// that maybe_update_emission_gate_bar would store is returned instead, and apply_emission_gate
-/// takes it and returns each subnet's gate factor besides gating the shares in place.
-mod port {
+/// subnet_emissions.rs at the pinned release (subtensor 601), with FixedExt::safe_div of
+/// primitives/safe-math. They read storage only: the bar that maybe_update_emission_gate_bar would
+/// store is returned instead, and apply_emission_gate takes it and returns each subnet's gate factor
+/// besides gating the shares in place.
+pub(crate) mod port {
     use super::*;
     use substrate_fixed::transcendental::{exp, ln};
     use substrate_fixed::types::{I32F32, U64F64};
@@ -149,7 +149,7 @@ mod port {
         a.checked_div(b).unwrap_or_default()
     }
 
-    /// safe_pow (:181-194).
+    /// safe_pow.
     pub fn safe_pow(val: U64F64, p: U64F64) -> U64F64 {
         // If val is too low so that ln(val) doesn't fit I32F32::MIN,
         // return 0 from the function
@@ -165,43 +165,7 @@ mod port {
         }
     }
 
-    /// get_shares_price_ema (:513-538).
-    fn get_shares_price_ema(subnets_to_emit_to: &[NetUid]) -> BTreeMap<NetUid, U64F64> {
-        let total_moving_prices = subnets_to_emit_to
-            .iter()
-            .map(|netuid| U64F64::saturating_from_num(SubtensorModule::get_moving_alpha_price(*netuid)))
-            .fold(U64F64::saturating_from_num(0.0), |acc, ema| acc.saturating_add(ema));
-        subnets_to_emit_to
-            .iter()
-            .map(|netuid| {
-                let moving_price = U64F64::saturating_from_num(SubtensorModule::get_moving_alpha_price(*netuid));
-                let share = moving_price.checked_div(total_moving_prices).unwrap_or(U64F64::saturating_from_num(0));
-                (*netuid, share)
-            })
-            .collect::<BTreeMap<NetUid, U64F64>>()
-    }
-
-    /// scale_price_shares_by_miner_burn (:366-394).
-    fn scale_price_shares_by_miner_burn(price_shares: BTreeMap<NetUid, U64F64>) -> BTreeMap<NetUid, U64F64> {
-        let zero = U64F64::saturating_from_num(0);
-        let one = U64F64::saturating_from_num(1);
-        let weighted: BTreeMap<NetUid, U64F64> = price_shares
-            .iter()
-            .map(|(netuid, share)| {
-                let burned = U64F64::saturating_from_num(st::MinerBurned::<Runtime>::get(netuid)).min(one);
-                let factor = one.saturating_sub(burned);
-                (*netuid, share.saturating_mul(factor))
-            })
-            .collect();
-        let total_weight = weighted.values().copied().fold(zero, |acc, weight| acc.saturating_add(weight));
-        if total_weight > zero {
-            weighted.into_iter().map(|(netuid, weight)| (netuid, safe_div(weight, total_weight))).collect()
-        } else {
-            price_shares
-        }
-    }
-
-    /// maybe_update_emission_gate_bar (:415-457): the bar apply_emission_gate then reads, which is
+    /// effective_emission_gate_bar: the bar the price gate reads in this block, which is
     /// the new theta when the update is due (or no bar is set) and theta is above 0, else the bar in
     /// storage.
     pub fn gate_bar(shares: &BTreeMap<NetUid, U64F64>) -> U64F64 {
@@ -239,7 +203,7 @@ mod port {
         if theta > zero { theta } else { current_bar }
     }
 
-    /// apply_emission_gate (:470-509) with the bar `theta`; returns the gate factor of each subnet
+    /// apply_emission_gate_with_bar with the bar `theta`; returns the gate factor of each subnet
     /// it gates (a share above 0, a bar above 0).
     pub fn apply_emission_gate(shares: &mut BTreeMap<NetUid, U64F64>, theta: U64F64) -> BTreeMap<NetUid, U64F64> {
         let zero = U64F64::saturating_from_num(0);
@@ -254,7 +218,7 @@ mod port {
             if *share <= zero {
                 continue;
             }
-            let ratio = safe_div(theta, *share);
+            let ratio = theta.checked_div(*share).unwrap_or_else(U64F64::max_value);
             let gate = safe_div(one, one.saturating_add(safe_pow(ratio, h)));
             gates.insert(*netuid, gate);
             *share = share.saturating_mul(gate);
@@ -270,7 +234,7 @@ mod port {
         gates
     }
 
-    /// The enable switch of get_subnet_block_emissions (:43-71): a disabled subnet's share goes
+    /// The enable switch of get_subnet_block_emissions_with_total_price: a disabled subnet's share goes
     /// to the enabled ones.
     pub fn enable_switch(shares: &BTreeMap<NetUid, U64F64>) -> BTreeMap<NetUid, U64F64> {
         let zero = U64F64::saturating_from_num(0.0);
@@ -299,28 +263,34 @@ mod port {
             .collect()
     }
 
-    /// get_shares (:354-361) and the enable switch: (shares as the hook logs them, final shares,
-    /// gate factors).
+    /// evaluate_emission_gate and the enable switch: (shares as the hook logs them, final shares, gate
+    /// factors). The shares before the price gate, and with the flow ranking on the ranked shares, are
+    /// the chain's own, from its gate view.
     #[allow(clippy::type_complexity)]
     pub fn shares(
-        subnets_to_emit_to: &[NetUid],
+        view: &crate::emission::GateView,
     ) -> (BTreeMap<NetUid, U64F64>, BTreeMap<NetUid, U64F64>, BTreeMap<NetUid, U64F64>) {
-        let price_shares = get_shares_price_ema(subnets_to_emit_to);
-        let mut shares = scale_price_shares_by_miner_burn(price_shares);
-        let theta = gate_bar(&shares);
-        let gates = apply_emission_gate(&mut shares, theta);
+        let mut shares = view.demand_shares();
+        let mut gates = BTreeMap::new();
+        if st::PriceGateEnabled::<Runtime>::get() {
+            let theta = gate_bar(&shares);
+            gates = apply_emission_gate(&mut shares, theta);
+        }
+        if st::FlowGateEnabled::<Runtime>::get() {
+            shares = view.final_weights();
+        }
         let fin = enable_switch(&shares);
         (shares, fin, gates)
     }
 
-    /// The emission get_subnet_block_emissions gives a final share (:72-73).
+    /// The emission the chain gives a final share.
     pub fn emission(block_emission: U96F32, share: U64F64) -> U96F32 {
         U96F32::saturating_from_num(U64F64::saturating_from_num(block_emission).saturating_mul(share))
     }
 }
 
 /// The share port's emission guard: the emit-set subnets whose emission from the ported final share
-/// is not get_subnet_block_emissions' entry, as "snN ours vs the hook's"; empty when all are equal.
+/// is not the one from the chain's gate view, as "snN ours vs the hook's"; empty when all are equal.
 fn emissions_off(
     emit: &[NetUid],
     block_emission: U96F32,
@@ -370,10 +340,10 @@ pub fn root_only_read_in_full(paged_prefixes: &[String]) -> bool {
         .all(|item| paged_prefixes.iter().any(|p| *p == crate::tohex(&crate::prefix("SubtensorModule", item))))
 }
 
-/// The root-only rule (4b): Some(true) when subnet n's last epoch, as the state stores it, was
-/// root-only. Subtensor 502 recycles the whole validator alpha of a root-only epoch
-/// (run_coinbase.rs:980-981), one with no alpha-stake share in the dividends (total_alpha == 0 &&
-/// total_root != 0, :897). Both dividend maps are cleared and rewritten at every epoch of the subnet
+/// The root-only rule: Some(true) when subnet n's last epoch, as the state stores it, was
+/// root-only. The chain recycles the whole validator alpha of a root-only epoch (run_coinbase.rs
+/// distribute_emission: since subtensor 508 every part of the budget with no recipient), one with no
+/// alpha-stake share in the dividends. Both dividend maps are cleared and rewritten at every epoch of the subnet
 /// (clear_prefix :749, :793): AlphaDividendsPerSubnet only for a nominator share above 0 (:779),
 /// RootAlphaDividendsPerSubnet for the root claimable (:824); declarations lib.rs:1955, :1968
 /// (Identity NetUid, Blake2_128Concat AccountId, AlphaBalance, ValueQuery). So: root-only when
@@ -419,9 +389,10 @@ pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
         let subnets: Vec<NetUid> =
             SubtensorModule::get_all_subnet_netuids().into_iter().filter(|n| *n != NetUid::ROOT).collect();
         let emit = SubtensorModule::get_subnets_to_emit_to(&subnets);
-        // The ported share code first: get_subnet_block_emissions below may store a new gate bar.
-        let ported = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| port::shares(&emit)));
-        let emissions = SubtensorModule::get_subnet_block_emissions(&emit, block_emission);
+        let view = crate::emission::view();
+        let ported = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| port::shares(&view)));
+        let emissions = view.emissions(block_emission);
+        let root_sell_flag = view.root_sell_flag();
         let (_, _, alpha_out, _) = SubtensorModule::get_subnet_terms(&emissions);
         let mut pre = Pre {
             block_b1: b1,
@@ -437,32 +408,22 @@ pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
         for n in &emit {
             let tao = emissions.get(n).copied().unwrap_or(U96F32::from_num(0));
             let a_out = alpha_out.get(n).copied().unwrap_or(U96F32::from_num(0));
-            let gamma = pallet_subtensor::SubnetGammaEmission::<Runtime>::get(*n)
-                .iter()
-                .fold(0u64, |total, (_, share)| total.saturating_add(*share));
-            let slots = [
-                SubtensorModule::get_subnet_burn_emission(*n),
-                SubtensorModule::get_subnet_recycle_emission(*n),
-                SubtensorModule::get_subnet_owner_emission_cut(*n),
-                SubtensorModule::get_subnet_validator_emission_cut(*n),
-                SubtensorModule::get_subnet_miner_emission_cut(*n),
-                gamma,
-            ];
-            let fixed = |w: u64| a_out.saturating_mul(SubtensorModule::emission_weight_to_fixed(w));
+            let slots = crate::emission::alpha_slots(*n, a_out);
             pre.tao_rao.insert(u16::from(*n), tao.saturating_to_num::<u64>());
-            pre.alpha_out_rao.insert(u16::from(*n), a_out.saturating_to_num::<u64>());
-            pre.etao_rao.insert(u16::from(*n), slots.map(|w| fixed(w).saturating_to_num::<u64>()));
+            pre.alpha_out_rao.insert(u16::from(*n), slots.iter().fold(0u64, |a, x| a.saturating_add(*x)));
+            pre.etao_rao.insert(u16::from(*n), slots);
             pre.part_lines.insert(
                 u16::from(*n),
                 [
-                    format!("{}{:?}", PART_LINES[0], fixed(slots[2])),
-                    format!("{}{:?}", PART_LINES[1], fixed(slots[3])),
-                    format!("{}{:?}", PART_LINES[2], fixed(slots[4])),
+                    format!("{}{}", PART_LINES[0], logged_alpha(slots[2])),
+                    format!("{}{}", PART_LINES[1], logged_alpha(slots[3])),
+                    format!("{}{}", PART_LINES[2], logged_alpha(slots[4])),
                 ],
             );
         }
         pre.base_rao = base_rao;
         pre.root_only = root_only;
+        pre.settings = crate::emission::switches();
         match ported {
             Ok((logged, fin, gates)) => {
                 pre.want_shares_line = format!("{SHARES_LINE}{logged:?}");
@@ -472,20 +433,19 @@ pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
                     pre.gate_bits = gates.iter().map(|(n, g)| (u16::from(*n), g.to_bits())).collect();
                 } else {
                     pre.share_failed = Some(format!(
-                        "guard: the ported shares give other emissions than get_subnet_block_emissions on these rows: {}",
+                        "guard: the ported shares give other emissions than the chain's gate view on these rows: {}",
                         off.join("; ")
                     ));
                 }
             }
             Err(e) => pre.share_failed = Some(format!("the share port panicked: {}", panic_text(&*e))),
         }
-        (pre, credit, emit, emissions, pv_before)
+        (pre, credit, emit, emissions, root_sell_flag, pv_before)
     }));
     let mut pre = match r {
-        Ok((mut pre, credit, emit, emissions, pv_before)) => {
+        Ok((mut pre, credit, emit, emissions, root_sell_flag, pv_before)) => {
             // Then the hook's own emit_to_subnets on the same state, with the block's credit: a.
             let r2 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-                let root_sell_flag = SubtensorModule::get_network_root_sell_flag(&emit);
                 SubtensorModule::emit_to_subnets(&emit, &emissions, credit, root_sell_flag);
                 emit.iter()
                     .map(|n| {
@@ -515,9 +475,9 @@ pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
     pre
 }
 
-/// The whole part of a logged U96F32, as its decimal digits.
-fn whole_part(logged: &str) -> &str {
-    logged.split('.').next().unwrap_or("")
+/// An alpha amount as the hook's debug lines print it.
+fn logged_alpha(rao: u64) -> String {
+    format!("{:?}", AlphaBalance::from(rao))
 }
 
 /// None when the hook's "pending_validator_alpha" lines confirm a on every emit-set subnet; else the
@@ -536,20 +496,20 @@ fn vpend_verdict(captured: &[String], pre: &Pre) -> (Option<String>, Vec<u16>) {
         .emit
         .iter()
         .zip(got)
-        .filter(|(n, line)| pre.vpend_rao.get(*n).map(|a| a.to_string()).as_deref() != Some(whole_part(line)))
+        .filter(|(n, line)| pre.vpend_rao.get(*n).map(|a| logged_alpha(*a)).as_deref() != Some(*line))
         .map(|(n, _)| *n)
         .collect();
     (None, differ)
 }
 
-/// None when the hook's etao part lines (owner_cut_i, total_validator_alpha, pending_server_alpha:
+/// None when the hook's etao part lines (owner_cut_alpha, total_validator_alpha, pending_server_alpha:
 /// three per emit-set subnet, in the order of the emit set) equal the lines our parts make; else the
 /// reason for every etao (a wrong line count), or the subnets whose lines differ. Compared only.
 fn parts_verdict(captured: &[String], pre: &Pre) -> (Option<String>, Vec<u16>) {
     let got: Vec<&String> = captured.iter().filter(|l| PART_LINES.iter().any(|p| l.starts_with(p))).collect();
     if got.len() != 3 * pre.emit.len() {
         let why = format!(
-            "guard: the hook logged {} etao part lines (owner_cut_i, total_validator_alpha, pending_server_alpha) for {} emit-set subnets",
+            "guard: the hook logged {} etao part lines (owner_cut_alpha, total_validator_alpha, pending_server_alpha) for {} emit-set subnets",
             got.len(),
             pre.emit.len()
         );
@@ -722,7 +682,7 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
         } else if !pdiffer.is_empty() {
             let rows: Vec<String> = pdiffer.iter().map(|n| format!("sn{n}")).collect();
             why.push(format!(
-                "guard: the hook's etao part lines (owner_cut_i, total_validator_alpha, pending_server_alpha) differ on these rows: {}",
+                "guard: the hook's etao part lines (owner_cut_alpha, total_validator_alpha, pending_server_alpha) differ on these rows: {}",
                 rows.join(", ")
             ));
         }
@@ -735,14 +695,15 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
         "kind": "PROJECTED emission terms of block B+1 from the state at B: computed before the step in a rolled-back storage transaction, then checked against the replayed hook",
         "block_b": seed_block, "block_b1": pre.block_b1, "seed_sha12": seed_sha12,
         "sources": {
-            "tao_emission_rao": "get_subnet_block_emissions(get_subnets_to_emit_to, get_block_emission) floored to rao (subnet_emissions.rs:34-75)",
-            "etao_rao": "get_subnet_terms alpha_out times emission_weight_to_fixed of each emission-weight slot and of the summed SubnetGammaEmission shares, floored to rao (run_coinbase.rs:316-392); validator is the whole slot. Checked: alpha_out against SubnetAlphaOutEmission, and owner, validator and miner, unfloored, against the hook's owner_cut_i, total_validator_alpha and pending_server_alpha lines; burn, recycle and gamma have no hook line and are checked only through alpha_out",
-            "validator_pending_rao": "what emit_to_subnets (run_coinbase.rs:289-408), run with the block's credit and get_network_root_sell_flag after the values above, adds to PendingValidatorEmission: the validator slot less root's part, floored (run_coinbase.rs:359-396)",
+            "tao_emission_rao": "the block emission times the subnet's share from the chain's public view of its emission gate (get_all_emission_gate_info), floored to rao",
+            "etao_rao": "get_subnet_terms alpha_out in whole rao, divided over the emission-weight slots and the summed SubnetGammaEmission shares by the largest remainder, as emit_to_subnets divides it; validator is the whole slot. Checked: alpha_out against SubnetAlphaOutEmission, and owner, validator and miner against the hook's owner_cut_alpha, total_validator_alpha and pending_server_alpha lines; burn, recycle and gamma have no hook line and are checked only through alpha_out",
+            "validator_pending_rao": "what emit_to_subnets, run with the block's credit and the root sell flag after the values above, adds to PendingValidatorEmission: the validator slot less root's part",
             "stake_base_rao": "S0 at B: SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - PendingOwnerCut - PendingServerEmission - PendingGammaEmission - PendingValidatorEmission - PendingRootAlphaDivs - the summed UnconvertedGammaEmission of the subnet; can be 0 or below",
-            "emission_share_bits": "the share after the gate and the enable switch, U64F64 bits, from a line-for-line port of the private share code (subnet_emissions.rs:354-361, :513-538, :366-394, :415-457, :470-509, :181-194, :43-71) run on the state at B+1 before get_subnet_block_emissions; 0 outside the emit set",
-            "gate_bits": "the Hill gate factor 1 / (1 + safe_pow(theta / share, h)) of a subnet whose share before the gate is above 0, U64F64 bits, from the same port (subnet_emissions.rs:482-492); null where the hook computes none",
-            "root_only_last_epoch": "the root-only rule at B (subtensor 502 recycles the whole validator alpha of a root-only epoch, run_coinbase.rs:970-982): true when AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) sums above 0, the last epoch's maps (run_coinbase.rs:749-824); null on every row unless the seed marks both maps read in full (paged_prefixes; a seed recorded before 4b has no mark)",
+            "emission_share_bits": "the share the chain pays on, after the discount for recent buying, the price gate, the flow ranking when it is on, and the enable switch, U64F64 bits; run on the state at B+1; 0 outside the emit set",
+            "gate_bits": "the price gate's Hill factor 1 / (1 + safe_pow(theta / share, h)) of a subnet whose share before the gate is above 0, U64F64 bits (subnet_emissions.rs apply_emission_gate_with_bar); null where the hook computes none",
+            "root_only_last_epoch": "the root-only rule at B (the chain recycles the whole validator alpha of a root-only epoch, run_coinbase.rs distribute_emission): true when AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) sums above 0, the last epoch's maps; null on every row unless the seed marks both maps read in full (paged_prefixes; a seed recorded before 4b has no mark)",
         },
+        "chain_settings": pre.settings,
         "block_emission_rao": if pre.failed.is_none() { rao(pre.emission_rao) } else { Value::Null },
         "emit_set": pre.emit,
         "guards": {
@@ -812,19 +773,19 @@ mod tests {
     }
 
     /// The hook's "pending_validator_alpha" lines that confirm sample()'s a.
-    const PVA_OK: [&str; 2] = ["pending_validator_alpha: 354.796", "pending_validator_alpha: 4"];
+    const PVA_OK: [&str; 2] = ["pending_validator_alpha: AlphaBalance(354)", "pending_validator_alpha: AlphaBalance(4)"];
     fn three(l: &[&str]) -> [String; 3] {
         [l[0].to_string(), l[1].to_string(), l[2].to_string()]
     }
 
     /// The hook's etao part lines that confirm sample()'s owner, validator and miner parts.
     const PARTS_OK: [&str; 6] = [
-        "owner_cut_i: 180.5",
-        "total_validator_alpha: 410.25",
-        "pending_server_alpha: 410.25",
-        "owner_cut_i: 3",
-        "total_validator_alpha: 4",
-        "pending_server_alpha: 5",
+        "owner_cut_alpha: AlphaBalance(180)",
+        "total_validator_alpha: AlphaBalance(410)",
+        "pending_server_alpha: AlphaBalance(410)",
+        "owner_cut_alpha: AlphaBalance(3)",
+        "total_validator_alpha: AlphaBalance(4)",
+        "pending_server_alpha: AlphaBalance(5)",
     ];
     /// The hook's shares line that confirms sample()'s port.
     const SHARES_OK: &str = "Subnet emission shares = {1: 0.375, 2: 0.625}";
@@ -958,7 +919,7 @@ mod tests {
         assert_eq!(d["per_netuid"]["1"]["etao_rao"]["owner"], "180");
         // sn2's miner line differs: only sn2's etao is null, named; the rest kept
         let mut off = PARTS_OK;
-        off[5] = "pending_server_alpha: 5.5";
+        off[5] = "pending_server_alpha: AlphaBalance(6)";
         let d = doc_of(&pre, &[&lines[..], &off[..]].concat(), &aoe);
         assert!(d["per_netuid"]["2"]["etao_rao"].is_null());
         assert_eq!(d["per_netuid"]["1"]["etao_rao"]["validator"], "410");
@@ -1026,9 +987,9 @@ mod tests {
             ["5000", "-7", "0"]
         );
 
-        // a line whose whole part differs (355 for 354): only that subnet's a is null, named
+        // a line whose amount differs (355 for 354): only that subnet's a is null, named
         let base: Vec<&str> = pre.want_lines.iter().map(|(_, l)| l.as_str()).collect();
-        let d = doc_of(&pre, &[&base[..], &["pending_validator_alpha: 355.0", PVA_OK[1]][..]].concat(), &[(1, 1000), (2, 1000)]);
+        let d = doc_of(&pre, &[&base[..], &["pending_validator_alpha: AlphaBalance(355)", PVA_OK[1]][..]].concat(), &[(1, 1000), (2, 1000)]);
         assert!(d["per_netuid"]["1"]["validator_pending_rao"].is_null());
         assert_eq!(d["per_netuid"]["2"]["validator_pending_rao"], "4");
         assert_eq!(d["guards"]["pending_validator_alpha"]["differ"], json!([1]));

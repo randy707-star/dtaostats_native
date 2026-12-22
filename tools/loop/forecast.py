@@ -18,14 +18,18 @@ in memory at once), so auto keeps them one after the other there. The README giv
   miners_hold = --scenario root        root sells its alpha dividends at each epoch drain; the
                                        validators keep their weights; the miners keep their alpha
   miners_sell = --scenario root-miner  the same, and the miners sell their alpha at each drain
-and with --engine fast --step <step> when the step is above 1 (step 1 = the exact engine: the
-runtime's whole block hook every block, the verify mode). Each run must exit 0 and leave a final
+and with --engine fast --step <step> unless the step is 1 (step 1 = the exact engine: the
+runtime's whole block hook every block, the verify mode). <step> = FORECAST_STEP: one step in blocks,
+or finer steps near the start (step_plan below). Each run must exit 0 and leave a final
 file whose meta.complete is true. Then one file is written, under a temporary name first and then
 renamed into place: <out_dir>/sim-<L>.json =
   {"meta": {"sim_block", "complete": true, "horizons", "blocks_run",
-            "forecast": {"step_k", "mode": "fast" or "exact", "scenarios": ["miners_hold", "miners_sell"],
+            "forecast": {"step_k" (the step at the end of the run), "mode": "fast" or "exact",
+                         "scenarios": ["miners_hold", "miners_sell"],
                          "seconds": {"miners_hold": s, "miners_sell": s}, "wall_seconds": s,
-                         "parallel": true or false, "cores": n, "root_sell_rule": the rule or null}}},
+                         "parallel": true or false, "cores": n, "root_sell_rule": the rule or null,
+                         "chain_settings": the runs' own meta.chain_settings, when they give one,
+                         "step_plan": <step>, only when it has finer steps near the start}}},
    "subnets": {"<netuid>": {"root": {<h>: cell}, "root-miner": {<h>: cell}}}}
 with each scenario's cells as simulate wrote them; seconds = each run's own time from its start,
 wall_seconds = the update's, cores = usable_cores(). A failure of either run: one line on stderr
@@ -43,6 +47,21 @@ SCENARIOS = (("miners_hold", "root"), ("miners_sell", "root-miner"))
 PARALLEL = ("auto", "on", "off")
 ROOT_SELL = ("all", "chain-flag")  # simulate --root-sell (commit 27)
 LEADING = {"--parallel": PARALLEL, "--root-sell": ROOT_SELL}  # the options before <BIN>, each at most once
+
+
+def step_plan(text):
+    """FORECAST_STEP as (its plain form, the step at the end of the run): one step in blocks ("360"; "1" =
+    the exact engine), or finer steps near the start ("60:7200,240:86400,1800" = steps of 60 blocks up to
+    block 7,200 of the forecast, of 240 up to block 86,400, then of 1,800). Anything else: ValueError."""
+    *early, last = text.split(",")
+    pairs = [x.split(":") for x in early]
+    numbers = [n for pair in pairs for n in pair] + [last]
+    if not all(len(pair) == 2 for pair in pairs) or not all(n.isascii() and n.isdigit() and int(n) >= 1 for n in numbers):
+        raise ValueError("is not a positive block count, nor finer steps near the start such as 60:7200,240:86400,1800")
+    ends = [int(until) for _, until in pairs]
+    if any(b <= a for a, b in zip(ends, ends[1:])):
+        raise ValueError("has finer steps whose ends do not increase")
+    return ",".join([f"{int(k)}:{int(until)}" for k, until in pairs] + [str(int(last))]), int(last)
 
 
 def usable_cores(cgroup="/sys/fs/cgroup"):
@@ -164,7 +183,7 @@ def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
                     break
             else:
                 time.sleep(0.02)
-        return (failed, {}) if failed is not None else (None, seconds)
+        return (failed, {}) if failed is not None else (None, {name: seconds[name] for name, _, _ in runs})
     finally:
         stop(procs)
 
@@ -183,9 +202,11 @@ def main(argv):
         return fail("usage: forecast.py [--parallel auto|on|off] [--root-sell all|chain-flag] <BIN> <step> "
                     "<seed.json> <decls.txt> <out_dir> --label L ...")
     binary, step_text, seed, decls, out_dir, rest = argv[0], argv[1], argv[2], argv[3], argv[4], argv[5:]
-    if not step_text.isdigit() or int(step_text) < 1:
-        return fail(f"the step {step_text!r} is not a positive block count")
-    step = int(step_text)
+    try:
+        plan, step = step_plan(step_text)
+    except ValueError as x:
+        return fail(f"the step {step_text!r} {x}")
+    finer = plan != str(step)  # finer steps near the start
     label = option(rest, "--label")
     if not label:
         return fail("no --label")
@@ -193,7 +214,7 @@ def main(argv):
     sell = []
     if rule is not None:  # ours replaces any --root-sell given after the step
         rest, sell = without(rest, "--root-sell"), ["--root-sell", rule]
-    engine = sell + (["--engine", "fast", "--step", str(step)] if step > 1 else [])  # each run's own options
+    engine = sell + (["--engine", "fast", "--step", plan] if plan != "1" else [])  # each run's own options
     cores = usable_cores()
     parallel = mode == "on" or (mode == "auto" and cores >= 2)
     t0 = time.monotonic()
@@ -217,18 +238,26 @@ def main(argv):
         if rule is not None and meta.get("root_sell_rule") != rule:
             got = meta.get("root_sell_rule")
             return fail(f"{name} (--scenario {scenario}): root_sell_rule {got!r} is not {rule!r}")
+        if finer and meta.get("step_plan") != plan:
+            return fail(f"{name} (--scenario {scenario}): step_plan {meta.get('step_plan')!r} is not {plan!r}")
+        if meta0 is not None and meta.get("chain_settings") != meta0.get("chain_settings"):
+            return fail(f"{name}: its chain settings are not those of the other scenario")
         meta0 = meta0 or meta
         for n, per in doc["subnets"].items():
             cells = per.get(scenario) if isinstance(per, dict) else None
             if not isinstance(cells, dict):
                 return fail(f"{name}: subnet {n[:12]} has no {scenario} cells")
             merged.setdefault(n, {})[scenario] = cells
+    # the chain's switches at the start block, which both runs held: an older engine names none
+    settings = {"chain_settings": meta0["chain_settings"]} if meta0.get("chain_settings") is not None else {}
+    if finer:
+        settings["step_plan"] = plan
     out = {"meta": {"sim_block": meta0.get("sim_block"), "complete": True, "horizons": meta0.get("horizons"),
                     "blocks_run": meta0.get("blocks_run"),
-                    "forecast": {"step_k": step, "mode": "fast" if step > 1 else "exact",
+                    "forecast": {"step_k": step, "mode": "fast" if plan != "1" else "exact",
                                  "scenarios": [name for name, _ in SCENARIOS], "seconds": seconds,
                                  "wall_seconds": wall, "parallel": parallel, "cores": cores,
-                                 "root_sell_rule": rule}},
+                                 "root_sell_rule": rule, **settings}},
            "subnets": merged}
     final = os.path.join(out_dir, f"sim-{label}.json")
     tmp = final + f".tmp-{os.getpid()}"

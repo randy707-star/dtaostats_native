@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The k = 1 tolerance, from the measured gap (golden-2, 720 blocks, 12-04): price_drop_pct at
-/// most 0.017 percentage points apart (subnet 76 at block 360), alpha_yield_pct at most 7e-5 pct
-/// relative. The bounds leave about 3x room and stay far under the forecast's accuracy bar.
+/// The k = 1 tolerance, from the measured gap (golden601a, 720 blocks, subtensor 601): price_drop_pct at
+/// most 0.0016 percentage points apart (subnet 141 at block 720), alpha_yield_pct at most 5.1e-5 pct
+/// relative. On the older golden-2 block the price gap was 0.017 points (subnet 76 at block 360), so
+/// the bound stays at 0.05; both bounds are far under the forecast's accuracy bar.
 pub const PRICE_DROP_PP: f64 = 0.05;
 pub const ALPHA_YIELD_REL_PCT: f64 = 0.001;
 

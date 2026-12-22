@@ -251,7 +251,7 @@ def plan_deps(ours, up, sha):
                 new[name] = (u["git"], *pin_of(u))
                 follow.setdefault(old, set()).add(new[name])
             elif isinstance(u, dict) and "path" in u:
-                # B3 K3 (subtensor 500+): subtensor vendors this crate (a path crate in its repo, e.g. under
+                # subtensor 500+: subtensor vendors this crate (a path crate in its repo, e.g. under
                 # vendor/polkadot-sdk), so it comes from subtensor's repo at the new revision (cargo finds it
                 # by name there), and the crates of the same old source follow it.
                 new[name] = (st_url, "rev", sha)

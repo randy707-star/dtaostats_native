@@ -95,7 +95,7 @@ class Hashing(unittest.TestCase):
 
 class Items(unittest.TestCase):
     def test_items_files(self):
-        for name, n in (("seed-items.txt", 115), ("counter-items.txt", 26)):
+        for name, n in (("seed-items.txt", 151), ("counter-items.txt", 26)):
             items = rs.read_items(os.path.join(HERE, name))
             self.assertEqual(len(items), n, name)
             for pallet, item, kind, hasher, keytype in items:

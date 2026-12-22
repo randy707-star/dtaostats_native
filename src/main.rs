@@ -60,6 +60,7 @@
 #![recursion_limit = "256"]
 
 mod drain;
+mod emission;
 mod items;
 mod sim;
 mod terms;
@@ -90,8 +91,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
-// The runtime implements SubnetInfoRuntimeApi at api_version 4 (runtime/src/lib.rs:2607).
-use subtensor_custom_rpc_runtime_api::runtime_decl_for_subnet_info_runtime_api::SubnetInfoRuntimeApiV4;
+// The runtime implements SubnetInfoRuntimeApi at api_version 5 (runtime/src/lib.rs:3373).
+use subtensor_custom_rpc_runtime_api::runtime_decl_for_subnet_info_runtime_api::SubnetInfoRuntimeApiV5;
 use subtensor_runtime_common::{AuthorshipInfo, NetUid};
 
 /// Stand-in Aura authority: 32 bytes of 7, no secret behind it.
@@ -505,8 +506,8 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
     if storage.top.contains_key(&aura_key) {
         return Err("Aura Authorities unexpectedly in the seed".into());
     }
-    // B3 K1 (spec 500+): written in the runtime's own Aura AuthorityId type (PqAuthorityId, runtime/src/lib.rs:88
-    // at v502). The Legacy variant (codec index 0) holds the raw 32 bytes, and AdminUtils::resolve_authority_account
+    // spec 500+: written in the runtime's own Aura AuthorityId type (PqAuthorityId, runtime/src/lib.rs:89
+    // at v601). The Legacy variant (codec index 0) holds the raw 32 bytes, and AdminUtils::resolve_authority_account
     // maps a Legacy id with no AuthorityAccount entry to AccountId32(bytes), so the stand-in still names the author.
     let aura_ids: Vec<<Runtime as pallet_aura::Config>::AuthorityId> = vec![PqAuthorityId::Legacy(AURA_KEY)];
     let aura_val = aura_ids.encode();
@@ -760,7 +761,7 @@ fn report_val(name: &str, raw: &Option<Vec<u8>>) -> Value {
     }
 }
 
-/// The step's AUTHOR line (B3 K1), in plain values so that a check can match its exact form: is_stand_in is true
+/// The step's AUTHOR line, in plain values so that a check can match its exact form: is_stand_in is true
 /// only when the block author resolves to the harness stand-in AURA_KEY (an author that does not resolve is not
 /// the stand-in). tests/golden.sh and tools/bump/record-golden.sh require
 /// "AUTHOR resolves=true is_stand_in=true block_number=<B+1>": else the replayed block pays its sale fees another
@@ -876,7 +877,7 @@ fn cmd_step(seed_path: &str, label: &str, outdir: &str, decls_path: Option<&str>
     let not_emit: Vec<u16> = seed.netuids.iter().copied().filter(|n| !emit_post.contains(n)).collect();
     println!("NOT_EMIT netuids={not_emit:?}");
     println!(
-        "DRAINED at B+1 (LastMechansimStepBlock == {b}, run_coinbase.rs:574): count={} netuids={drained:?}",
+        "DRAINED at B+1 (LastMechansimStepBlock == {b}, run_coinbase.rs:677): count={} netuids={drained:?}",
         drained.len()
     );
     println!("EVENTS count={n_events} (Debug lines in s3-events-{label}.log)");
@@ -1044,8 +1045,8 @@ fn observe(core: &[Item], extra: &[Item], netuids: &[u16]) -> (Map<String, Value
     sp_io::storage::start_transaction();
     // runtime/src/lib.rs:2907 (SwapRuntimeApi::current_alpha_price_all)
     let prices = <Runtime as SwapRuntimeApi<Block>>::current_alpha_price_all();
-    // runtime/src/lib.rs:2663 (SubnetInfoRuntimeApi::get_all_dynamic_info)
-    let dynamic = <Runtime as SubnetInfoRuntimeApiV4<Block>>::get_all_dynamic_info();
+    // runtime/src/lib.rs:3449 (SubnetInfoRuntimeApi::get_all_dynamic_info)
+    let dynamic = <Runtime as SubnetInfoRuntimeApiV5<Block>>::get_all_dynamic_info();
     sp_io::storage::rollback_transaction();
     let cap: Vec<Value> =
         prices.iter().map(|p| json!({ "netuid": u16::from(p.netuid), "price": p.price })).collect();
@@ -1456,7 +1457,7 @@ fn step_one(
     }
     let c3 = Instant::now();
 
-    // Untimed: epochs that ran (LastMechansimStepBlock == t, run_coinbase.rs:574) and events.
+    // Untimed: epochs that ran (LastMechansimStepBlock == t, run_coinbase.rs:677) and events.
     let mut o = Obs::default();
     let tb = u64::from(t);
     let stepped: Vec<u16> = netuids

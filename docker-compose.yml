@@ -38,13 +38,15 @@ services:
       OUT_DIR: ${OUT_DIR:-/data}
       BIN: ${BIN:-/app/bin/dtaostats-native-s3}
       SIM_CMD:
-      # The forecast's step in blocks (default 1800; 1 = the exact engine, the verify mode).
+      # The forecast's step in blocks (default 60:7200,240:86400,1800: steps of 60 blocks for the first
+      # day, of 240 up to day 12, then of 1,800: ready within one block on two cores. 60 for the whole
+      # run is closer to the exact engine and takes four times as long; 1 = the exact engine, the verify mode).
       FORECAST_STEP:
       # The forecast's two scenarios side by side or one after the other (default auto: side by side
       # on 2 or more usable cores; on; off).
       FORECAST_PARALLEL:
-      # Which root alpha the forecast sells (default all: whatever the chain's root sell flag;
-      # chain-flag: only while the flag is on, as on chain).
+      # Which root alpha the forecast sells (default chain-flag: every dividend the chain pays root, none
+      # while the chain's root sell flag is off; all: whatever the flag).
       ROOT_SELL_RULE:
       SIM_MAX_SECONDS:
       POLL_SECONDS:

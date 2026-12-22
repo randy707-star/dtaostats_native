@@ -1,15 +1,15 @@
 //! The drain observer: the pending emission drained at each epoch, per watched item.
 //!
-//! In spec 497, run_coinbase (pallets/subtensor/src/coinbase/run_coinbase.rs) first accrues, for
-//! every subnet it emits to (emit_to_subnets, run_coinbase.rs:62 -> :289):
-//! - PendingServerEmission[n] += the miner slot (the mutate at :379, every emitting subnet);
-//! - PendingValidatorEmission[n] += the validator slot after root's carve-off (:394, every
+//! At spec 601, run_coinbase (pallets/subtensor/src/coinbase/run_coinbase.rs) first accrues, for
+//! every subnet it emits to (emit_to_subnets, run_coinbase.rs:123 -> :375):
+//! - PendingServerEmission[n] += the miner slot (the mutate at :466, every emitting subnet);
+//! - PendingValidatorEmission[n] += the validator slot after root's carve-off (:476, every
 //!   emitting subnet);
-//! - PendingRootAlphaDivs[n] += root's share (:400), only while the root sell flag is on; with
-//!   the flag off root's share is recycled at once (:405) and nothing accrues.
+//! - PendingRootAlphaDivs[n] += root's share (:484), only while the root sell flag is on; with
+//!   the flag off root's share is recycled at once (:489) and nothing accrues.
 //!
-//! Then drain_pending (:70 -> :458) walks every subnet: it first bumps BlocksSinceLastStep[n]
-//! (:479), and for each subnet whose epoch runs it reads each pending and writes ZERO (:506-516).
+//! Then drain_pending_weighing (:132 -> :555) walks every subnet: it first bumps BlocksSinceLastStep[n]
+//! (:580), and for each subnet whose epoch runs it reads each pending and writes ZERO (:607-622).
 //! So the value a zero write overwrites in the drain phase of block t is that item's alpha
 //! drained at t.
 //!
@@ -51,7 +51,7 @@ pub enum Ev {
     /// A write to a watched item. Values in rao; an absent key reads as 0 (ValueQuery,
     /// DefaultZeroAlpha); `removed` = the write deleted the key (new = 0).
     Write { item: u8, netuid: u16, old: u64, new: u64, removed: bool },
-    /// The block's first write under BlocksSinceLastStep (drain_pending, run_coinbase.rs:479).
+    /// The block's first write under BlocksSinceLastStep (drain_pending_weighing, run_coinbase.rs:580).
     PhaseMark,
     /// Anything else that touches a watched prefix (never expected).
     Unexpected(String),
@@ -172,7 +172,7 @@ pub struct BlockResult {
     /// Accrual-phase writes that wrote 0 (0 -> 0): a zero accrual, not a drain.
     pub zero_accruals: u32,
     /// Drains whose block had no accrual write for that netuid (subnets outside the emit set:
-    /// run_coinbase.rs:394 runs over subnets_to_emit_to only, drain_pending over every subnet).
+    /// run_coinbase.rs:476 runs over subnets_to_emit_to only, drain_pending over every subnet).
     pub no_accrual: Vec<u16>,
     /// Human-readable trail of each drain: accrual old -> new, drain old -> 0.
     pub trails: Vec<String>,
@@ -186,7 +186,7 @@ pub fn analyze_block(t: u32, evs: &[Ev], stepped: &[u16]) -> BlockResult {
 
 /// Classify one block's record for one watched item. `stepped`: the netuids with
 /// LastMechansimStepBlock == t after the step (written for every drained netuid,
-/// run_coinbase.rs:574). Rules (each failure is an error line):
+/// run_coinbase.rs:677). Rules (each failure is an error line):
 /// - before the phase mark (accrual phase): one write per netuid at most, new >= old, never a
 ///   remove;
 /// - after it (drain phase): one write per netuid at most, and it must write zero (or remove):

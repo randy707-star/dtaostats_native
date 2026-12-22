@@ -2,10 +2,7 @@
 tools/loop/terms.py), offline.
 
 The reader's own tests need nothing. The tests marked needs_bin run the replay binary that
-LOOP_TEST_REAL_BIN names (tests/run.sh passes it) on the golden fixtures. The comparison with the
-Python program's own file on the golden-2 block also needs P2_GOLDEN2_JSON: the path of that file,
-which is read only (never copied into this repo) and must have the sha12 below; without it that
-test is skipped.
+LOOP_TEST_REAL_BIN names (tests/run.sh passes it) on the golden fixtures (spec 601).
 Run: LOOP_TEST_REAL_BIN=<binary> unshare -rn python3 -I -B -m unittest discover -s tests -p test_terms.py
 """
 import atexit
@@ -17,18 +14,17 @@ import subprocess
 import tempfile
 import unittest
 
-from test_loop import FIX, GOLDEN, Harness, fake_node, golden_seed, legacy, needs_bin, read_json
+from test_loop import FIX, GOLDEN601, Harness, fake_node, golden_seed, legacy, needs_bin, read_json
 
 import terms  # noqa: E402  (tools/loop is on the path through test_loop)
 
-# The golden fixtures of tests/golden.sh (the loop tests' two blocks at spec 497, and one at spec 498),
-# the size of each one's emit set, and their candidate pins: the terms must not move them.
-FIXTURES = dict(GOLDEN, golden498=9650300)
-EMIT_SET = {"golden1": 128, "golden2": 128, "golden498": 132}
-PINS = {"golden1": "6a52e26f4cc1", "golden2": "028e3f96d663", "golden498": "d8bdc491ea65"}
-P2_FILE = os.environ.get("P2_GOLDEN2_JSON")
-P2_SHA12 = "f82439ca9add"  # the Python program's file on the golden-2 block, at its commit 8c40dc8c0c49
-needs_p2 = unittest.skipUnless(P2_FILE and os.path.isfile(P2_FILE), "P2_GOLDEN2_JSON names no file")
+# The golden fixtures of tests/golden.sh, the size of each one's emit set, and their candidate pins: the
+# terms must not move them.
+FIXTURES = GOLDEN601
+EMIT_SET = {"golden601a": 139, "golden601b": 139, "golden601c": 139}
+PINS = {"golden601a": "05158071d8d2", "golden601b": "19a0956abd35", "golden601c": "51e2d2c515e5"}
+# The one whose seed holds the last epoch's dividends of every subnet, so the root-only flag is known.
+WITH_DIVIDENDS = "golden601a"
 
 GOOD = {"null_reasons": {}, "per_netuid": {
     "1": {"in_emit_set": True, "tao_emission_rao": "464349",
@@ -82,14 +78,19 @@ class Reader(unittest.TestCase):
         # the keys this build does not give stay as they were
         self.assertIsNone(o["moving_price"])
 
-    def test_a_row_the_hook_does_not_gate_has_a_null_gate_with_the_files_reason(self):
+    def test_a_row_the_hook_does_not_gate_has_no_gate_keys(self):
         doc = json.loads(json.dumps(GOOD))
         doc["per_netuid"]["2"]["gate_bits"] = None
         doc["null_reasons"] = {"gate_bits": "no gate factor on these rows: sn2 share 0 before the gate"}
         parts = rows(1, 2)
         why = terms.fill(parts, write(self.dir, doc))
-        self.assertEqual(why, dict.fromkeys(("gate", "gate_bits"), doc["null_reasons"]["gate_bits"]))
-        self.assertEqual((parts[2]["observed"]["gate"], parts[2]["observed"]["gate_bits"]), (None, None))
+        self.assertEqual(why, {})
+        self.assertFalse({"gate", "gate_bits"} & set(parts[2]["observed"]))
+        # any other null gate stays a null with the file's reason
+        doc["null_reasons"]["gate_bits"] = "the share port panicked: x"
+        other = rows(1, 2)
+        self.assertEqual(terms.fill(other, write(self.dir, doc)), dict.fromkeys(("gate", "gate_bits"), "the share port panicked: x"))
+        self.assertEqual((other[2]["observed"]["gate"], other[2]["observed"]["gate_bits"]), (None, None))
         self.assertEqual(parts[2]["observed"]["emission_share_bits"], "0")
         self.assertEqual(parts[1]["observed"]["gate_bits"], "4437656674279201654")
 
@@ -171,7 +172,7 @@ class Reader(unittest.TestCase):
         self.assertEqual(why["tao_emission"], "the step's emission-terms file has no row for this subnet")  # sn3
 
     def test_fill_gives_each_null_its_cause_per_row_and_the_rows_and_reasons_do_not_move(self):
-        # commit 22 r1 (worker4 SHOULD-1 00:34Z, cm 00:38Z item 6): one reason a key names its first cause only;
+        # one reason a key names its first cause only;
         # the causes argument tells the rows apart, and dtaostats.json (the rows, the reasons) stays the same
         doc = json.loads(json.dumps(GOOD))
         doc["per_netuid"]["1"]["etao_rao"] = None
@@ -310,12 +311,14 @@ class Step(unittest.TestCase):
                 self.assertEqual((pva["checked"], pva["equal"], pva["differ"]), (k, k, []))
                 self.assertEqual(doc["guards"]["emission_shares"], {"hook_line": "equal", "emissions": "equal"})
                 # the only nulls: the gate of a row the hook gates no subnet, and the root-only flag on every
-                # row (4b): the golden seeds were recorded before 4b and have no paged_prefixes mark
-                self.assertEqual(list(doc["null_reasons"]), ["gate_bits", "root_only_last_epoch"])
+                # row of a seed that does not hold the two dividend maps
+                known = name == WITH_DIVIDENDS
+                self.assertEqual(list(doc["null_reasons"]), ["gate_bits"] if known else ["gate_bits", "root_only_last_epoch"])
                 self.assertTrue(doc["null_reasons"]["gate_bits"].startswith("no gate factor on these rows: "))
-                self.assertTrue(doc["null_reasons"]["root_only_last_epoch"].startswith(
-                    "unknown: the seed does not mark both AlphaDividendsPerSubnet and RootAlphaDividendsPerSubnet as read in full"))
-                self.assertTrue(all(r["root_only_last_epoch"] is None for r in doc["per_netuid"].values()))
+                if not known:
+                    self.assertTrue(doc["null_reasons"]["root_only_last_epoch"].startswith(
+                        "unknown: the seed does not mark both AlphaDividendsPerSubnet and RootAlphaDividendsPerSubnet as read in full"))
+                self.assertTrue(all(r["root_only_last_epoch"] is (False if known else None) for r in doc["per_netuid"].values()))
                 gated = [n for n, r in doc["per_netuid"].items() if r["gate_bits"] is not None]
                 self.assertTrue(all(int(n) in doc["emit_set"] for n in gated))
                 self.assertTrue(all(r["emission_share_bits"] is not None for r in doc["per_netuid"].values()))
@@ -340,57 +343,25 @@ class Step(unittest.TestCase):
                 self.assertTrue(0 < total <= int(doc["block_emission_rao"]), total)
 
 
-# The 20 rows of the golden-2 block that the hook does not gate (a share of 0 before the gate). The
-# Python program writes no gate key on them, and with main's gate presence (merged) neither do we: the
-# gate keys must be absent on exactly these rows. The terms file itself has a null gate there.
-GATELESS_G2 = (10, 23, 27, 47, 52, 69, 70, 72, 74, 78, 84, 87, 95, 100, 108, 115, 119, 126, 129, 130)
+# The row of block 9778360 that the hook does not gate (a share of 0 before the gate; subnets 109, 138 and
+# 142 have not started, so the file has no row for them). The Python program writes no gate key on such a
+# row, and neither do we: the gate keys must be absent on exactly this row. The terms file itself has a
+# null gate there.
+GATELESS = (140,)
 
 
 @needs_bin
 class Gateless(unittest.TestCase):
-    def test_the_20_rows_the_hook_does_not_gate_have_no_gate_keys(self):
-        h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
+    def test_the_rows_the_hook_does_not_gate_have_no_gate_keys(self):
+        h = Harness(self, [fake_node.block_from_seed(golden_seed("golden601a"))]).start()
         doc = read_json(h.at(0))
         rows = {int(k[2:]): v["observed"] for k, v in doc.items() if k.startswith("sn")}
-        self.assertEqual(len(rows), 128)
-        self.assertEqual(tuple(n for n, o in sorted(rows.items()) if "gate" not in o), GATELESS_G2)
+        self.assertEqual(len(rows), 139)
+        self.assertEqual(tuple(n for n, o in sorted(rows.items()) if "gate" not in o), GATELESS)
         self.assertTrue(all(("gate" in o) == ("gate_bits" in o) for o in rows.values()))
-        self.assertTrue(all(o["gate"] is not None for n, o in rows.items() if n not in GATELESS_G2))
-        for n in GATELESS_G2:
+        self.assertTrue(all(o["gate"] is not None for n, o in rows.items() if n not in GATELESS))
+        for n in GATELESS:
             self.assertEqual((rows[n]["emission_share"], rows[n]["emission_share_bits"]), (0.0, "0"))
-
-
-@needs_bin
-@needs_p2
-class PythonProgram(unittest.TestCase):
-    def test_the_loop_gives_the_python_programs_terms_and_yields_on_the_golden2_block(self):
-        with open(P2_FILE, "rb") as f:
-            data = f.read()
-        self.assertEqual(hashlib.sha256(data).hexdigest()[:12], P2_SHA12)
-        p2 = json.loads(data)
-        self.assertEqual(p2["block"], GOLDEN["golden2"])
-        h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
-        doc = read_json(h.at(0))
-        ours = {k: v for k, v in doc.items() if k.startswith("sn")}
-        theirs = {k: v for k, v in p2.items() if k.startswith("sn")}
-        self.assertEqual(sorted(ours), sorted(theirs))
-        # the Python program leaves gate and gate_bits out of a row the hook does not gate, and so do we
-        gone = "absent"  # a key the row does not have
-        differ = {name: {k: (ours[name]["observed"].get(k, gone), theirs[name]["observed"].get(k, gone)) for k in terms.KEYS
-                         if ours[name]["observed"].get(k, gone) != theirs[name]["observed"].get(k, gone)}
-                  for name in theirs}
-        differ = {name: d for name, d in differ.items() if d}
-        self.assertEqual(differ, {})
-        nonzero = [name for name, row in theirs.items() if row["observed"]["tao_emission_rao"] != "0"]
-        self.assertEqual((len(theirs), len(nonzero)), (128, 102))
-        gated = [name for name, row in theirs.items() if "gate_bits" in row["observed"]]
-        self.assertEqual(len(gated), 108)
-        self.assertEqual(sorted(gated), sorted(name for name, row in ours.items() if "gate_bits" in row["observed"]))
-        # the four yields: a number on all 128 rows (equal above), in the Python program's order
-        self.assertEqual(sum(all(isinstance(row["observed"][k], float) for k in terms.YIELDS) for row in ours.values()), 128)
-        self.assertEqual(list(ours["sn1"]["observed"]), [k for k in theirs["sn1"]["observed"] if k in ours["sn1"]["observed"]])
-        nulls = doc["meta"]["native_null_reasons"]["observed"]
-        self.assertEqual(sorted(k for k in terms.KEYS if k in nulls), [])
 
 
 if __name__ == "__main__":

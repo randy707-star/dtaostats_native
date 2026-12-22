@@ -330,7 +330,7 @@ BLOCK_EMISSION_API = "SubnetInfoRuntimeApi_get_block_emission"
 SUBNET_TO_PRUNE_API = "SubnetInfoRuntimeApi_get_subnet_to_prune"
 # The Lending pallet's three switches (SCALE bool, false until root turns one on) and its count of open
 # positions on all subnets (SCALE u32). The forecast has no lending trades; the loop reads these four at
-# every block to say when the chain makes them. The deployed runtime has no Lending pallet: all four absent.
+# every block to say when the chain makes them. An absent switch is off.
 LENDING_ITEMS = ("IsShortingEnabled", "IsLongingEnabled", "IsBuyLongingEnabled", "TotalPositions")
 LENDING_KEYS = {item: "0x" + prefix("Lending", item).hex() for item in LENDING_ITEMS}
 
@@ -352,6 +352,16 @@ def read_spec(rpc, block_hash):
         return int(version["specVersion"])
     except (KeyError, TypeError, ValueError):
         raise NodeError("a malformed runtime version")
+
+
+def read_final_block(rpc, head, number):
+    """(the number of the finalized block `head`, the hash of block `number` or None): one post."""
+    header, block_hash = rpc.batch([("chain_getHeader", [head]), ("chain_getBlockHash", [number])])
+    try:
+        final = int(header["number"], 16)
+    except (KeyError, TypeError, ValueError):
+        raise NodeError("a malformed header for the head")
+    return final, block_hash if isinstance(block_hash, str) and block_hash.startswith("0x") else None
 
 
 def storage_posts(rpc, n_keys):
@@ -491,7 +501,7 @@ def read_info(rpc, head, decls, hash_of=None, spec=None):
 
 def read_seed(rpc, info, decls, endpoint):
     """The seed at the hash of info, in the recorder's layout. Uses the first pages read_info got.
-    paged_prefixes (4b): the 0x-hex prefixes of the DMAP items, sorted; each was paged to a short page
+    paged_prefixes: the 0x-hex prefixes of the DMAP items, sorted; each was paged to a short page
     (_pages; a bad page raises and no seed is made), so the seed holds all of its keys. The step reads
     it: the root-only rule needs both dividend maps listed (src/terms.rs root_only_read_in_full).
     The two dividend maps (DIVIDEND_MAPS) are left out of it, so the rule reads unknown, when the block

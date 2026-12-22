@@ -1,12 +1,15 @@
 //! The fast forecast (`simulate --engine fast --step k`): the same chain state, stepped k blocks at
-//! a time. The exact engine (`--engine exact`, the default) runs the runtime's whole block hook in
+//! a time (`--step 20:7200,60:50400,360`: finer steps near the start, where a price that has just
+//! moved is still far from its moving average). The exact engine (`--engine exact`, the default) runs the runtime's whole block hook in
 //! every block; this one runs the chain's own coinbase pieces once per step, with the per-block
 //! terms scaled by the step's length.
 //!
 //! A step of n blocks (t, t+n], n <= k, shortened so that every horizon ends a step:
 //! 1. The per-block terms, once, from the state at the step's start, by the chain's own code:
 //!    the block emission (calculate_block_emission), its split across subnets
-//!    (get_subnet_block_emissions: the moving-price shares) and each subnet's TAO in, alpha in,
+//!    (src/emission.rs, from the chain's own gate view: the moving-price shares, cut by the discount
+//!    for recent buying, then the price gate, and the flow ranking when the chain has it on) and each
+//!    subnet's TAO in, alpha in,
 //!    alpha out and excess TAO (get_subnet_terms, which caps alpha in at one block's emission).
 //!    Each term is then scaled by the number of blocks it covers. The terms are read at the
 //!    step's first block, or at the first block of the step on the emission gate bar's grid
@@ -14,8 +17,10 @@
 //!    the bar as the chain refreshes it.
 //! 2. Per subnet, the accrual of those blocks: the TAO and alpha injection and the chain buy by
 //!    the chain's own inject_and_maybe_swap with a credit minted for exactly that TAO, then the
-//!    alpha-out split of emit_to_subnets (run_coinbase.rs:321-415 at v502) into burn, recycle, owner,
-//!    validator, miner, root and gamma, as the chain writes it each block.
+//!    alpha-out split of emit_to_subnets into burn, recycle, owner, validator, miner, root and gamma:
+//!    one block's split in whole rao, as the chain makes it, times the blocks. Then the pool
+//!    liquidity tax of those blocks (apply_pool_liquidity_tax takes the same small fraction of both
+//!    reserves in every block, so the price stays): both reserves fall by 1 - (1 - f)^n.
 //! 3. The epoch, one per step per subnet: a subnet whose epoch blocks fall in (t, t+n]
 //!    is drained once, at the LAST of them (e), on all that is pending up to e: the blocks up to e
 //!    accrue first, the drain runs at e, then the rest of the step accrues. The drain is the exact
@@ -28,19 +33,22 @@
 //!    converts it (sold on d's pool, the TAO buys and burns the target's alpha). The schedule then
 //!    moves as the chain moves it: LastEpochBlock
 //!    and LastMechansimStepBlock = e, PendingEpochAt = 0, BlocksSinceLastStep = 0.
+//!    Each sale books its TAO as an outflow in the chain's credited flow, as the chain does, so it
+//!    also retires that much recent buying (the discount of part 1); a gamma purchase books an inflow.
 //! 4. The moving prices, in closed form for n blocks at the step-start spot price p:
-//!    m' = p + (m - p) x prod(1 - a_b), a_b the chain's per-block weight (stake_utils.rs:53-90),
+//!    m' = p + (m - p) x prod(1 - a_b), a_b the chain's per-block weight (stake_utils.rs),
 //!    and the fast moving price the same way; then the root proportion and the oracle feed, once.
 //!
 //! What it leaves out, listed in meta.fast.left_out: the per-block cap on epochs (an epoch the
 //! chain defers by a block or more is drained at its scheduled block), the gamma conversion's sale
 //! floor, purchase ceiling and fee settlement, the hook's other per-block work (registration
-//! prices, the basket flush, the root maps), which moves no forecast value, and the epoch
-//! consensus: a subnet on Null consensus is drained by the same rule as a Yuma subnet.
+//! prices, the basket flush, the root maps), which moves no forecast value, the lending hook (no
+//! position opens, closes or expires), and the epoch consensus: a subnet on Null consensus is
+//! drained by the same rule as a Yuma subnet.
 //!
-//! Root-only subnets (4b, subtensor 502): a subnet whose last epoch, as the seed stores it, was
+//! Root-only subnets: a subnet whose last epoch, as the seed stores it, was
 //! root-only (terms::root_only_last_epoch) has its validator pending recycled at each drain, as the
-//! chain's distribute_emission recycles a root-only epoch's validator alpha (run_coinbase.rs:980-981).
+//! chain's distribute_emission recycles a root-only epoch's validator alpha (run_coinbase.rs).
 //! The flags are read once from the seed state before the first step: ff runs no distribute fn, so
 //! the two dividend maps the rule reads do not change. The last epoch is assumed to hold over the
 //! forecast. Unless the seed marks both maps as read in full (paged_prefixes; a seed recorded
@@ -51,12 +59,12 @@
 //! The root sell rule (`--root-sell`, the root and root-miner scenarios only): `all`, the default,
 //! queues each step's root alpha whatever the chain's root sell flag, so the subnet's next drain
 //! sells it; `chain-flag` queues it only while the flag is on and recycles it otherwise, as the
-//! chain's emit_to_subnets does (run_coinbase.rs:406-414 at v502). The none scenario keeps the
+//! chain's emit_to_subnets does (run_coinbase.rs). The none scenario keeps the
 //! chain's rule. meta.fast counts the steps with the flag off and the root alpha kept or recycled
 //! in them.
 
 use super::*;
-use pallet_subtensor::subnets::emission_weights::EmissionIndex;
+use crate::emission;
 use subtensor_runtime_common::TaoBalance;
 
 fn to_u64(x: U96F32) -> u64 {
@@ -65,7 +73,7 @@ fn to_u64(x: U96F32) -> u64 {
 
 /// What the drain of subnet d records for the yield from its validator pending v: v; or, on a
 /// root-only subnet, 0 after recycling v as the chain's distribute_emission does for a root-only
-/// epoch (recycle_subnet_alpha, run_coinbase.rs:980-981: SubnetAlphaOut falls by v, alpha.rs:39-49).
+/// epoch (recycle_subnet_alpha, run_coinbase.rs: SubnetAlphaOut falls by v, alpha.rs).
 fn validator_drained(d: NetUid, v: u64, root_only: bool) -> u64 {
     if !root_only {
         return v;
@@ -79,7 +87,7 @@ fn add_alpha(v: &mut AlphaBalance, x: u64) {
     *v = AlphaBalance::from(alpha_u64(*v).saturating_add(x));
 }
 
-/// Where root alpha x of subnet d goes in a step (run_coinbase.rs:406-414 at v502): into
+/// Where root alpha x of subnet d goes in a step (run_coinbase.rs emit_to_subnets): into
 /// PendingRootAlphaDivs while the chain's root sell flag is on, else recycled as the chain recycles
 /// it. With `keep` (the rule all, in the root-selling scenarios) it is queued whatever the flag, so
 /// the subnet's next drain sells it. True when it was queued.
@@ -91,6 +99,48 @@ fn root_alpha_to(d: NetUid, x: u64, flag: bool, keep: bool) -> bool {
         SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(x));
         false
     }
+}
+
+/// Root's part of one block's validator slot (emission::root_part) with subnet d's alpha issuance taken
+/// `ahead` below its current value. SubnetAlphaOut is lowered for the read and put back.
+fn root_part_behind(d: NetUid, alpha_out: U96F32, slot: u64, ahead: u64) -> u64 {
+    use pallet_subtensor::SubnetAlphaOut;
+    let now = SubnetAlphaOut::<Runtime>::get(d);
+    SubnetAlphaOut::<Runtime>::insert(d, AlphaBalance::from(alpha_u64(now).saturating_sub(ahead)));
+    let root = emission::root_part(d, alpha_out, slot);
+    SubnetAlphaOut::<Runtime>::insert(d, now);
+    root
+}
+
+/// The credited flow of a gamma purchase on `target` (credited_flow.rs flow_gamma, private to the
+/// runtime): FlowNet, decayed to now, gains the TAO bought with and the burn bonus on it; no recent
+/// buying is added. Written by the chain's own flow_borrow_repay, which adds an amount to FlowNet and
+/// nothing else, up to a cap that the largest principal, opened now, puts out of reach (a
+/// FlowCoverCapBps of 0 would leave it out).
+fn flow_gamma(target: NetUid, tao: u64) {
+    let bonus = u128::from(tao) * u128::from(pallet_subtensor::FlowBurnBonusBps::<Runtime>::get()) / 10_000;
+    let credit = tao.saturating_add(u64::try_from(bonus).unwrap_or(u64::MAX));
+    SubtensorModule::flow_borrow_repay(target, credit, u64::MAX, SubtensorModule::flow_clock());
+}
+
+/// The burns of nb blocks of the pool liquidity tax on the reserves (tao, alpha), f the tax fraction of
+/// one block (pool_liquidity_tax_fraction_q64 as a fraction): 1 - (1 - f)^nb of each side, rounded
+/// down, neither below `floor`, then the larger side cut so that both fall in the same proportion
+/// (matched_burns, coinbase/pool_liquidity_tax.rs, private to the runtime), so the price stays.
+fn tax_burns(tao: u64, alpha: u64, f: f64, nb: u64, floor: u64) -> (u64, u64) {
+    if tao <= floor || alpha <= floor {
+        return (0, 0);
+    }
+    let part = -(nb as f64 * (-f).ln_1p()).exp_m1();
+    let want = |x: u64| ((x as f64 * part) as u64).min(x - floor);
+    let (t, a) = (want(tao), want(alpha));
+    let scale = |x: u64, num: u64, den: u64| u64::try_from(u128::from(x) * u128::from(num) / u128::from(den)).unwrap_or(u64::MAX);
+    let (t, a) = if u128::from(t) * u128::from(alpha) <= u128::from(a) * u128::from(tao) {
+        (t, scale(alpha, t, tao).min(alpha - floor))
+    } else {
+        (scale(tao, a, alpha).min(tao - floor), a)
+    };
+    if t == 0 || a == 0 { (0, 0) } else { (t, a) }
 }
 
 /// The per-block terms of one step, per subnet of the emit set.
@@ -110,6 +160,9 @@ struct Fast {
     epochs_merged: u64,
     inject_calls: u64,
     gate_bar_reads: u64,
+    /// The pool liquidity tax: TAO and alpha taken out of the pools.
+    pool_tax_tao_rao: u128,
+    pool_tax_alpha_rao: u128,
     gamma_pending_left: u64,
     gamma_converted: u64,
     gamma_failed: u64,
@@ -148,6 +201,8 @@ struct FastRun<'a> {
     p: &'a Plan,
     non_root: Vec<NetUid>,
     mb_bits: BTreeMap<u16, u128>,
+    /// The pool liquidity tax fraction of one block, from the setting at the start block (0 = off).
+    tax_f: f64,
     next_epoch: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
     unsold_s: BTreeMap<u16, u128>,
@@ -158,64 +213,60 @@ struct FastRun<'a> {
 
 impl FastRun<'_> {
     fn terms(&self) -> Terms {
-        let emit = SubtensorModule::get_subnets_to_emit_to(&self.non_root);
         let e1 = SubtensorModule::calculate_block_emission().map(u64::from).unwrap_or(0);
-        let em = SubtensorModule::get_subnet_block_emissions(&emit, U96F32::saturating_from_num(e1));
-        let root_sell_flag = SubtensorModule::get_network_root_sell_flag(&emit);
+        let view = emission::view();
+        view.store_bar();
+        let em = view.emissions(U96F32::saturating_from_num(e1));
+        let root_sell_flag = view.root_sell_flag();
         let (tao_in, alpha_in, alpha_out, excess) = SubtensorModule::get_subnet_terms(&em);
         Terms { tao_in, alpha_in, alpha_out, excess, root_sell_flag }
     }
 
     /// nb blocks of subnet d's coinbase at the step's terms: the injection and chain buy, then the
-    /// alpha-out split (run_coinbase.rs:321-415 at v502, with alpha_out_i = nb x the per-block amount).
+    /// alpha-out split of emit_to_subnets: one block's whole-rao split, times nb. Root's part of the
+    /// validator slot falls as the subnet's alpha issuance grows; each block of the chain reads it after
+    /// that block's own mint, so the step reads it at the mean issuance of its nb blocks (nb = 1: the
+    /// chain's own order).
     fn accrue(&mut self, d: NetUid, nb: u64, tm: &Terms) {
         use pallet_subtensor::{
             PendingGammaEmission, PendingOwnerCut, PendingServerEmission, PendingValidatorEmission, SubnetAlphaOutEmission,
-            SubnetGammaEmission, SubnetOwnerCutAccrued,
+            SubnetOwnerCutAccrued,
         };
         if nb == 0 || !tm.alpha_out.contains_key(&d) {
             return;
         }
+        let issued0 = alpha_u64(SubtensorModule::get_alpha_issuance(d));
         let s = U96F32::saturating_from_num(nb);
         let zero = U96F32::saturating_from_num(0);
         let get = |m: &BTreeMap<NetUid, U96F32>| m.get(&d).copied().unwrap_or(zero).saturating_mul(s);
-        let (ti, ai, ex, ao) = (get(&tm.tao_in), get(&tm.alpha_in), get(&tm.excess), get(&tm.alpha_out));
+        let (ti, ai, ex) = (get(&tm.tao_in), get(&tm.alpha_in), get(&tm.excess));
         let credit = SubtensorModule::mint_tao(TaoBalance::from(to_u64(ti).saturating_add(to_u64(ex))).into());
         let one = |v: U96F32| BTreeMap::from([(d, v)]);
         SubtensorModule::inject_and_maybe_swap(&[d], &one(ti), &one(ai), &one(ex), credit);
         self.f.inject_calls += 1;
 
         let per_block = tm.alpha_out.get(&d).copied().unwrap_or(zero);
-        SubnetAlphaOutEmission::<Runtime>::insert(d, AlphaBalance::from(to_u64(per_block)));
-        SubtensorModule::resolve_to_alpha_out(SubtensorModule::mint_alpha(d, AlphaBalance::from(to_u64(ao))));
-        let weights = SubtensorModule::get_subnet_emission_weights(d);
-        let share = |i: EmissionIndex| ao.saturating_mul(SubtensorModule::emission_weight_to_fixed(weights.get(i as usize).copied().unwrap_or(0)));
-        let burn = share(EmissionIndex::Burn);
-        if burn > zero {
-            SubtensorModule::burn_subnet_alpha(d, AlphaBalance::from(to_u64(burn)));
+        let slots = emission::alpha_slots(d, per_block);
+        let created = slots.iter().fold(0u64, |a, x| a.saturating_add(*x));
+        let n_blocks = |x: u64| x.saturating_mul(nb);
+        let [burn, recycle, owner, _, server, gamma] = slots.map(n_blocks);
+        SubnetAlphaOutEmission::<Runtime>::insert(d, AlphaBalance::from(created));
+        SubtensorModule::resolve_to_alpha_out(SubtensorModule::mint_alpha(d, AlphaBalance::from(n_blocks(created))));
+        SubtensorModule::burn_subnet_alpha(d, AlphaBalance::from(burn));
+        SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(recycle));
+        let grown = alpha_u64(SubtensorModule::get_alpha_issuance(d)).saturating_sub(issued0);
+        let ahead = u64::try_from(u128::from(grown) * u128::from(nb - 1) / (2 * u128::from(nb))).unwrap_or(0);
+        let root = root_part_behind(d, per_block, slots[3], ahead);
+        if owner > 0 {
+            PendingOwnerCut::<Runtime>::mutate(d, |v| add_alpha(v, owner));
+            SubnetOwnerCutAccrued::<Runtime>::mutate(d, |v| add_alpha(v, owner));
         }
-        let recycle = share(EmissionIndex::Recycle);
-        if recycle > zero {
-            SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(to_u64(recycle)));
+        PendingServerEmission::<Runtime>::mutate(d, |v| add_alpha(v, server));
+        if gamma > 0 {
+            PendingGammaEmission::<Runtime>::mutate(d, |v| add_alpha(v, gamma));
         }
-        let owner = share(EmissionIndex::Owner);
-        if owner > zero {
-            let o = to_u64(owner);
-            PendingOwnerCut::<Runtime>::mutate(d, |v| add_alpha(v, o));
-            SubnetOwnerCutAccrued::<Runtime>::mutate(d, |v| add_alpha(v, o));
-        }
-        let total_validator = share(EmissionIndex::Validator);
-        let server = share(EmissionIndex::Miner);
-        let root_alpha = ao.saturating_mul(SubtensorModule::get_root_emission_share(d)).min(total_validator);
-        let validator = total_validator.saturating_sub(root_alpha);
-        PendingServerEmission::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(server)));
-        let gamma_share = SubnetGammaEmission::<Runtime>::get(d).iter().fold(0u64, |acc, (_, x)| acc.saturating_add(*x));
-        if gamma_share > 0 {
-            let g = ao.saturating_mul(SubtensorModule::emission_weight_to_fixed(gamma_share));
-            PendingGammaEmission::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(g)));
-        }
-        PendingValidatorEmission::<Runtime>::mutate(d, |v| add_alpha(v, to_u64(validator)));
-        let x = to_u64(root_alpha);
+        PendingValidatorEmission::<Runtime>::mutate(d, |v| add_alpha(v, n_blocks(slots[3].saturating_sub(root))));
+        let x = n_blocks(root);
         let keep = self.a.scenario.root_sells() && self.a.root_sell == RootSell::All;
         let queued = root_alpha_to(d, x, tm.root_sell_flag, keep);
         if !tm.root_sell_flag {
@@ -225,6 +276,37 @@ impl FastRun<'_> {
                 self.f.root_flag_off_recycled_rao += u128::from(x);
             }
         }
+    }
+
+    /// nb blocks of the pool liquidity tax on subnet d, as the chain's tax_subnet_pool books one block
+    /// of it: the TAO leaves the subnet account (recycle_or_burn_tao), SubnetTAO and TotalStake; the
+    /// alpha leaves SubnetAlphaIn and is recycled. Every subnet but root pays, emitting or not.
+    fn pool_tax(&mut self, d: NetUid, nb: u64) {
+        use frame_support::traits::{fungible::Inspect as _, tokens::{Fortitude, Preservation}};
+        use pallet_subtensor::coinbase::pool_liquidity_tax::POOL_LIQUIDITY_TAX_FLOOR;
+        use pallet_subtensor::{SubnetAlphaIn, SubnetAlphaOut, SubnetTAO, TotalStake};
+        use sp_runtime::Saturating as _;
+        if nb == 0 || self.tax_f <= 0.0 {
+            return;
+        }
+        let (tao, alpha) = (u64::from(SubnetTAO::<Runtime>::get(d)), alpha_u64(SubnetAlphaIn::<Runtime>::get(d)));
+        let (mut bt, mut ba) = tax_burns(tao, alpha, self.tax_f, nb, POOL_LIQUIDITY_TAX_FLOOR);
+        let Some(account) = SubtensorModule::get_subnet_account_id(d) else { return };
+        let free = u64::from(<Runtime as pallet_subtensor::Config>::Currency::reducible_balance(&account, Preservation::Preserve, Fortitude::Polite));
+        if bt > free {
+            bt = free;
+            ba = u64::try_from(u128::from(alpha) * u128::from(bt) / u128::from(tao)).unwrap_or(u64::MAX);
+        }
+        if bt == 0 || ba == 0 || SubtensorModule::recycle_or_burn_tao(&account, TaoBalance::from(bt)).is_err() {
+            return;
+        }
+        SubtensorModule::decrease_provided_tao_reserve(d, TaoBalance::from(bt));
+        TotalStake::<Runtime>::mutate(|v| *v = (*v).saturating_sub(TaoBalance::from(bt)));
+        SubtensorModule::decrease_provided_alpha_reserve(d, AlphaBalance::from(ba));
+        SubnetAlphaOut::<Runtime>::mutate(d, |v| add_alpha(v, ba));
+        SubtensorModule::recycle_subnet_alpha(d, AlphaBalance::from(ba));
+        self.f.pool_tax_tao_rao += u128::from(bt);
+        self.f.pool_tax_alpha_rao += u128::from(ba);
     }
 
     /// The drain of subnet d at its epoch block e: the exact engine's drain with its
@@ -239,7 +321,7 @@ impl FastRun<'_> {
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(e).unwrap_or(u32::MAX));
 
         // Validator: drained into nobody; it stays outstanding. Recorded for the yield. A root-only
-        // subnet (4b) recycles it instead (run_coinbase.rs:981) and records 0.
+        // subnet recycles it instead (run_coinbase.rs distribute_emission) and records 0.
         let v = take(PendingValidatorEmission::<Runtime>::take(d));
         let root_only = self.f.root_only_subnets.contains(&n);
         if root_only {
@@ -345,7 +427,7 @@ impl FastRun<'_> {
     }
 
     /// The gamma conversion at d's drain, as the chain's mint_gamma_emission does it
-    /// (subnets/gamma.rs:306-400, crate-private, so built from its pub pieces): the pending gamma
+    /// (subnets/gamma.rs, crate-private, so built from its pub pieces): the pending gamma
     /// alpha is allotted to d's gamma shares in proportion (the remainder stays pending); each
     /// share's alpha is sold on d's pool (fees on), recorded as a TAO outflow, and the TAO moves to
     /// the target's subnet account, buys the target's alpha (fees on, recorded as an inflow) and
@@ -379,10 +461,12 @@ impl FastRun<'_> {
                     let sale = SubtensorModule::swap_alpha_for_tao(d, AlphaBalance::from(un), TaoBalance::from(1_000u64), false)?;
                     let sold = alpha_u64(sale.amount_paid_in).saturating_add(alpha_u64(sale.fee_paid));
                     let tao = sale.amount_paid_out;
+                    SubtensorModule::flow_out(d, tao);
                     SubtensorModule::record_tao_outflow(d, tao);
                     let to = SubtensorModule::get_subnet_account_id(target).ok_or(pallet_subtensor::Error::<Runtime>::SubnetNotExists)?;
                     SubtensorModule::transfer_tao_from_subnet(d, &to, tao)?;
                     let buy = SubtensorModule::swap_tao_for_alpha(target, tao, TaoBalance::from(1_000_000_000_000_000u64), false)?;
+                    flow_gamma(target, u64::from(buy.amount_paid_in));
                     SubtensorModule::record_tao_inflow(target, buy.amount_paid_in);
                     SubtensorModule::burn_subnet_alpha(target, buy.amount_paid_out);
                     Ok(sold)
@@ -408,7 +492,7 @@ impl FastRun<'_> {
         }
     }
 
-    /// The moving prices after n blocks at the step-start spot prices `spot` (stake_utils.rs:53-120,
+    /// The moving prices after n blocks at the step-start spot prices `spot` (stake_utils.rs,
     /// in closed form: every block moves the gap to a constant price by the same factor).
     fn move_prices(&mut self, t: u64, n: u64, spot: &BTreeMap<NetUid, f64>) {
         use pallet_subtensor::{EMAPriceHalvingBlocks, FirstEmissionBlockNumber, SubnetFastMovingPrice, SubnetMechanism, SubnetMovingAlpha, SubnetMovingPrice};
@@ -444,7 +528,7 @@ impl FastRun<'_> {
         let spot: BTreeMap<NetUid, f64> =
             self.non_root.iter().map(|d| (*d, node_subtensor_runtime::Swap::current_price(*d).to_num::<f64>())).collect();
         // The emission gate bar (EmissionGateBar): the chain's get_shares refreshes it only at a block
-        // that is a multiple of EMISSION_BAR_UPDATE_INTERVAL (subnet_emissions.rs:415-450). Read at
+        // that is a multiple of EMISSION_BAR_UPDATE_INTERVAL (maybe_update_emission_gate_bar). Read at
         // block t + 1 alone, the terms would never meet such a block when t + 1 is off that grid,
         // and the bar would stay at the seed's value. So when the step holds one, the terms are read
         // at the first of them: the bar is refreshed once per step, from the step-start state.
@@ -478,17 +562,23 @@ impl FastRun<'_> {
             match e_last {
                 Some(e) => {
                     frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(t + 1).unwrap_or(u32::MAX));
+                    // The tax of block e comes after its drain, as in the chain's block_step.
                     self.accrue(d, e - t, &tm);
+                    self.pool_tax(d, e - t - 1);
                     self.drain(d, e);
                     frame_system::Pallet::<Runtime>::set_block_number(u32::try_from((e + 1).min(end)).unwrap_or(u32::MAX));
                     self.accrue(d, end - e, &tm);
+                    self.pool_tax(d, end - e + 1);
                 }
-                None => self.accrue(d, n, &tm),
+                None => {
+                    self.accrue(d, n, &tm);
+                    self.pool_tax(d, n);
+                }
             }
         }
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(end).unwrap_or(u32::MAX));
         self.move_prices(t, n, &spot);
-        SubtensorModule::update_root_prop();
+        emission::refresh_root_prop();
         if self.a.oracle == Oracle::Maintained {
             if let Some(fh) = self.p.feed_h {
                 let st = pallet_subtensor::TaoUsdPrice::<Runtime>::get().map(|s| Feed { accepted: s.accepted, feed: s.feed, fed_at: s.fed_at });
@@ -521,8 +611,10 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
         "root_sell_rule": root_sell_rule(a),
         "engine": "fast",
         "step_k": a.step,
+        "step_plan": a.step_plan(),
         "oracle": if a.oracle == Oracle::Maintained { "maintained" } else { "frozen" },
         "spec_version": v.spec_version,
+        "chain_settings": p.settings,
         "seed_sha12": shas[0],
         "decls_sha12": shas[1],
         "bin_sha12": shas[2],
@@ -532,6 +624,8 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
             "epoch_blocks_merged": f.epochs_merged,
             "inject_calls": f.inject_calls,
             "gate_bar_reads": f.gate_bar_reads,
+            "pool_tax_tao": f.pool_tax_tao_rao.to_string(),
+            "pool_tax_alpha": f.pool_tax_alpha_rao.to_string(),
             "gamma_pending_left": f.gamma_pending_left,
             "gamma_shares_converted": f.gamma_converted,
             "gamma_shares_failed": f.gamma_failed,
@@ -560,6 +654,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
                 "the per-block cap on epochs: a deferred epoch is drained at its scheduled block",
                 "in the gamma conversion: the sale floor, the purchase ceiling and the author fee settlement",
                 "the block hook's other work (registration prices, the basket flush, the root maps), which moves no forecast value",
+                "the lending hook: no lending position opens, closes or expires",
                 "the epoch consensus: a subnet on Null consensus (SubnetEpochConsensus) is drained by the same rule as a Yuma subnet; the chain's non-Yuma epoch rules are not modelled"
             ],
         },
@@ -591,6 +686,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
         p,
         non_root: non_root.iter().map(|n| NetUid::from(*n)).collect(),
         mb_bits: p.mb_bits.clone(),
+        tax_f: 0.0,
         next_epoch: BTreeMap::new(),
         unsold_r: BTreeMap::new(),
         unsold_s: BTreeMap::new(),
@@ -601,7 +697,9 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     let t_loop = Instant::now();
     let mut written = Vec::new();
     ext.execute_with(|| {
-        // The root-only flags (4b), once from the seed state: no step changes the maps they read.
+        let q64 = SubtensorModule::pool_liquidity_tax_fraction_q64(SubtensorModule::get_pool_liquidity_tax_bps());
+        r.tax_f = q64 as f64 / 2f64.powi(64);
+        // The root-only flags, once from the seed state: no step changes the maps they read.
         let flags: Vec<(u16, Option<bool>)> =
             non_root.iter().map(|&n| (n, crate::terms::root_only_last_epoch(NetUid::from(n), p.root_only_read))).collect();
         r.f.root_only_known = flags.iter().all(|(_, f)| f.is_some());
@@ -614,12 +712,14 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
                 r.f.gamma_pairs.push((n, u16::from(*target), *share));
             }
         }
-        let k = u64::from(a.step.max(1));
         let mut t = b0;
         let mut next_h = 0usize;
         while t < end {
             let h_block = a.horizons.get(next_h).map(|h| b0 + u64::from(*h)).unwrap_or(end);
-            let n = k.min(h_block - t).min(end - t);
+            // The step here: the finer ones near the start first, each up to its own end.
+            let early = a.early.iter().find(|(until, _)| t - b0 < u64::from(*until));
+            let (part_end, k) = early.map_or((end, a.step), |(until, k)| (b0 + u64::from(*until), *k));
+            let n = u64::from(k.max(1)).min(h_block - t).min(end - t).min(part_end - t);
             let (e0, c0) = (r.f.epochs, Instant::now());
             r.step(t, n);
             t += n;
@@ -645,6 +745,9 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     dlog.flush().expect("drain log flush");
     csv.flush().expect("csv flush");
     let loop_s = t_loop.elapsed().as_secs_f64();
+    if let Some(p) = &a.state_dump {
+        crate::dump_state(ext, Path::new(p));
+    }
     if !r.f.errors.is_empty() {
         for e in r.f.errors.iter().take(20) {
             eprintln!("ERROR {e}");
@@ -657,7 +760,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     write_atomic(&final_path, &body);
     println!(
         "INFO simulate done engine=fast step={} steps={} epochs={} loop_s={loop_s:.3} s={:.3} file={} sha12={}",
-        a.step,
+        a.step_plan(),
         r.f.steps,
         r.f.epochs,
         t_all.elapsed().as_secs_f64(),
@@ -686,6 +789,46 @@ mod tests {
             // flagged with nothing pending: nothing moves
             assert_eq!(validator_drained(d, 0, true), 0);
             assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 9_700);
+        });
+    }
+
+    #[test]
+    fn the_pool_tax_of_n_blocks_is_n_taxes_of_one_block_and_keeps_the_price() {
+        let f = SubtensorModule::pool_liquidity_tax_fraction_q64(1800) as f64 / 2f64.powi(64);
+        let (tao0, alpha0) = (12_345_678_901_234u64, 987_654_321_098_765u64);
+        // 1800 blocks one by one, as the chain takes them, against one burn of 1800 blocks.
+        let (mut t, mut a) = (tao0, alpha0);
+        for _ in 0..1800 {
+            let (bt, ba) = tax_burns(t, a, f, 1, 1_000_000);
+            t -= bt;
+            a -= ba;
+        }
+        let (bt, ba) = tax_burns(tao0, alpha0, f, 1800, 1_000_000);
+        assert!((tao0 - bt).abs_diff(t) < 4_000 && (alpha0 - ba).abs_diff(a) < 400_000, "{} {} vs {t} {a}", tao0 - bt, alpha0 - ba);
+        let p = |t: u64, a: u64| t as f64 / a as f64;
+        assert!((p(tao0 - bt, alpha0 - ba) / p(tao0, alpha0) - 1.0).abs() < 1e-9);
+        // a year at 18 percent leaves 82 percent of both sides
+        let blocks = u64::try_from(pallet_subtensor::staking::lending::BLOCKS_PER_YEAR).unwrap();
+        let (bt, _) = tax_burns(tao0, alpha0, f, blocks, 1_000_000);
+        assert!(((tao0 - bt) as f64 / tao0 as f64 - 0.82).abs() < 1e-6);
+        // off, and a pool at the floor: nothing
+        assert_eq!(tax_burns(tao0, alpha0, 0.0, 1800, 1_000_000), (0, 0));
+        assert_eq!(tax_burns(1_000_000, alpha0, f, 1800, 1_000_000), (0, 0));
+    }
+
+    #[test]
+    fn a_gamma_purchase_adds_its_tao_and_the_bonus_to_the_flow_and_no_recent_buying() {
+        use pallet_subtensor::{FlowBurnBonusBps, FlowNet, FlowUnmatured};
+        sp_io::TestExternalities::default().execute_with(|| {
+            let d = NetUid::from(7);
+            flow_gamma(d, 1_000); // no flow record yet: nothing, as on the chain
+            assert!(!FlowNet::<Runtime>::contains_key(d));
+            FlowNet::<Runtime>::insert(d, 500);
+            FlowBurnBonusBps::<Runtime>::put(2_500);
+            let before = FlowUnmatured::<Runtime>::get(d);
+            flow_gamma(d, 1_000);
+            assert_eq!(FlowNet::<Runtime>::get(d), 500 + 1_000 + 250);
+            assert_eq!(FlowUnmatured::<Runtime>::get(d), before);
         });
     }
 

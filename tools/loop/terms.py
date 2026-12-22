@@ -18,13 +18,13 @@ Python program's numbers on all 128 rows of the golden-2 block, and 7 x the day'
                     share code, checked against the hook's own shares line;
   emission_share_bits  its U64F64 bits, a decimal string;
   gate              the subnet's Hill gate factor in H+1 (gate_bits / 2^64); absent, with gate_bits, on
-                    a row the Python program writes without them (the hook gates nothing there);
+                    a row the hook gates nothing on (its share is 0 before the gate);
   gate_bits         its U64F64 bits, a decimal string.
 The four yields go after alpha_burned_pct, the Python program's place for them. They are null on a
 row whose S0 is 0 or below.
-Root-only subnets (4b, subtensor 502): the file's root_only_last_epoch (true, false or null) says
+Root-only subnets: the file's root_only_last_epoch (true, false or null) says
 whether the subnet's last epoch, as the seed at H stores it, was root-only (ROOT_ONLY_RULE); the chain
-then recycles its whole validator alpha (run_coinbase.rs:970-982), so on a row flagged true a is 0
+then recycles its whole validator alpha (run_coinbase.rs distribute_emission), so on a row flagged true a is 0
 and the four yields are 0. Null (the seed does not mark both dividend maps as read in full in its
 paged_prefixes: a seed recorded before 4b; or the seeder's rule, a block of another runtime spec than
 this build's or an alpha dividend map with no key, seeder.read_seed) or false: as before. The flag
@@ -56,12 +56,13 @@ _BITS = re.compile(r"(0|[1-9][0-9]{0,38})")
 ROOT_ONLY = "root_only_last_epoch"  # the file's flag
 ROOT_ONLY_RULE = ("a subnet is root-only when, at its last epoch as the seed at H stores it, "
                   "AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) "
-                  "sums above 0; subtensor 502 recycles the whole validator alpha of a root-only epoch "
-                  "(run_coinbase.rs:970-982), so its four observed yields are 0")
+                  "sums above 0; the chain recycles the whole validator alpha of a root-only epoch "
+                  "(run_coinbase.rs distribute_emission), so its four observed yields are 0")
 _FILE_KEYS = ("tao_emission_rao", "etao_rao", "validator_pending_rao", "stake_base_rao", "emission_share_bits",
               "gate_bits", ROOT_ONLY)
 # null reasons that come from the data, not from a failure: the loop logs no WARN for them
-DATA_NULLS = ("no gate factor", "the staked alpha base S0 is not above 0")
+NO_GATE = "no gate factor"  # the start of the step's reason for a gate it did not make
+DATA_NULLS = (NO_GATE, "the staked alpha base S0 is not above 0")
 # fill's cause of one null key on one row (its causes argument; dtaostats.json keeps one reason a key)
 CAUSE_NO_ROW = "no_terms_row"  # the file has rows, but none for this subnet
 CAUSE_S0 = "no_stake_base"  # a yield: the staked alpha base S0 is not above 0
@@ -184,7 +185,13 @@ def fill(parts, path, causes=None):
     for n in sorted(parts):
         row = rows.get(n, {})
         group = parts[n]["observed"]
-        # only the keys the row has: a row the Python program writes without a gate has no gate keys
+        # A row the hook gates nothing on (its share is 0 before the gate, as on a new subnet whose whole
+        # price is discounted for recent buying) has no gate keys: the step's own answer, over the state's.
+        if row.get("gate_bits") is None and row.get("emission_share_bits") == 0 \
+                and str(reasons.get("gate_bits")).startswith(NO_GATE):
+            group.pop("gate", None)
+            group.pop("gate_bits", None)
+        # only the keys the row has: a row with a zero share at H already has no gate keys
         values = {k: v for k, v in observed(row).items() if k in group}
         group.update(values)
         ordered = {k: group[k] for k in observed_order(group)}

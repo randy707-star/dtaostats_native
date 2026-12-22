@@ -1,4 +1,4 @@
-//! The root scenarios on the recorded golden-2 fixture, run on the built binary: 8 blocks of
+//! The root scenarios on the recorded golden601b fixture (subtensor 601), run on the built binary: 8 blocks of
 //! --scenario none, root and root-miner from the same seed. Root drains fall in them; the root
 //! run sells each drained root bucket into its subnet's pool (no lot carried or written off),
 //! files its cells under "root", and the sale can only lower a sold subnet's price: some subnet's
@@ -13,13 +13,13 @@ use std::process::Command;
 const BIN: &str = env!("CARGO_BIN_EXE_dtaostats-native-s3");
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden2").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden601b").join(name)
 }
 
-/// The golden-2 fixture's runtime spec, accepted by the binary through NATIVE_NODE_SPEC, so a
+/// The fixture's runtime spec, accepted by the binary through NATIVE_NODE_SPEC, so a
 /// build of a newer runtime (whose own spec the fixture is not) runs these tests on it too.
 fn fixture_spec() -> String {
-    let seed: serde_json::Value = serde_json::from_slice(&fs::read(fixture("seed-9631888.json")).unwrap()).unwrap();
+    let seed: serde_json::Value = serde_json::from_slice(&fs::read(fixture("seed-9778362.json")).unwrap()).unwrap();
     seed["spec_version"].as_u64().expect("the fixture's spec_version").to_string()
 }
 
@@ -27,14 +27,14 @@ fn run(d: &Path, scenario: &str) -> serde_json::Value {
     run_with(d, scenario, scenario, &[])
 }
 
-/// 8 blocks of `scenario` from the golden-2 seed with `extra` arguments, labelled `name`, in
+/// 8 blocks of `scenario` from the fixture's seed with `extra` arguments, labelled `name`, in
 /// its own folder d/name.
 fn run_with(d: &Path, scenario: &str, name: &str, extra: &[&str]) -> serde_json::Value {
     let out = d.join(name);
     fs::create_dir_all(&out).unwrap();
     let o = Command::new(BIN)
         .arg("simulate")
-        .arg(fixture("seed-9631888.json"))
+        .arg(fixture("seed-9778362.json"))
         .arg(fixture("decls.txt"))
         .arg(&out)
         .args(["--label", name, "--blocks", "8", "--horizons", "8", "--scenario", scenario])
@@ -115,7 +115,7 @@ fn root_miner_sells_the_miners_held_alpha_too() {
     assert!(further >= 1, "no subnet's price fell further under root-miner");
 }
 
-/// --root-sell on golden-2: every block of its 8 has the chain's root sell flag on (each run
+/// --root-sell on this block: every block of its 8 has the chain's root sell flag on (each run
 /// counts its flag-off blocks: 0), so the rule chain-flag runs exactly as the default all: the
 /// same cells and the same root (and miner) sale. The flag-off path has its own fixture
 /// (tests/simulate_root_flag_off.rs).

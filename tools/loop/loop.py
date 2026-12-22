@@ -2,6 +2,7 @@
 
 Run: python3 tools/loop/loop.py      (every setting is in tools/loop/config.py, read from the
 environment)
+     python3 tools/loop/loop.py --block N      (that one block, then the end: Loop.run_block)
 
 At start it asks the binary for its compiled runtime spec version (`BIN version`, one JSON line).
 Without an answer it stays up but reads nothing: one ERROR line naming the fix, the latest file
@@ -35,13 +36,15 @@ reading starts with one INFO line once it answers. Then, again and again:
   h. start a simulation on this seed when none is running and no wait after a failed one is on
      (simrunner.py: a time limit per run, and a doubling wait after each failure);
   i. when block H-1 was processed just before, compare the next values predicted at H-1 with the
-     chain's own counters in the seed of H (meta.native_meter), with running totals.
+     chain's own counters in the seed of H (meta.native_meter), with running totals. The root
+     proportion of a subnet whose epoch ran in H is listed there, not counted (document.meter).
 A block that takes longer than the next one to come just leads to a jump at (b): nothing queues.
 
 Logs go to stdout: one INFO line per block (block, rows, calls, MB, seconds, the forecast age, the
 meter, flags), WARN lines, a few INFO lines at start, and stage lines at DEBUG.
 SIGTERM or SIGINT ends the loop between blocks. Exit codes: 0 after a stop signal or MAX_BLOCKS
-files; 2 a bad setting, or a fault at start that the run cannot get past, each with one line
+files, or when the block of --block is written; 3 when it is not; 2 a bad setting, or a fault at start that
+the run cannot get past, each with one line
 "ERROR STOP <CODE>: <what>; fix: <how>": OUT_DIR cannot be written (DATA_NOT_WRITABLE), the node gives
 no answer within START_GRACE seconds (NODE_UNREACHABLE; a loopback NODE_URL is tried again at the same
 port on the Docker host first), or the node does not serve the first block (MISSING_BLOCK); 4 the
@@ -55,6 +58,7 @@ latest file is rewritten once marked stale (so the health check fails), and the 
 with no further node call until it is restarted. It never exits on a refusal, so a container
 restart policy cannot turn a rate limit into a loop of restarts.
 """
+import dataclasses
 import hashlib
 import json
 import logging
@@ -91,7 +95,7 @@ STEP_TIMEOUT = 120  # seconds; the step takes well under one
 VERSION_TIMEOUT = 30
 BLOCK_ATTEMPTS = 3  # tries of one block on a node error, at the same hash
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
-EXIT_STOPPED, EXIT_SETUP, EXIT_RUN_CAP = 0, 2, 4
+EXIT_STOPPED, EXIT_SETUP, EXIT_NO_FILE, EXIT_RUN_CAP = 0, 2, 3, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
 SPEC_FIX = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
 START_GRACE = 60.0  # seconds from start for the node's first answer; then STOP NODE_UNREACHABLE
@@ -247,14 +251,15 @@ class Loop:
             log.info("unshare -rn is not permitted here: the step and the simulation run without a new "
                      "network namespace (the binary has no network code)")
         self.sims = simrunner.SimRunner(self.cfg, self.nonet, seeder.DECLS, log, clock=self.clock)
-        self.sims.load()
+        if not self.cfg.block:  # one block makes its own forecast, never an older saved one
+            self.sims.load()
         log.info("start version=%s node=%s spacing_s=%g spec_version=%s bin_sha12=%s out_dir=%s "
                  "retention_blocks=%d horizons=%s sim=%s forecast_parallel=%s root_sell_rule=%s choices=%s",
                  VERSION, self.endpoint,
                  self.cfg.request_spacing, "-" if self.spec is None else self.spec, self.bin_sha12 or "-",
                  self.cfg.out_dir, self.cfg.retention_blocks, ",".join(map(str, self.cfg.horizons)),
                  "on" if self.sims.enabled else "off",
-                 self.cfg.forecast_parallel if self.cfg.forecast else "-",  # C0163 F-a S2: the setting of record
+                 self.cfg.forecast_parallel if self.cfg.forecast else "-",  # the setting of record
                  self.cfg.root_sell_rule if self.cfg.forecast else "-",  # ROOT_SELL_RULE, as meta.forecast names it
                  ",".join(f"{k}={v}" for k, v in self.cfg.choices))
 
@@ -311,6 +316,69 @@ class Loop:
         finally:
             if self.sims is not None:
                 self.sims.stop()
+
+    def run_block(self):
+        """--block N: read block N at its own hash, write its files into this run's own folder (OUT_DIR/block-N,
+        so that the files of a running service stay as they are) and end. The same reads, replay and forecast
+        as for a block at the head; its one difference is that a block with another runtime's rules is refused."""
+        n = self.cfg.block
+        try:
+            self.start()
+            if self.bin_error is not None:  # its ERROR line is out
+                return EXIT_SETUP
+            path = self._one_block(n, self.rpc.new_block(), self.clock())
+            if path is None:
+                log.error("block %d is not written: see the line above", n)
+                return EXIT_NO_FILE
+            log.info("block %d is written: %s (%.1f s from start)", n, self.latest, self.clock() - self.t_start)
+            return EXIT_STOPPED
+        except SetupStop as e:
+            log.error("STOP %s", e)
+            return EXIT_SETUP
+        except seeder.NodeRefused as e:
+            log.error("the node refused requests with %s; block %d is not written; fix: check the node's rate limit",
+                      getattr(e, "what", f"HTTP {e.status}"), n)
+            return EXIT_NO_FILE
+        except seeder.RunCap as e:
+            log.error("STOP RUN_CALL_CAP: %s (posts sent: %d)", e, self.rpc.run_calls)
+            return EXIT_RUN_CAP
+        finally:
+            if self.sims is not None:
+                self.sims.stop()
+
+    def _one_block(self, n, counters, t0):
+        """The file of block n, or None. A block that is not final yet, that the node does not serve or that
+        another runtime's rules made is a SetupStop."""
+        head = None
+        while head is None:  # the node's first answer, within START_GRACE, as at a service's start
+            if self.stopping.is_set():
+                return None
+            try:
+                head = self._read_head()
+            except seeder.NodeRefused:
+                raise
+            except seeder.NodeError as e:
+                self.sleep(self._node_failed(e))
+        self._node_ok()
+        final = self._tries(f"the hash of block {n}", lambda: seeder.read_final_block(self.rpc, head, n))
+        if final is None:
+            return None
+        if n > final[0]:
+            raise SetupStop("BLOCK_NOT_FINAL", f"block {n} is not final yet: the finalized head is block {final[0]}",
+                            "ask for a block up to the finalized head")
+        if final[1] is None:
+            raise SetupStop("MISSING_BLOCK", f"{self.endpoint} knows no block {n}", MISSING_FIX)
+        spec = self._tries(f"the runtime version at block {n}", lambda: seeder.read_spec(self.rpc, final[1]),
+                           block=f"block {n}")
+        if spec is None:
+            return None
+        if spec != self.spec:
+            raise SetupStop("OTHER_RULES", f"block {n} was made by the rules of runtime {spec}, this build holds the "
+                            f"rules of runtime {self.spec}; no file is written",
+                            f"use a build of runtime {spec} (an earlier or later commit of this repository)")
+        info = self._tries(f"the block info of block {n}",
+                           lambda: seeder.read_info(self.rpc, final[1], self.decls, spec=self.spec), block=f"block {n}")
+        return None if info is None else self._block(final[1], info, counters, t0, [])
 
     def request_stop(self, *_):
         self.stopping.set()
@@ -612,14 +680,14 @@ class Loop:
         refund_block = document.info_values(info)[0]
         parts, not_started, undefined = document.rows_at_h(seed, refund_block, self.cfg.chosen)
         terms_path = os.path.join(tmpdir, f"s3-terms-b{H}.json")
-        row_causes = {}  # fill's cause of each null key on each row, for v2 (dtaostats.json does not carry it)
+        row_causes = {}  # fill's cause of each missing key on each row, for v2 (dtaostats.json does not carry it)
         terms_nulls = terms.fill(parts, terms_path, row_causes)  # the step's emission terms
-        root_only = terms.root_only(terms_path, parts)  # meta.root_only (4b), read after fill
+        root_only = terms.root_only(terms_path, parts)  # meta.root_only, read after fill
         failed = terms.failed_keys(terms_nulls)
         if failed != self.terms_failed:
             if failed:
-                log.warning("block %d: the step's emission terms are null for %s: %s. The blocks are written with "
-                            "these keys null; this line comes again only when the failing keys change.",
+                log.warning("block %d: the step's emission terms give no value for %s: %s. The blocks are written "
+                            "without these keys; this line comes again only when the failing keys change.",
                             H, ", ".join(failed), terms_nulls[failed[0]])
             else:
                 log.info("block %d: the step's emission terms are whole again", H)
@@ -629,7 +697,7 @@ class Loop:
         nxt, top = document.counter_values(cand["kv"], netuids, "candidate")
         meter_now = None
         if prev is not None:
-            meter_now = document.meter(prev["next"], prev["top"], prev["block"], seed)
+            meter_now = document.meter(prev["next"], prev["top"], prev["block"], seed, prev["drained"])
             self.meter_total["blocks"] += 1
             self.meter_total["subnet_blocks"] += meter_now["subnets"]
             self.meter_total["equal"] += meter_now["equal"]
@@ -654,12 +722,12 @@ class Loop:
             not_started_list=not_started, step_s=step_s, binary_sha12=self.bin_sha12, seed_sha12=seed_sha12,
             drained=drained, meter_now=meter_now, meter_total=self.meter_total,
             observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
-            top_nulls=document.top_null_reasons(top_keys), row_nulls=document.row_null_reasons(parts),
+            top_nulls=document.top_null_reasons(top_keys),
             choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
             yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only)
         t_render = self.clock()
         doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
-        data = document.render(doc)
+        data = document.file_bytes(doc)
         t_write = self.clock()
         path = document.write_block(self.cfg.out_dir, H, data)
         v2.write(self.cfg.out_dir, doc, log, row_causes)  # dtaostats-v2.json from the same doc; never raises (v2.py)
@@ -667,7 +735,7 @@ class Loop:
         document.prune(self.cfg.out_dir, self.cfg.retention_blocks)
         log.debug("block %d written: %d bytes, render %.3f s, block file and latest file %.3f s", H, len(data),
                   t_write - t_render, self.clock() - t_write)
-        self.prev = {"block": H, "hash": info["hash"], "next": nxt, "top": top}
+        self.prev = {"block": H, "hash": info["hash"], "next": nxt, "top": top, "drained": drained}
         if sim_seed is not None and self.sims.start(sim_seed, H, node_spec=self._node_spec()):
             flags.append("sim_started")
         total = self.clock() - t0
@@ -730,7 +798,7 @@ class Loop:
         if not self.sims.start(sim_seed, H, node_spec=self._node_spec()):
             return
         t = self.clock()
-        log.info("block %d: computing the forecast before the file (FORECAST_STEP=%d)", H, self.cfg.forecast_step)
+        log.info("block %d: computing the forecast before the file (FORECAST_STEP=%s)", H, self.cfg.forecast_step)
         outcome = None
         while self.sims.running and not self.stopping.is_set():
             outcome = self.sims.poll()
@@ -794,8 +862,8 @@ class Loop:
             return
         fc = sim.get("forecast")
         other = "a SIM_CMD that is not the forecast"
-        made = (f"FORECAST_STEP={fc['step_k']}, ROOT_SELL_RULE={fc.get('root_sell_rule') or '(none named)'}"
-                if fc is not None else other)
+        made = (f"FORECAST_STEP={fc.get('step_plan') or fc['step_k']}, "
+                f"ROOT_SELL_RULE={fc.get('root_sell_rule') or '(none named)'}" if fc is not None else other)
         runs = (f"FORECAST_STEP={self.cfg.forecast_step}, ROOT_SELL_RULE={self.cfg.root_sell_rule}"
                 if self.cfg.forecast else other)
         if made != runs:
@@ -875,6 +943,8 @@ def settings(argv=None, env=None):
     """The settings: the environment, then the command line options over it. Raises ConfigError."""
     import argparse
     ap = argparse.ArgumentParser(description="Follow the finalized head of a node; write one JSON file per block.")
+    ap.add_argument("--block", type=int, metavar="N",
+                    help="read this one finalized block, write its files into OUT_DIR/block-N and end")
     ap.add_argument("--max-blocks", type=int, help="exit cleanly after this many block files (MAX_BLOCKS)")
     ap.add_argument("--max-calls", type=int, help="cap on the HTTP posts of the whole run (MAX_CALLS)")
     ap.add_argument("--no-sim", action="store_true", help="run no simulation and no read for it")
@@ -895,7 +965,12 @@ def settings(argv=None, env=None):
             raise config.ConfigError(f"{name} must be one of {', '.join(allowed)}, not {value!r}")
         if value is not None:
             env[name] = value
-    return config.load(env)
+    cfg = config.load(env)
+    if args.block is None:
+        return cfg
+    if args.block < 1:
+        raise config.ConfigError(f"--block takes a block number above 0, not {args.block}")
+    return dataclasses.replace(cfg, block=args.block, out_dir=os.path.join(cfg.out_dir, f"block-{args.block}"))
 
 
 def main(argv=None, env=None):
@@ -908,7 +983,7 @@ def main(argv=None, env=None):
     loop = Loop(cfg)
     signal.signal(signal.SIGTERM, loop.request_stop)
     signal.signal(signal.SIGINT, loop.request_stop)
-    return loop.run()
+    return loop.run_block() if cfg.block else loop.run()
 
 
 if __name__ == "__main__":

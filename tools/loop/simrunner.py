@@ -64,6 +64,8 @@ import subprocess
 import threading
 import time
 
+import forecast
+
 SCENARIOS = ("none", "root", "root_miner", "root-miner")
 # meta.forecast.root_sell_rule, when a forecast names one: the rules of forecast.py --root-sell (forecast.ROOT_SELL,
 # config.ROOT_SELL_RULE; a test holds the three equal).
@@ -113,6 +115,34 @@ def _kill_group(proc):
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
         pass  # the group is empty
+
+
+def _is_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _is_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+# meta.forecast.chain_settings: the chain's switches at the forecast's start block, held through the run
+# (the engine's meta.chain_settings), each with the check of its value.
+CHAIN_SETTINGS = {"price_gate": lambda x: isinstance(x, bool), "price_gate_rank": _is_int,
+                  "flow_ranking": lambda x: isinstance(x, bool), "recent_buying_discount": _is_number,
+                  "pool_tax_pct_per_year": _is_number}
+
+
+def _is_step_plan(plan, step):
+    """meta.forecast.step_plan: FORECAST_STEP with finer steps near the start, in its plain form, ending in step_k."""
+    try:
+        return isinstance(plan, str) and ":" in plan and forecast.step_plan(plan) == (plan, step)
+    except ValueError:
+        return False
+
+
+def settings_text(settings):
+    """The settings as one line of name=value; a switch reads on or off."""
+    return " ".join(f"{k}={('on' if v else 'off') if isinstance(v, bool) else v}" for k, v in settings.items())
 
 
 def _number_or_null(x):
@@ -195,9 +225,20 @@ def parse_result(doc, horizons, block=None, complete=False):
                 and all(isinstance(x, str) for x in fc["scenarios"])
                 and fc.get("root_sell_rule") in (None, *ROOT_SELL_RULE)):
             raise BadResult("meta.forecast is malformed")
+        chain = fc.get("chain_settings")
+        if chain is not None and not (isinstance(chain, dict) and set(chain) == set(CHAIN_SETTINGS)
+                                      and all(ok(chain[k]) for k, ok in CHAIN_SETTINGS.items())):
+            raise BadResult("meta.forecast.chain_settings is malformed")
+        plan = fc.get("step_plan")
+        if plan is not None and not _is_step_plan(plan, step):
+            raise BadResult("meta.forecast.step_plan is malformed")
         sim["forecast"] = {"step_k": step, "mode": fc["mode"], "scenarios": list(fc["scenarios"])}
         if fc.get("root_sell_rule") is not None:  # the rule both runs sold by (forecast.py --root-sell)
             sim["forecast"]["root_sell_rule"] = fc["root_sell_rule"]
+        if chain is not None:
+            sim["forecast"]["chain_settings"] = {k: chain[k] for k in CHAIN_SETTINGS}
+        if plan is not None:  # finer steps near the start (FORECAST_STEP)
+            sim["forecast"]["step_plan"] = plan
     return sim
 
 
@@ -213,6 +254,7 @@ class SimRunner:
         self.failures = 0  # failed runs since the last finished one
         self.retry_at = None  # clock time before which no run starts (after a failure)
         self.forecast_way = None  # (parallel, cores) of the last forecast logged (_log_forecast_way)
+        self.chain_settings = None  # the chain settings logged last (_log_chain_settings)
         self.forecast_parallel = cfg.forecast_parallel  # FORECAST_PARALLEL, for that line
 
     @property
@@ -250,6 +292,17 @@ class SimRunner:
         self.forecast_way = (parallel, cores)
         self.log.info("the forecast ran its two scenarios %s (usable cores: %d, FORECAST_PARALLEL=%s)",
                       "side by side" if parallel else "one after the other", cores, self.forecast_parallel)
+
+    def _log_chain_settings(self, sim):
+        """One INFO line for the chain settings a finished forecast held, when it is the first one or a
+        setting changed since the line logged last (the chain switched something)."""
+        settings = (sim.get("forecast") or {}).get("chain_settings")
+        if settings is None or settings == self.chain_settings:
+            return
+        self.log.info("chain settings at block %d, held through the forecast: %s%s", sim["sim_block"],
+                      settings_text(settings), "" if self.chain_settings is None else
+                      f" (before: {settings_text(self.chain_settings)})")
+        self.chain_settings = settings
 
     def load(self):
         """Load OUT_DIR/sim/latest.json, if any; clear run dirs a stopped process left behind."""
@@ -372,6 +425,7 @@ class SimRunner:
             self.log.debug("simulation from block %d finished in %.1f s (sim_block %d)",
                            run["block"], seconds, sim["sim_block"])
             self._log_forecast_way(doc["meta"].get("forecast"))
+            self._log_chain_settings(sim)
             return "finished"
         finally:
             shutil.rmtree(run["dir"], ignore_errors=True)

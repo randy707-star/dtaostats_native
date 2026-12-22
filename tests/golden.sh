@@ -11,7 +11,7 @@
 #   4. when the fixture has a STEP_PINS line, require the sha12 of the step's s3-terms file and of
 #      its s3-runtime log to equal that line's pins;
 #   5. require the step's line "AUTHOR resolves=true is_stand_in=true block_number=<B+1>" once:
-#      the block author is the harness stand-in (B3 K1: from spec 500 the harness writes the Aura
+#      the block author is the harness stand-in (from spec 500 the harness writes the Aura
 #      authority in the runtime's own AuthorityId; in any other form the author may not resolve).
 # Steps 1 and 3 run under unshare -rn (a new network namespace with no route). Where the kernel
 # does not permit unshare (as inside a container), they run only if this network namespace
@@ -56,14 +56,18 @@ seed_spec() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])
 # fixture | s3-terms file pin | s3-runtime log pin (sha12s): the terms pin checks the emission terms'
 # values with no outside file; the log pin checks that the terms leave the runtime log as it was
 # (they run with the log off). A fixture with no line here is checked without them.
-STEP_PINS="golden1|cfe4026ea309|b3f44125af2b
-golden2|94d10960205a|d512f5ef15cf
-golden498|37618a04a711|b61f169f77e2"
+STEP_PINS="golden601a|cce922ca57da|68902ba8b3e3
+golden601b|7333b55f67bc|25e4189bebc9
+golden601c|a8df9a7a899d|80986e256a31"
 
+# The three blocks were recorded from the chain at spec 601, and each one holds an epoch: one subnet's in
+# golden601a and golden601c, two subnets' in golden601b (golden601c also refreshes the price gate's bar).
+# The older golden1, golden2 (spec 497) and golden498 left this list with the move to 601: the chain's
+# emission rules changed at 601, so a 601 build cannot repeat them.
 # fixture | seed block B | candidate pin (sha12) | expected last line of verify.py
-FIXTURES="golden1|9632036|6a52e26f4cc1|PAIR B=9632036 128 of 128 subnets bit-equal on the 13 counters (emit set 128, drained 0)
-golden2|9631888|028e3f96d663|PAIR B=9631888 128 of 128 subnets bit-equal on the 13 counters (emit set 128, drained 0)
-golden498|9650300|d8bdc491ea65|PAIR B=9650300 132 of 132 subnets bit-equal on the 13 counters (emit set 132, drained 0)"
+FIXTURES="golden601a|9778360|05158071d8d2|PAIR B=9778360 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 1)
+golden601b|9778362|19a0956abd35|PAIR B=9778362 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 2)
+golden601c|9778319|51e2d2c515e5|PAIR B=9778319 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 1)"
 
 total=0; passed=0
 while IFS='|' read -r name b pin want; do

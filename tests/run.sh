@@ -5,8 +5,7 @@
 #   verify           tests/test_verify.py
 #   loop             tests/test_loop.py (the block loop; the tests that run the binary skip without $1)
 #   parity           tests/test_schema_parity.py (the keys of the Python program's file; as loop)
-#   terms            tests/test_terms.py (the step's emission terms and their reader; as loop, and the
-#                    comparison with the Python program's golden-2 file when P2_GOLDEN2_JSON names it)
+#   terms            tests/test_terms.py (the step's emission terms and their reader; as loop)
 #   bump             tests/test_bump.py (the tools that move to a new subtensor release)
 #   compose          tests/test_compose.py (docker-compose.yml, the Dockerfile's paths and the fake
 #                    nodes' address, read as files: no docker)
