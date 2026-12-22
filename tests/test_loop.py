@@ -502,6 +502,28 @@ class Settings(unittest.TestCase):
         self.assertEqual(len(transport.bodies), 3)
         self.assertEqual(waits, [1.5, 1.5])
 
+    def test_a_stop_signal_does_not_cut_the_spacing_between_posts(self):
+        # 12-22: a stopped loop finished its block with 12 posts in 7 s at a public node (floor 2 s).
+        # The loop's own waits end at once after a stop signal; the wait between two posts must not.
+        host = "node-1." + config.PUBLIC_DOMAIN
+        cfg = config.load({"NODE_URL": https_url(host), "REQUEST_SPACING": "0", "OUT_DIR": "/nowhere"})
+        lp = loop.Loop(cfg, transport=AnsweringTransport())  # no sleep injected: the defaults of a real run
+        self.assertEqual(lp.sleep, lp.stopping.wait)  # the loop's waits: cut short by a stop
+        self.assertIs(lp.rpc.sleep, time.sleep)  # the spacing: a plain sleep
+        waits = []
+        lp.rpc.sleep = lambda s: (waits.append(round(s, 3)), time.sleep(min(s, 0.01)))[0]
+        lp.rpc.spacing = 0.2
+        lp.request_stop()
+        self.assertTrue(lp.stopping.is_set())
+        t0 = time.monotonic()
+        lp.sleep(5)  # a wait of the loop itself returns at once now
+        self.assertLess(time.monotonic() - t0, 1.0)
+        for _ in range(3):
+            seeder.read_head(lp.rpc)
+        self.assertEqual(len(lp.transport.bodies), 3)
+        self.assertEqual(len(waits), 2)  # a wait before the second and the third post, also after the stop
+        self.assertTrue(all(0.15 < w <= 0.2 for w in waits), waits)
+
     def test_the_loop_code_names_no_runtime_spec_number(self):
         for name in sorted(os.listdir(LOOP_DIR)):
             if name.endswith((".py", ".txt")):
@@ -1405,6 +1427,7 @@ class RootOnly(unittest.TestCase):
             want = json.loads(json.dumps(rows_b[k]))
             if k == f"sn{n}":
                 want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
+                want["yield_per_day"] = 0.0  # the page's flat copy of observed.yield_per_day follows it
             self.assertEqual(row, want, k)
 
 
@@ -1483,6 +1506,7 @@ class RootOnlySeeds(unittest.TestCase):
             want = json.loads(json.dumps(rows0[k]))
             if k == f"sn{n}":
                 want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
+                want["yield_per_day"] = 0.0  # the page's flat copy of observed.yield_per_day follows it
             self.assertEqual(json.dumps(row), json.dumps(want), k)
 
         # b. the alpha map missing (its keys and its mark gone); c. the alpha map cut short (sn m's alpha keys
@@ -2288,6 +2312,61 @@ class NodeErrors(unittest.TestCase):
         self.assertEqual(health.check(h.out)[0], 1)
         self.assertEqual(len(h.capture.lines("ERROR", "HTTP 429")), 1)
 
+    def test_an_rpc_error_that_names_a_rate_limit_is_a_refusal_too(self):
+        # 12-22: a public archive node answered an old-block read with HTTP 200 and the RPC error -32004
+        # "Historical work rate limit exceeded". Up to commit 35 the loop tried the block twice more and went on.
+        limit = {"code": -32004, "message": "Historical work rate limit exceeded"}
+        said = "RPC error on state_queryStorageAt: code -32004 Historical work rate limit exceeded"
+        seed = golden_seed("golden2")
+        B = seed["block"]
+        # 1-3 block B; 4 the head (B+3); 5 its info; 6 the info of B+1; 7 the storage of B+1: the rate limit
+        h = Harness(self, fake_node.chain_from_seed(seed, 4),
+                    fail=lambda n, post: (200, json.dumps({"jsonrpc": "2.0", "id": 0, "error": limit}).encode())
+                    if n >= 7 else None).start()
+        h.at(0)
+        for _ in range(3):
+            self.assertIsNone(h.at(3))
+        self.assertEqual(len(h.node.posts), 7)  # no second try, and no later block
+        meta = h.latest()["meta"]
+        self.assertEqual((meta["stale"], meta["stale_since"], meta["block"]), (True, B + 1, B))
+        self.assertEqual(meta["stale_reason"], f"the node refused requests with an RPC error that names a rate limit "
+                                               f"({said}); reading has stopped")
+        self.assertEqual(h.block_files(), [f"dtaostats-{B}.json"])
+        self.assertEqual(health.check(h.out)[0], 1)
+        self.assertEqual(len(h.capture.lines("ERROR", "rate limit")), 1)
+
+    def test_a_rate_limit_answer_never_stands_in_for_a_value(self):
+        # one request of a batch answered with the rate limit: a refusal even where an error answer is tolerated
+        # (the two runtime API calls of the info post), so it can never be read as "no value"
+        limit = {"code": -32004, "message": "Historical work rate limit exceeded"}
+        other = {"code": -32000, "message": "Client error: Execution failed: the function is not there"}
+
+        class Answers:
+            def __init__(self, error):
+                self.error = error
+
+            def post(self, body):
+                reqs = json.loads(body)
+                out = [{"jsonrpc": "2.0", "id": r["id"], "result": "0x00"} for r in reqs]
+                out[1] = {"jsonrpc": "2.0", "id": 1, "error": self.error}
+                return 200, json.dumps(out).encode()
+
+        calls = [("state_call", ["a", "0x"]), ("state_call", ["b", "0x"])]
+        rpc = seeder.Rpc(Answers(other), 0, 30, 32)
+        got = rpc.batch(calls, tolerate=(1,))
+        self.assertEqual(got[0], "0x00")
+        self.assertIsInstance(got[1], seeder.RpcFailure)  # another error stays tolerated there
+        for tolerate in ((1,), ()):
+            rpc = seeder.Rpc(Answers(limit), 0, 30, 32)
+            with self.assertRaises(seeder.NodeRefused) as cm:
+                rpc.batch(calls, tolerate=tolerate)
+            self.assertEqual(cm.exception.status, 200)
+            self.assertIn("rate limit", cm.exception.what)
+        self.assertNotIsInstance(seeder.rpc_error("RPC error on x: -32004 Historical work rate limit exceeded"),
+                                 seeder.NodeError)  # not a fault to retry
+        self.assertIsInstance(seeder.rpc_error("RPC error on x: -32000 State already discarded"), seeder.BlockMissing)
+        self.assertEqual(seeder.NodeRefused(429, "m").what, "HTTP 429")
+
     def test_a_refusal_before_any_file_writes_nothing_and_the_health_check_fails(self):
         h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))],
                     fail=lambda n, post: (403, b"forbidden")).start()
@@ -3078,7 +3157,8 @@ class Simulation(unittest.TestCase):
         self.assertEqual(doc["meta"]["oracle"], "maintained")
         row = doc["sn1"]
         self.assertEqual(row["sim"]["none"]["7200"], {"alpha_yield_pct": 1.5, "price_drop_pct": 0.25})
-        self.assertEqual(list(row)[-4:], ["observed", "drain_note", "next", "sim"])
+        self.assertEqual(list(row)[14:18], ["observed", "drain_note", "next", "sim"])
+        self.assertEqual(list(row)[18:], [k for k in document.PAGE_KEYS if k in row])  # then the page's flat keys
         self.assertFalse(os.path.exists(run_dir))  # the seed copy is gone when its simulation ends
         self.assertTrue(os.path.isfile(os.path.join(h.out, "sim", "latest.json")))
         self.assertEqual(len(h.capture.lines("INFO", "sim_age=2")), 1)
@@ -3782,6 +3862,47 @@ class Forecast(unittest.TestCase):
         self.assertIsNone(document.assemble_row(part, None, groups[2])["yield_4wpct"])  # no result
         self.assertIsNone(document.assemble_row(part, None, None)["yield_4wpct"])  # no forecast
         self.assertEqual(part["legacy"]["yield_4wpct"], 0.0)  # the parts are not changed
+
+    def test_a_row_ends_with_the_pages_flat_keys_from_numbers_it_already_holds(self):
+        cells = {"7200": {"alpha_yield_pct": 0.1, "price_drop_pct": 1.0},
+                 "50400": {"alpha_yield_pct": 0.7, "price_drop_pct": 3.0},
+                 "201600": {"alpha_yield_pct": 2.0, "price_drop_pct": 10.0}}
+        sold = {h: {"alpha_yield_pct": 9.0, "price_drop_pct": 90.0} for h in cells}  # miners_sell: never the page's
+        sim = {"sim_block": 100, "sim_s": 1.0, "horizons_reached": [7200, 50400, 201600],
+               "subnets": {"1": {"root": cells, "root-miner": sold}}}
+        groups, _ = document.sim_groups(sim, [1, 2], (7200, 50400, 201600), 100, {1: 5.0, 2: None})
+        observed = {"moving_price": 0.25, "registered_at": 1234, "alpha_protocol": 7.5, "yield_per_day": 0.09,
+                    "yield_per_week": 0.63, "yield_per_4week": 2.52, "yield_per_year": 32.9}
+        part = {"legacy": dict.fromkeys(legacy.LEGACY_KEYS, 0.0), "observed": observed, "drain_note": None,
+                "page": {"miner_burn": 12.5}}
+        row = document.assemble_row(part, {}, groups[1])
+        self.assertEqual(tuple(row), (*legacy.LEGACY_KEYS, "observed", "drain_note", "next", "sim", *document.PAGE_KEYS))
+        hold = row["sim"]["miners_hold"]
+        self.assertEqual({k: row[k] for k in document.PAGE_KEYS}, {
+            "moving_price": 0.25, "registered_at": 1234, "alpha_protocol": 7.5, "yield_per_day": 0.09,
+            "yield_per_week": hold["50400"]["alpha_yield_pct"], "yield_per_4week": hold["201600"]["alpha_yield_pct"],
+            "price_drop_one_day": hold["7200"]["price_drop_pct"], "price_drop_one_week": hold["50400"]["price_drop_pct"],
+            "price_drop_four_weeks": hold["201600"]["price_drop_pct"],
+            "net_yield_per_4week": hold["201600"]["net_yield_pct"],
+            "yield_per_year": row["yield_per_year"], "miner_burn": 12.5})
+        self.assertAlmostEqual(row["yield_per_year"], 2.0 * 365.25 / 28, places=12)
+        # the week and longer are the simulated yields, not the day's rate times 7, 28 or 365.25 (observed keeps those)
+        self.assertEqual((row["yield_per_week"], row["yield_per_4week"]), (0.7, 2.0))
+        self.assertEqual(row["observed"], observed)
+        self.assertAlmostEqual(row["net_yield_per_4week"], 105 * 0.9 - 100)
+        self.assertIsInstance(row["registered_at"], int)
+        # a key whose value is not a number is left out: no forecast, a subnet the run has no result for, a null
+        bare = document.assemble_row(part, {}, None)
+        self.assertEqual([k for k in document.PAGE_KEYS if k in bare], [*document.PAGE_OBSERVED, "miner_burn"])
+        self.assertEqual(tuple(bare)[-5:], (*document.PAGE_OBSERVED, "miner_burn"))
+        none = document.assemble_row(part, {}, groups[2])
+        self.assertEqual([k for k in document.PAGE_KEYS if k in none], [*document.PAGE_OBSERVED, "miner_burn"])
+        old = {"legacy": part["legacy"], "observed": {"moving_price": None, "registered_at": 5}, "drain_note": None}
+        self.assertEqual([k for k in document.PAGE_KEYS if k in document.assemble_row(old, {}, None)], ["registered_at"])
+        with open(os.path.join(REPO, "schema", "dtaostats-native.schema.json")) as f:
+            props = json.load(f)["$defs"]["subnet"]
+        self.assertTrue(set(document.PAGE_KEYS) <= set(props["properties"]))
+        self.assertFalse(set(document.PAGE_KEYS) & set(props["required"]))  # optional: absent = a blank cell
 
     @needs_bin
     def test_yield_4wpct_is_filled_from_a_4_week_forecast_and_named_pending_only_while_null(self):

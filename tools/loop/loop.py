@@ -177,7 +177,9 @@ def compiled_spec(binary):
 
 class Loop:
     """The loop's state. clock (monotonic seconds), wall (seconds since 1970) and sleep can be
-    injected for tests; by default sleep waits on the stop event, so a stop signal cuts it short."""
+    injected for tests; by default sleep waits on the stop event, so a stop signal cuts it short. The one
+    wait a stop signal does not cut short is the spacing between two posts to the node (REQUEST_SPACING,
+    or the floor of a public endpoint): a block in progress is finished at that spacing, never faster."""
 
     def __init__(self, cfg, transport=None, clock=time.monotonic, wall=time.time, sleep=None, fallback=None):
         self.cfg = cfg
@@ -195,8 +197,10 @@ class Loop:
         self.served = False  # the node served one whole block: from then on a fault never stops the run
         self.outage = None  # set while the node gives no usable answer after a served block
         self.missing_skipped = 0  # blocks skipped because the node does not serve them (MISSING_BLOCK)
+        # The spacing sleep is a plain sleep: self.sleep returns at once after a stop signal, and the posts of
+        # the block in progress would then go out with no spacing at all.
         self.rpc = seeder.Rpc(self.transport, cfg.request_spacing, cfg.max_calls_per_block,
-                              cfg.batch_requests, clock=clock, sleep=self.sleep, run_cap=cfg.max_calls)
+                              cfg.batch_requests, clock=clock, sleep=sleep or time.sleep, run_cap=cfg.max_calls)
         self.endpoint = config.redact(cfg.node_url)
         self.decls = seeder.read_decls(seeder.DECLS)
         self.tmp = os.path.join(cfg.out_dir, "tmp")
@@ -331,11 +335,12 @@ class Loop:
     def _refuse(self, err):
         """The node refused us: stop reading for good (until a restart), say so once, and mark the
         latest file stale once so that the health check fails."""
+        what = getattr(err, "what", f"HTTP {err.status}")
         self.refused = {"status": err.status}
         self.deferred_refusal = None
-        log.error("the node refused requests with HTTP %d; reading has stopped; check the node's rate limit, "
-                  "then restart (NODE_URL=%s)", err.status, self.endpoint)
-        self._mark_stale(f"the node refused requests with HTTP {err.status}; reading has stopped", REFUSED_FIX)
+        log.error("the node refused requests with %s; reading has stopped; check the node's rate limit, "
+                  "then restart (NODE_URL=%s)", what, self.endpoint)
+        self._mark_stale(f"the node refused requests with {what}; reading has stopped", REFUSED_FIX)
 
     def _mark_stale(self, reason, fix):
         """Rewrite the latest file once, its last content marked stale with this reason and fix, so that

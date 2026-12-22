@@ -4,8 +4,8 @@ dtaostats publishes statistics for the Bittensor subnets. This backend computes 
 subtensor node. A Python loop follows the node's finalized blocks and writes one JSON file per
 block, with a CSV beside it: one row for every started subnet. A Rust binary that links subtensor's
 own runtime (spec 502) replays the next block and forecasts 1 day, 1 week and 4 weeks ahead under
-two selling scenarios. The file keeps the Python program's keys, in its order, so a page that reads
-one can read the other.
+two selling scenarios. Each row keeps the Python program's keys, in its order, and ends with the flat
+keys that the official page reads (see [The official page's keys](#the-official-pages-keys)).
 
 ## Start here
 
@@ -43,7 +43,7 @@ More measurements, each with the build and the setup it came from.
 | Next block, replayed | all 13 counters equal to the chain's on 46,795 of 46,930 subnet-blocks | 361 consecutive live blocks with a gate block, on the spec-497 chain; a build from before the miner burned change |
 | Recorded block pairs | 3 of 3 bit-equal on the 13 counters, all pins held | This version: two spec-497 pairs and one spec-498 pair, each replayed on the 502 runtime with `NATIVE_NODE_SPEC` set to its spec |
 | Exact engine against the Python program, nobody sells | yields bit-equal on 126 of 128 subnets at 1 day, 1 week and 4 weeks | Scenario `none`: only by a hand run of the binary's `simulate` (its default scenario) or through `SIM_CMD` set to a command prefix (the loop adds `--scenario none`), never on the loop's defaults; golden block 2; an earlier build (see the cross-check) |
-| Tests | 411 tests in 9 suites with the network cut, all pass; 73 Rust tests, all pass | `tests/run.sh <binary>` with binary `4176e0e1198f`; `cargo test` (S6b log 41de833bdcca) |
+| Tests | 415 tests in 9 suites with the network cut, all pass; 73 Rust tests, all pass | `tests/run.sh <binary>` with binary `4176e0e1198f`; `cargo test` (S6b log 41de833bdcca) |
 
 Not in this version:
 
@@ -590,7 +590,7 @@ so the key is left out rather than written as a guess.
 | `drain_note` | On every subnet whose epoch consensus is Null, the warning that a drain goes to miners, not validators, if no UID holds stake; null on the others |
 | `next` | The 12 per-subnet counters after the next block's start hook, including any epoch payout in it, as decimal strings |
 | `sim.miners_hold.<h>`, `sim.miners_sell.<h>` | The forecast's `price_drop_pct` and `alpha_yield_pct` at horizon `<h>` (a block count as text: `7200`, `50400`, `201600` by default); the last horizon adds `net_yield_pct` (`miners_hold`) or `est_yield_pct` (`miners_sell`). A null value has a `reason`. Absent until the first forecast result exists. |
-| top level | `emission_gate_bar` (and `_bits`), `emission_bar_rank`, `block_emission` (and `_rao`), `dereg_next` and `totals`, as in the Python program's file; `next` holds the gate bar of H+1; `meta` says how the file was made, with the forecast's start block (`sim_block`), its age (`sim_age_blocks`), `forecast` (above), the settings in force (`choices`) and the stale fields |
+| top level | `emission_per_block`, `chain_buy_per_block` and `tao_injected_per_block` (the official page's top line), `dereg_next` and `totals`; `totals` holds the Python program's three sums and this program's own raw numbers, which were top-level keys up to commit 35: `emission_gate_bar` (and `_bits`), `emission_bar_rank`, `block_emission` (and `_rao`); `next` holds the gate bar of H+1; `meta` says how the file was made, with the forecast's start block (`sim_block`), its age (`sim_age_blocks`), `forecast` (above), the settings in force (`choices`) and the stale fields |
 
 `meta.model_pending` names what this program does not model: `sell_scenario` always (the shared
 schema's fixed object, written as the Python program writes it), `totals.root_sell_tao_per_block`
@@ -685,6 +685,40 @@ quantities, as the shared format defines them, are `sim.miners_hold.<h>.price_dr
 `sim.miners_hold.201600.net_yield_pct` and `sim.miners_sell.201600.est_yield_pct`, and
 `yield_4wpct` is always the last of these: the Python program's two selling settings are not taken
 here (see [The forecast](#the-forecast)).
+
+
+### The official page's keys
+
+The official page reads every per-subnet value as a flat key of the row, so each row ends with the
+values it looks for, under its names. They repeat numbers the row already holds in `observed` and
+`sim`; nothing new is computed for them but the one scaling of `yield_per_year`. A key is written
+only when its value is a number (before the first forecast, the forecast keys are absent): the page
+shows an absent key as a blank cell.
+
+| Flat key | What it is |
+|---|---|
+| `moving_price`, `registered_at`, `alpha_protocol` | The same keys of `observed` |
+| `yield_per_day` | `observed.yield_per_day`: the validator alpha of one day at the rate of block H, over the alpha staked, in percent |
+| `yield_per_week`, `yield_per_4week` | The forecast's alpha yield after one week and after four weeks (`sim.miners_hold.<h>.alpha_yield_pct`): simulated, not the day's rate times 7 or 28 |
+| `yield_per_year` | `yield_per_4week` times 365.25 / 28, not compounded: no run goes further than four weeks |
+| `price_drop_one_day`, `price_drop_one_week`, `price_drop_four_weeks` | `sim.miners_hold.<h>.price_drop_pct`, in percent, positive when the price falls: root sells, the miners keep their alpha |
+| `net_yield_per_4week` | `sim.miners_hold.201600.net_yield_pct` |
+| `miner_burn` | `SubtensorModule.MinerBurned` at H, in percent from 0 to 100 |
+
+The page's `est_yield_per_4week` is `yield_4wpct`, which it also reads under that name. The page
+works out four more columns itself from keys the row has (low %, eq price, burn % of alpha out,
+liq ratio), and the age and immunity marks from `registered_at`.
+
+At the top level the page's bold line gets `emission_per_block` (the block emission),
+`chain_buy_per_block` (`SubnetExcessTao` at H summed over the rows) and `tao_injected_per_block`
+(`SubnetTaoInEmission` at H summed over the rows), each in TAO, and `dereg_next`.
+
+Not written, because no chain value at H gives them without a rule of our own: `dereg_rank`,
+`immune`, `immune_days_left`, `dereg_unfavorable`, `takeover_possible`, `age_days`, `underwater`
+and `tao_dereg_excess` on the rows (the page then uses its own rules for age, immunity and the
+order of deregistration), the two `..._no_root_sell` columns (the forecast has no scenario without
+root selling), and `root_selling_per_block`, `burned_per_block`, `locked_increase_per_block`,
+`root_claims_sold_last_block` and `alpha_burned_total` at the top level.
 
 ### The v2 file: dtaostats-v2.json
 
@@ -1071,11 +1105,16 @@ on the missing file. A runtime upgrade of the chain is not one of them: see the 
 
 | Cause | What the loop does |
 |---|---|
-| The node refuses with HTTP 403 or 429 | One `ERROR`; it sends no more requests. Fix the node's rate limit, then `docker compose restart native`. |
+| The node refuses with HTTP 403 or 429, or answers a request with an RPC error that names a rate limit (as a public archive node does for reads of old blocks, with HTTP 200) | One `ERROR`; it sends no more requests. Fix the node's rate limit, then `docker compose restart native`. |
 | The binary gives no usable `version` answer | One `ERROR`; it asks again at every poll and logs one `INFO` line when the binary answers. |
 | The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
 | Reading a block needs more HTTP posts than `MAX_CALLS_PER_BLOCK` | Not stale: that block is skipped, with one `WARN <what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If every block needs more, no file is written, and the health check fails on the file's age (300 s). Raise `MAX_CALLS_PER_BLOCK` (see **Settings**, which also gives the gamma add-on case). |
 | The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (first block B); output continues with the spec M rules; fix: the image is older than this kit or the chain moved: git pull, then docker compose up -d --build` (not a stop; again only when the node's spec changes); every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
+
+A stop signal (`docker compose stop`) ends the loop between two blocks. The block being read is finished
+first, and its posts keep their spacing (`REQUEST_SPACING`, or the 2 s floor of a public endpoint): a
+stop never makes the loop send faster. At that spacing a block can take longer than Docker's 10 s
+grace time; the container is then killed, which loses nothing: every file is written whole or not at all.
 
 After a refusal or a binary fault, blocks finalized while the file is stale are never filled in afterwards;
 after a lost node, the missed blocks are read in order when it is back (up to `CATCHUP_MAX_BLOCKS`).
@@ -1094,7 +1133,7 @@ SKIP_WASM_BUILD=1 cargo test --release --locked
 
 `tests/run.sh` runs the offline Python and shell suites with the network cut (`unshare -rn`, or
 inside a namespace that has only loopback; where neither is possible it runs nothing and exits 2),
-and with a binary also the three recorded pairs: 9 suites and 411 tests. The binary can be the
+and with a binary also the three recorded pairs: 9 suites and 415 tests. The binary can be the
 image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded pairs and the tests that run the
 binary are skipped. The terms suite's comparison with the Python program's golden-2 file runs only
 when `P2_GOLDEN2_JSON` names that file. The Rust tests run separately: 73 with `cargo test` (54 unit

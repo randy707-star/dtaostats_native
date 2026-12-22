@@ -7,7 +7,8 @@ items (decls.txt), the same keys and the same seed file layout. What differs:
   - there is no default node and no built-in spacing: the caller passes both (config.py);
   - every post is counted: calls (HTTP posts), requests, bytes up, bytes down, seconds in HTTP; a
     block stops at its call cap;
-  - HTTP 403 or 429 raises NodeRefused (reading stops until a restart; no retry); no answer at all raises
+  - HTTP 403 or 429 raises NodeRefused (reading stops until a restart; no retry), and so does an RPC error
+    answer that names a rate limit, whatever its HTTP status (LIMIT_RE); no answer at all raises
     NodeUnreachable; a block or block state the node does not serve raises BlockMissing; anything else
     wrong raises NodeError (the loop retries the block a few times);
   - posts go straight to the node URL: no proxy from the environment, no redirect followed.
@@ -40,11 +41,14 @@ HTTP_TIMEOUT = 60
 
 
 class NodeRefused(Exception):
-    """HTTP 403 or 429: the node asks us to stop. Never retried."""
+    """HTTP 403 or 429, or an RPC error answer that names a rate limit (text given): the node asks us to stop.
+    Never retried. what = how the node said it, for the log line and the stale file."""
 
-    def __init__(self, status, method):
-        super().__init__(f"HTTP {status} on {method}: the node asks us to stop")
+    def __init__(self, status, method, text=None):
+        super().__init__(f"HTTP {status} on {method}: the node asks us to stop" if text is None
+                         else f"{text}: the node asks us to stop")
         self.status = status
+        self.what = f"HTTP {status}" if text is None else f"an RPC error that names a rate limit ({text})"
 
 
 class NodeError(Exception):
@@ -65,8 +69,16 @@ class BlockMissing(NodeError):
 MISSING_RE = re.compile(r"unknown ?block|already discarded|not found in the database|pruned", re.I)
 
 
+# The node's words for a rate limit in an RPC error answer. Seen 2026-12-22 at a public archive node, with HTTP
+# 200: code -32004, "Historical work rate limit exceeded". It is a refusal like HTTP 429, not a fault to retry.
+LIMIT_RE = re.compile(r"rate[ -]limit|too many requests", re.I)
+
+
 def rpc_error(text):
-    """The exception for an RPC error answer: BlockMissing when the node says it does not serve the block."""
+    """The exception for an RPC error answer: NodeRefused when the node names a rate limit (status 200: the
+    HTTP status such an answer came with), BlockMissing when it says it does not serve the block."""
+    if LIMIT_RE.search(text):
+        return NodeRefused(200, None, text)
     return (BlockMissing if MISSING_RE.search(text) else NodeError)(text)
 
 
@@ -224,7 +236,7 @@ class Rpc:
                 raise NodeError(f"no answer for {method}")
             if "error" in a:
                 text = f"RPC error on {method}: {_error_text(a['error'])}"
-                if i not in tolerate:
+                if i not in tolerate or LIMIT_RE.search(text):  # a rate limit is never tolerated as "no value"
                     raise rpc_error(text)
                 out.append(RpcFailure(text))
                 continue

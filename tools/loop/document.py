@@ -12,8 +12,11 @@ Layout (keys in this order; groups and meta in a fixed order too, so the bytes a
                     drain_note: the note on a subnet whose epoch consensus is Null, else null;
                     next: the 12 per-subnet counters of H+1 from the replay, raw decimal strings;
                     sim: <scenario>.<horizon> from the newest simulation result, when there is one
-                      and it is not stale; every row carries the same run, or no row does.
-  emission_gate_bar ... totals   the Python program's top-level keys at H, in its order (top_at_h)
+                      and it is not stale; every row carries the same run, or no row does;
+                    the page's flat keys (PAGE_KEYS) last: numbers the row already holds in observed
+                      and sim, under the names the official page reads (page_keys).
+  emission_per_block ... totals  the top line of the official page, then dereg_next and totals (top_at_h);
+                  totals also holds the gate bar, the bar rank and the block emission in rao
   next            the global counter of H+1 from the replay: EmissionGateBar (raw bits as a string)
   meta            how the file was made (build_meta), the choices of the run in meta.choices,
                   the subnets flagged root-only (4b) in meta.root_only.
@@ -77,9 +80,36 @@ SWAP_BALANCER_DEFAULT = 5 * 10**17  # Swap.SwapBalancer: the default balancer, h
 FEE_RATE_DEFAULT = 33  # Swap.FeeRate: the default fee rate, in parts of 65535
 EMISSION_BAR_RANK_DEFAULT = 32  # SubtensorModule.EmissionBarRank
 FRAC64 = 1 << 64  # U64F64 fraction bits
-# The Python program's top-level keys between the rows and next, in its order.
-TOP_KEYS = ("emission_gate_bar", "emission_gate_bar_bits", "emission_bar_rank", "block_emission",
-            "block_emission_rao", "dereg_next", "totals")
+# The Python program's top-level keys between the rows and next, in its order (the layout up to commit 35).
+P2_TOP_KEYS = ("emission_gate_bar", "emission_gate_bar_bits", "emission_bar_rank", "block_emission",
+               "block_emission_rao", "dereg_next", "totals")
+# Five of them are this program's own raw numbers. The official page prints every top-level number it has no
+# wording for at the end of its bold line, so they now live in totals (TOTALS_OWN), after its three sums.
+TOTALS_OWN = P2_TOP_KEYS[:5]
+# The page's top line: the three per-block sums this file can give from chain values at H (PAGE_TOP), each in
+# TAO. Its other sums (root selling, burned as alpha, increase of locked TAO, root claims sold, alpha burned
+# in total) are not written: no chain value at H gives them without a rule of our own.
+PAGE_TOP = ("emission_per_block", "chain_buy_per_block", "tao_injected_per_block")
+# The top-level keys between the rows and next, in this order.
+TOP_KEYS = (*PAGE_TOP, "dereg_next", "totals")
+# The official page (the frontend's main of 2026-12-16) reads every per-subnet value as a flat key of the row.
+# These keys repeat, under the page's names, numbers the row already holds; no new number is made for them.
+# A key is written only when its value is a number: an absent key is a blank cell on the page.
+PAGE_OBSERVED = ("moving_price", "registered_at", "alpha_protocol", "yield_per_day")  # the same name in observed
+PAGE_SCENARIO = "miners_hold"  # the page's yields and price drops: root sells, the miners keep their alpha
+PAGE_SIM = (  # (the page's key, the horizon in blocks, the key of that cell of sim.miners_hold)
+    ("yield_per_week", "50400", "alpha_yield_pct"),
+    ("yield_per_4week", "201600", "alpha_yield_pct"),
+    ("price_drop_one_day", "7200", "price_drop_pct"),
+    ("price_drop_one_week", "50400", "price_drop_pct"),
+    ("price_drop_four_weeks", "201600", "price_drop_pct"),
+    ("net_yield_per_4week", "201600", "net_yield_pct"),
+)
+# yield_per_year: the simulated 4-week alpha yield scaled to 365.25 days, not compounded (no run goes further).
+PAGE_YEAR = ("yield_per_year", "201600", "alpha_yield_pct", 365.25 * 7200 / 201600)
+# miner_burn: SubtensorModule.MinerBurned at H as a percent (rows_at_h puts it into the row parts).
+PAGE_PARTS = ("miner_burn",)
+PAGE_KEYS = (*PAGE_OBSERVED, *(k for k, _, _ in PAGE_SIM), PAGE_YEAR[0], *PAGE_PARTS)
 # dereg_next is null when the runtime API answers that no subnet would be deregistered.
 NO_DEREG = "the runtime API (SubnetInfoRuntimeApi_get_subnet_to_prune) names no subnet to deregister at H"
 # The Python program's meta keys this program writes, in that program's order (its forecast's sim_labels and
@@ -282,18 +312,21 @@ def rows_at_h(seed, refund_block=0, chosen=None):
             "refund_block": refund_block,
         }
         values, observed, why = legacy.subnet_row(raw, n, chosen, weighted_root, n in with_gate)
-        rows[n] = {"legacy": values, "observed": observed, "drain_note": DRAIN_NOTE if n in nulls else None}
+        rows[n] = {"legacy": values, "observed": observed, "drain_note": DRAIN_NOTE if n in nulls else None,
+                   "page": {"miner_burn": 100.0 * raw["miner_burned"] / legacy.FRAC32}}
         if why:
             undefined[n] = why
     return rows, sorted(skip), undefined
 
 
 def top_at_h(seed, parts, info):
-    """The Python program's top-level keys at H, in its order: the stored emission gate bar and bar
-    rank; the block emission and the subnet to prune, from the two runtime API answers of the info
-    post; and the totals (tao_in_total over the rows; root_sell_tao_observed_rao, SubnetRootSellTao
-    summed as that program sums it: over root and every added subnet, each netuid once).
-    totals.root_sell_tao_per_block is null (meta.model_pending names it)."""
+    """The top-level keys at H (TOP_KEYS). First the page's top line (PAGE_TOP), in TAO: the block emission
+    (the runtime API answer of the info post), and SubnetExcessTao (the chain's buys) and SubnetTaoInEmission
+    (the TAO put into the pools) at H, each summed over the rows. Then the subnet to prune (the other
+    runtime API answer), and the totals: tao_in_total over the rows; root_sell_tao_observed_rao,
+    SubnetRootSellTao summed as the Python program sums it (over root and every added subnet, each netuid
+    once); root_sell_tao_per_block, null (meta.model_pending names it); and this program's own raw numbers
+    (TOTALS_OWN): the stored emission gate bar and bar rank, and the block emission."""
     sv = SeedValues(seed)
 
     def value(item, size, default=0):
@@ -303,17 +336,23 @@ def top_at_h(seed, parts, info):
     _, emission, prune = info_values(info)
     added = [n for n in seed["netuids"] if n != 0 and sv.flag("NetworksAdded", n)]  # root is counted once, above
     root_sell = sv.uint("SubnetRootSellTao", 0, 8) + sum(sv.uint("SubnetRootSellTao", n, 8) for n in added)
-    top = {
+    own = {
         "emission_gate_bar": bar / FRAC64,
         "emission_gate_bar_bits": str(bar),
         "emission_bar_rank": value("EmissionBarRank", 2, EMISSION_BAR_RANK_DEFAULT),
         "block_emission": emission / legacy.RAO,
         "block_emission_rao": str(emission),
+    }
+    top = {
+        "emission_per_block": emission / legacy.RAO,
+        "chain_buy_per_block": sum(int(p["observed"]["chain_buy_tao_rao"]) for p in parts.values()) / legacy.RAO,
+        "tao_injected_per_block": sum(sv.uint("SubnetTaoInEmission", n, 8) for n in parts) / legacy.RAO,
         "dereg_next": prune,
         "totals": {
             "tao_in_total": sum(int(p["observed"]["tao_in_rao"]) for p in parts.values()) / legacy.RAO,
             "root_sell_tao_observed_rao": str(root_sell),
             "root_sell_tao_per_block": None,
+            **{k: own[k] for k in TOTALS_OWN},
         },
     }
     return {k: top[k] for k in TOP_KEYS}
@@ -533,10 +572,29 @@ def csv_bytes(doc, horizons):
     return buf.getvalue().encode()
 
 
+def page_keys(parts, sim_group):
+    """The page's flat keys of one row (PAGE_KEYS, in that order), each only when its value is a number:
+    the four observed values under their own names; the simulated alpha yields of one week and four weeks,
+    the price drops and the 4-week net yield from the miners_hold cells of the row's forecast (PAGE_SIM);
+    the 4-week alpha yield scaled to a year (PAGE_YEAR); and miner_burn from the row parts. Nothing is
+    computed here but that one scaling."""
+    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
+    cells = (sim_group or {}).get(PAGE_SCENARIO) or {}
+    observed = parts.get("observed") or {}
+    found = {k: observed.get(k) for k in PAGE_OBSERVED}
+    for key, horizon, field in PAGE_SIM:
+        found[key] = (cells.get(horizon) or {}).get(field)
+    key, horizon, field, scale = PAGE_YEAR
+    four_weeks = (cells.get(horizon) or {}).get(field)
+    found[key] = four_weeks * scale if number(four_weeks) else None
+    found.update(parts.get("page") or {})
+    return {k: found[k] for k in PAGE_KEYS if number(found.get(k))}
+
+
 def assemble_row(parts, nxt, sim_group):
     """Today's keys (legacy.LEGACY_KEYS) first, in today's order, then observed and drain_note (the note or
-    null), as the Python program writes them, then next and sim. yield_4wpct comes from the sim group by the
-    one selling rule (yield_4wpct)."""
+    null), as the Python program writes them, then next and sim, then the page's flat keys (page_keys).
+    yield_4wpct comes from the sim group by the one selling rule (yield_4wpct)."""
     row = dict(parts["legacy"])
     row["yield_4wpct"] = yield_4wpct(sim_group)
     row["observed"] = parts["observed"]
@@ -544,6 +602,7 @@ def assemble_row(parts, nxt, sim_group):
     row["next"] = nxt
     if sim_group is not None:
         row["sim"] = sim_group
+    row.update(page_keys(parts, sim_group))
     return row
 
 

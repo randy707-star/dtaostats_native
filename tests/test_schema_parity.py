@@ -133,7 +133,7 @@ class Fixture(unittest.TestCase):
         self.assertEqual(p2_meta_keys(), list(document.META_ORDER))
 
     def test_every_key_left_null_says_what_it_needs(self):
-        self.assertEqual(PY["top_level_keys"], ["time", "block", *document.TOP_KEYS, "next", "meta"])
+        self.assertEqual(PY["top_level_keys"], ["time", "block", *document.P2_TOP_KEYS, "next", "meta"])
         self.assertEqual(legacy.NULL_REASONS, {})
         self.assertTrue(all(why.strip() for why in legacy.OBSERVED_NULL_REASONS.values()))
         self.assertTrue(all(why.strip() for why in META_NOT_WRITTEN.values()))
@@ -227,13 +227,22 @@ class Parity(unittest.TestCase):
         self.assertEqual(meta["sell_scenario"], {"yield_4wpct": "root_miner", "new_default": "none"})
         self.assertTrue({"sell_scenario", "yield_4wpct"} <= set(meta["model_pending"]))
 
-    def test_the_top_level_keys_are_the_python_programs_in_its_order(self):
+    def test_the_top_level_keys_are_the_pages_top_line_then_dereg_next_and_totals(self):
         doc = output(self)
-        self.assertEqual([k for k in doc if not k.startswith("sn")], PY["top_level_keys"])
-        self.assertEqual({k: doc[k] for k in PYTHON_TOP}, PYTHON_TOP)
-        self.assertEqual((doc["block_emission"], doc["block_emission_rao"]),
+        self.assertEqual([k for k in doc if not k.startswith("sn")], ["time", "block", *document.TOP_KEYS, "next", "meta"])
+        # the Python program wrote five raw numbers at the top level: they are in totals now, with its three sums
+        self.assertEqual(document.TOP_KEYS, (*document.PAGE_TOP, *document.P2_TOP_KEYS[5:]))
+        self.assertEqual(list(doc["totals"]), [*PYTHON_TOP["totals"], *document.TOTALS_OWN])
+        self.assertEqual({k: doc["totals"][k] for k in PYTHON_TOP["totals"]}, PYTHON_TOP["totals"])
+        self.assertEqual({k: doc["totals"][k] for k in PYTHON_TOP if k != "totals"},
+                         {k: v for k, v in PYTHON_TOP.items() if k != "totals"})
+        self.assertEqual((doc["totals"]["block_emission"], doc["totals"]["block_emission_rao"]),
                          (fake_node.FAKE_BLOCK_EMISSION / RAO, str(fake_node.FAKE_BLOCK_EMISSION)))
-        self.assertEqual([k for k in PY["top_level_keys"] if doc[k] is None], ["dereg_next"])
+        self.assertEqual(doc["emission_per_block"], doc["totals"]["block_emission"])
+        rows = [v for k, v in doc.items() if k.startswith("sn")]
+        self.assertEqual(doc["chain_buy_per_block"], sum(int(r["observed"]["chain_buy_tao_rao"]) for r in rows) / RAO)
+        self.assertTrue(0 <= doc["tao_injected_per_block"] <= doc["emission_per_block"], doc["tao_injected_per_block"])
+        self.assertEqual([k for k in document.TOP_KEYS if doc[k] is None], ["dereg_next"])
         self.assertEqual(doc["meta"]["native_null_reasons"]["top"], {"dereg_next": document.NO_DEREG})
         self.assertIn("root_sell_tao_per_block", doc["meta"]["model_pending"])
         self.assertEqual(tuple(config.CHOICES), tuple(doc["meta"]["choices"]))

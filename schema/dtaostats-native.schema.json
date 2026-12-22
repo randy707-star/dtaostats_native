@@ -18,25 +18,17 @@
       "type": "integer",
       "description": "Block number H."
     },
-    "emission_gate_bar": {
+    "emission_per_block": {
       "type": "number",
-      "description": "SubtensorModule.EmissionGateBar at H as a number: the U64F64 bits / 2^64."
+      "description": "The top line of the official page: the block emission at H, in TAO per block (totals.block_emission)."
     },
-    "emission_gate_bar_bits": {
-      "$ref": "#/$defs/bits",
-      "description": "SubtensorModule.EmissionGateBar at H, U64F64 bits."
-    },
-    "emission_bar_rank": {
-      "type": "integer",
-      "description": "SubtensorModule.EmissionBarRank at H."
-    },
-    "block_emission": {
+    "chain_buy_per_block": {
       "type": "number",
-      "description": "The block emission at H, in TAO: block_emission_rao / 10^9."
+      "description": "The top line of the official page: SubtensorModule.SubnetExcessTao at H summed over the rows, in TAO: the TAO the chain used to buy alpha in block H."
     },
-    "block_emission_rao": {
-      "$ref": "#/$defs/rao",
-      "description": "The block emission at H, in rao: the runtime API SubnetInfoRuntimeApi_get_block_emission at the hash of H (read in the info post)."
+    "tao_injected_per_block": {
+      "type": "number",
+      "description": "The top line of the official page: SubtensorModule.SubnetTaoInEmission at H summed over the rows, in TAO: the TAO put into the pools in block H."
     },
     "dereg_next": {
       "type": [
@@ -152,6 +144,54 @@
         },
         "sim": {
           "$ref": "#/$defs/sim"
+        },
+        "moving_price": {
+          "type": "number",
+          "description": "A flat key of the official page: observed.moving_price, TAO per alpha. Like every flat page key below: present only when its value is a number."
+        },
+        "registered_at": {
+          "type": "integer",
+          "description": "A flat key of the official page: observed.registered_at, the block the subnet was registered at."
+        },
+        "alpha_protocol": {
+          "type": "number",
+          "description": "A flat key of the official page: observed.alpha_protocol, in alpha."
+        },
+        "yield_per_day": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: observed.yield_per_day, the validator alpha of one day at the rate of block H over the alpha staked."
+        },
+        "yield_per_week": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: sim.miners_hold.50400.alpha_yield_pct, the alpha yield of the forecast's one-week run (simulated, not seven days at today's rate)."
+        },
+        "yield_per_4week": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: sim.miners_hold.201600.alpha_yield_pct, the alpha yield of the forecast's four-week run."
+        },
+        "price_drop_one_day": {
+          "type": "number",
+          "description": "A flat key of the official page, percent, positive when the price falls: sim.miners_hold.7200.price_drop_pct."
+        },
+        "price_drop_one_week": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: sim.miners_hold.50400.price_drop_pct."
+        },
+        "price_drop_four_weeks": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: sim.miners_hold.201600.price_drop_pct."
+        },
+        "net_yield_per_4week": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: sim.miners_hold.201600.net_yield_pct, the 4-week yield after the forecast price change when the miners keep their alpha."
+        },
+        "yield_per_year": {
+          "type": "number",
+          "description": "A flat key of the official page, percent: yield_per_4week times 365.25 / 28, not compounded. No run goes further than four weeks."
+        },
+        "miner_burn": {
+          "type": "number",
+          "description": "A flat key of the official page, percent from 0 to 100: SubtensorModule.MinerBurned at H."
         },
         "drain_note": {
           "anyOf": [
@@ -1230,13 +1270,38 @@
     },
     "totals": {
       "type": "object",
-      "description": "Sums at H, as the Python program writes them.",
+      "description": "Sums at H, as the Python program writes them, then this program's own raw numbers at H (the gate bar, the bar rank, the block emission), which the official page would print unlabelled at the top level.",
       "required": [
         "tao_in_total",
         "root_sell_tao_observed_rao",
-        "root_sell_tao_per_block"
+        "root_sell_tao_per_block",
+        "emission_gate_bar",
+        "emission_gate_bar_bits",
+        "emission_bar_rank",
+        "block_emission",
+        "block_emission_rao"
       ],
       "properties": {
+        "emission_gate_bar": {
+          "type": "number",
+          "description": "SubtensorModule.EmissionGateBar at H as a number: the U64F64 bits / 2^64."
+        },
+        "emission_gate_bar_bits": {
+          "$ref": "#/$defs/bits",
+          "description": "SubtensorModule.EmissionGateBar at H, U64F64 bits."
+        },
+        "emission_bar_rank": {
+          "type": "integer",
+          "description": "SubtensorModule.EmissionBarRank at H."
+        },
+        "block_emission": {
+          "type": "number",
+          "description": "The block emission at H, in TAO: block_emission_rao / 10^9."
+        },
+        "block_emission_rao": {
+          "$ref": "#/$defs/rao",
+          "description": "The block emission at H, in rao: the runtime API SubnetInfoRuntimeApi_get_block_emission at the hash of H (read in the info post)."
+        },
         "tao_in_total": {
           "type": "number",
           "description": "SubnetTAO summed over the rows, in TAO."
