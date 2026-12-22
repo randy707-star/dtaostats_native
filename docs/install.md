@@ -1,0 +1,143 @@
+# Install, run and settings
+
+Part of the [dtaostats native backend](../README.md).
+
+## Start here
+
+| | |
+|---|---|
+| Node | `host.docker.internal:9944` as a ws address (written out in step 1 of the [front page](../README.md#start-in-3-steps)): your subtensor node's RPC port on the Docker host. The container has its own network; `extra_hosts` in `docker-compose.yml` maps `host.docker.internal` to the host's gateway. The node must listen where the container reaches it, not on 127.0.0.1 only: for a subtensor node, `--rpc-external`, with port 9944 closed to the outside by your firewall. `0:9944` works: the tool tries it, then your server through `host.docker.internal`. Use your own node: it is the default. The main network's public entrypoint or archive host cannot keep up with the chain: the loop waits 2 s between posts to it, a block takes 12 or 13 posts, and it refuses after a number of reads. See **Keeping up** under [For the owners](operations.md#for-the-owners-refresh-node-use-install-logs). |
+| Port | 9944, in one place: the `NODE_URL` line of `docker-compose.yml` (that line also takes `NODE_URL` from your shell or from an `.env` file beside it, when set). It takes `host:port` or an http, https, ws or wss address. The service publishes no port. |
+| Build downloads | A first build downloads the two base images from Docker Hub (registry-1.docker.io, production.cloudfront.docker.com and auth.docker.io): `rust` (1,538 MB) and `python:3.12-slim` (120 MB), each pinned by its digest in the `Dockerfile`. The build then downloads the git dependencies from github.com (named in `Cargo.lock`) and the crates from index.crates.io and static.crates.io, cargo's default registry. |
+| Needs | A Linux host with Docker 20.10 or later (for `host-gateway`) and Compose v2. Keep about 8 GB of memory free for the build. The running service is limited to 2 GiB and used up to 146 MB in our runs. |
+| Run | `docker compose up -d --build`. Use `--build` every time, also after a `git pull`: a plain `docker compose up -d` keeps the image it built before, with the old binary and the old loop. |
+| One block | `docker compose run --rm native --block <N>` reads block N, makes the forecast from it, writes the files into `./data/block-<N>`, prints one line with the path and ends: 12.3 s in our run. A running service keeps its own files. See [One block](#one-block). |
+| Files | In `./data` beside `docker-compose.yml`, mounted at `/data`: `dtaostats-v2.json` (the new shape: per subnet the 4-week estimated yield `est_yield_w4_pct` and its price impact, no null; see [The v2 file](files.md#the-v2-file-dtaostats-v2json)), `dtaostats.json`, `dtaostats.csv` and `blocks/`. The service runs as uid 1000, gid 1000: run `sudo chown -R 1000:1000 ./data` once after the clone. |
+| After the build | The loop sends requests only to `NODE_URL`. The binary has no network code. At start the node must answer within 60 s and serve the first block, else one `ERROR STOP` line names the fix and the service exits (code 2). Later, a lost node gives one `WARN NODE_UNREACHABLE` line, retries with a backoff of at most 60 s, and one `INFO NODE_BACK` line when blocks come again. |
+| Forecast | The fast engine, both scenarios, with small steps near the start: 60 blocks for the first day, 240 up to day 12, then 1,800 (`FORECAST_STEP`). One forecast takes 11 s on 2 cores and 21 s on one core, beside the block reads, so the forecast in a block's file is 1 or 2 blocks old. Steps of 60 for the whole run, `FORECAST_STEP=60`, come closer to the exact engine and take four times as long: see [Fast and exact](forecast.md#fast-and-exact). The first file waits for the first complete forecast. |
+| Verify | `FORECAST_STEP=1 docker compose up -d` runs the exact engine instead: every block through the runtime's whole block hook. `SKIP_WASM_BUILD=1 cargo test --release --locked --test simulate_fast` checks the fast engine at step 1 against the exact engine over 720 blocks, for both scenarios: price drop within 0.05 percentage points, alpha yield within 0.001 % relative. This pins a tolerance, not bytes. |
+
+## Run it
+
+On the machine that runs your subtensor node, from a checkout of this repository:
+
+```sh
+docker compose up -d --build
+docker compose logs -f native
+```
+
+Start with `--build` every time, also after a `git pull`: a plain `docker compose up -d` starts the
+image it built before, so a newer checkout would not run. The `start` line in the log names the
+version and the binary that run (`version=`, `bin_sha12=`).
+
+The first run builds the image, and the build needs the network (the domains under Start here).
+After that the loop talks only to your node: by default its RPC port 9944 on the Docker host
+(`host.docker.internal`). Without a node on this machine, `NODE_URL` can name any full or archive node you can reach, but a
+remote node may not keep up, and the main network's public entrypoint or archive host cannot (see
+**Keeping up** under [For the owners](operations.md#for-the-owners-refresh-node-use-install-logs)).
+
+The log then shows the `start` line, the first forecast's lines, the `first file written` line
+and one line per new finalized block. From our run on 2 cores, on ten blocks of 22 December 2026 whose
+answers we had kept from a node of the main network (the node's address replaced by `<node>`):
+
+```text
+2026-12-22T15:37:03Z INFO start version=0.1.0 node=<node> spacing_s=0 spec_version=601 bin_sha12=aae7d1c381af out_dir=/data retention_blocks=7200 horizons=7200,50400,201600 sim=on forecast_parallel=auto root_sell_rule=chain-flag choices=ALPHA_OUT=chain,ALPHA_HELD=site,ALPHA_BURNED=site,ROOT_PROP=site,BURN_PCT=site,YIELD_BASE=site
+2026-12-22T15:37:03Z WARN LENDING_ACTIVE: IsShortingEnabled, IsBuyLongingEnabled, TotalPositions above 0: the forecast leaves out lending trades (shorts, longs) that this chain makes
+2026-12-22T15:37:04Z INFO block 9778815: computing the forecast before the file (FORECAST_STEP=60:7200,240:86400,1800)
+2026-12-22T15:37:16Z INFO chain settings at block 9778815, held through the forecast: price_gate=on price_gate_rank=48 flow_ranking=off recent_buying_discount=1.0 pool_tax_pct_per_year=18.0
+2026-12-22T15:37:16Z INFO block 9778815: the forecast finished in 11.8 s
+2026-12-22T15:37:16Z INFO first file written 12.581 s after start (block 9778815)
+2026-12-22T15:37:31Z INFO block=9778816 rows=139 calls=13 MB=10.493 s=0.695 read_s=0.141 compute_s=0.555 sim_age=1 meter=139/139 flags=lending_active,sim_started
+2026-12-22T15:37:41Z INFO block=9778817 rows=139 calls=12 MB=10.479 s=1.078 read_s=0.253 compute_s=0.825 sim_age=2 meter=139/139 flags=lending_active
+2026-12-22T15:37:54Z INFO block=9778818 rows=139 calls=13 MB=10.493 s=0.711 read_s=0.142 compute_s=0.569 sim_age=2 meter=139/139 flags=sim_finished,lending_active,sim_started
+```
+
+`docker compose ps` shows the service `healthy` after the first file is written. One command prints
+its state in one line:
+
+```sh
+docker compose exec native status
+```
+
+```text
+HEALTHY block 9778824, file 7 s old; forecast from block 9778822, 2 blocks old; rules of runtime 601; next-block check 139 of 139 subnets equal
+```
+
+The files are in `./data` beside `docker-compose.yml`, mounted at `/data` in the container.
+`dtaostats.json` and `dtaostats.csv` are the latest block, and `blocks/` keeps the newest 7,200
+block files (`dtaostats-<block>.json`); a block the loop skipped has no file. Each file is written
+whole under a temporary name, then renamed into place.
+
+### One block
+
+```sh
+docker compose run --rm native --block 9778824
+```
+
+This reads that one block at its own hash, makes the forecast from it and writes `dtaostats.json`,
+`dtaostats-v2.json` and `dtaostats.csv` into `./data/block-9778824`. Then it ends, 12.3 s after
+the command in our run on 8 cores. The numbers are the ones the service writes for that block. The last line
+names the file:
+
+```text
+2026-12-22T15:41:23Z INFO block 9778824 is written: /data/block-9778824/dtaostats.json (11.4 s from start)
+```
+
+It uses the image that is there: after a `git pull`, run `docker compose build` first. It never touches the
+files of a running service, so both can run side by side. The node must still hold
+the state of that block: a full node does for the newest blocks, an archive node for all. A block made by
+the rules of another runtime is refused with one line that names both, and no file is written:
+`ERROR STOP OTHER_RULES: block <N> was made by the rules of runtime <A>, this build holds the rules of
+runtime <B>`. The exit code is 0 when the file is written, 3 when the node did not give the block, 2 for a
+setting or a block this build cannot take.
+
+## Settings
+
+The loop reads these environment variables at start. Compose passes each one from the shell, or
+from an `.env` file next to `docker-compose.yml`, when it is set; an unset one takes the default
+below; so does one set to an empty value or to spaces only. A value the loop cannot use stops it at
+start with one line, `ERROR STOP BAD_SETTING: <the setting> ...`, and exit code 2. Compose's restart policy (`unless-stopped`) then starts it again, so `docker compose ps`
+shows it restarting and the line repeats until the value is fixed.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NODE_URL` | port 9944 on the Docker host (`host.docker.internal`) | The node's RPC address: `host:port`, or an http, https, ws or wss address (ws is read as http on the same port). The container has its own network: 127.0.0.1 there is the container itself, and `host.docker.internal` is the host (`extra_hosts`). The `NODE_URL` line of `docker-compose.yml` is the one place to change it. |
+| `REQUEST_SPACING` | `0` | Minimum seconds between two HTTP posts. Against the main network's public entrypoint or archive host, a lower value is raised to 2 s, with one `WARN` line. A block takes 12 or 13 posts, so there the loop needs at least 24 s a block and falls behind the chain (see **Keeping up** under [For the owners](operations.md#for-the-owners-refresh-node-use-install-logs)). |
+| `RETENTION_BLOCKS` | `7200` | Keep this many block files, the newest; older ones are removed. |
+| `HORIZONS` | `7200,50400,201600` | Forecast horizons in blocks (1 day, 1 week, 4 weeks), positive and strictly increasing. The forecast runs to the largest one, and takes each as a 32-bit block count: the start block plus the largest horizon must stay below 2^32. `yield_4wpct` needs 201600 as the last one. |
+| `OUT_DIR` | `/data` | Where every file goes, temporary files included. Under Compose keep `/data` or a folder in it: the root filesystem is read-only and only `/data` is kept. The health check reads `OUT_DIR` as given, so do not set it to spaces only. |
+| `BIN` | `/usr/local/bin/dtaostats-native-s3` | The native binary. The image and compose set `/app/bin/dtaostats-native-s3`. |
+| `SIM_CMD` | empty | Empty: the forecast, both scenarios (`tools/loop/forecast.py`). `off`: no forecast and no read for it. Any other value: that command prefix is run instead, with the arguments of one `simulate` run and `--scenario none` (for tests and checks; no `meta.forecast`). |
+| `FORECAST_STEP` | `60:7200,240:86400,1800` | The forecast's step in blocks. The default has finer steps near the start: 60 blocks up to block 7,200 of the forecast, 240 up to block 86,400, then 1,800. One number is one step for the whole run: `60` comes closer to the exact engine and takes four times as long, `1800` is the fastest we measured. `1` = the exact engine, the verify mode. The times and the errors are under [Fast and exact](forecast.md#fast-and-exact). |
+| `FORECAST_PARALLEL` | `auto` | How the forecast runs its two scenarios. `auto`: side by side when the container has 2 or more usable cores (the CPUs it may run on, capped by its CPU quota), else one after the other. `on`: always side by side. `off`: always one after the other. Any other value stops the start with one `BAD_SETTING` line. See **Side by side** under [The forecast](forecast.md#the-forecast). |
+| `ROOT_SELL_RULE` | `chain-flag` | Which root alpha the forecast's two scenarios sell at each drain. `chain-flag`: what the chain pays root, nothing while its root sell flag is off. `all`: root's alpha dividends whatever that flag. Given to the forecast only (`forecast.py --root-sell`), never to a `SIM_CMD` that is not the forecast. Any other value stops the start with one `BAD_SETTING` line. Not one of the removed `ROOT_SELL` and `MINER_SELL`. See **Root sell rule** under [The forecast](forecast.md#the-forecast). |
+| `SIM_MAX_SECONDS` | `21600` | A forecast run (both scenarios) found still going after this many seconds is stopped and counts as failed. |
+| `POLL_SECONDS` | `3` | Seconds to wait before reading the finalized head again when there was no new block; after a written block the loop reads again at once. |
+| `MAX_CALLS_PER_BLOCK` | `30` | HTTP posts allowed for one block. The default is twice the most posts one block took in our measurements (14), rounded up to the next 10. A block that needs more is skipped, with one line that names this setting, its value and the fix: a `WARN` line `<what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If only the gamma add-on read hits the cap, the block file is still written and the forecast starts without the add-on. |
+| `CATCHUP_MAX_BLOCKS` | `100` | Missed blocks up to this distance are read in order, each at its own hash; further behind, the loop jumps to the head with one `WARN`. 0 and 1 always jump. |
+| `BATCH_REQUESTS` | `32` | At most this many JSON-RPC requests in one storage post or key-page post. The block-information post is always one post: 11 requests with today's item list (6 fixed reads, the Lending read and the first key page of each of the 4 paged maps), 12 when it also asks for the next block's hash. |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARN` or `ERROR`. |
+| `MAX_BLOCKS` | `0` | Stop after this many block files; 0 = no limit. Under Compose the restart policy starts the loop again, so this is for runs by hand. |
+| `MAX_CALLS` | `0` | A cap on the HTTP posts of the whole run; the loop stops before passing it (exit code 4). 0 = no limit. Under Compose the restart policy starts the loop again, so this is for runs by hand. |
+
+`--block N` is an option of the loop, not a variable: that one block, then the end (see
+[One block](#one-block)). Run by hand (`python3 tools/loop/loop.py`), `--max-blocks`, `--max-calls` and
+`--no-sim` win over the environment. `CARGO_JOBS`, set in the shell, limits the parallel compile jobs of the build.
+
+The loop also reads the six model settings `ALPHA_OUT`, `ALPHA_HELD`, `ALPHA_BURNED`,
+`ROOT_PROP`, `BURN_PCT` and `YIELD_BASE`, described above. Compose passes them the same way. Run
+by hand, the options `--alpha-out` to `--yield-base` win over the environment. `ROOT_SELL` and
+`MINER_SELL` are no longer read: set, they stop the start (see
+[The six model settings](forecast.md#the-six-model-settings)).
+
+## Dependencies
+
+The binary links subtensor (no patches inside it). Its Substrate crates come from subtensor's own
+repo at its `v601` tag, with the `[patch]` entries of subtensor's
+`Cargo.toml` that our graph uses; `Cargo.lock` pins every package. Beyond subtensor's crates,
+`Cargo.toml` names 6 crates: `parity-scale-codec`,
+`scale-info`, `substrate-fixed`, `serde_json`, `hex` and `log`. The loop adds 0 packages. The
+Dockerfile fetches the locked crates in its only download step, builds offline and copies the
+binary into a Python image. Both base images are pinned by digest. The loop and its health check use
+only the Python standard library; the image adds to the Python base image only the user
+`dtaostats` (uid 1000, gid 1000), the binary and the loop's own files.

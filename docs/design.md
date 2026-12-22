@@ -217,4 +217,4 @@ with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `git p
 
 `dtaostats-v2.json` carries no stale mark: a kept v2 file shows its age by its `block` and `time`.
 
-For the release procedure, see [Update for new chain logic](../README.md#update-for-new-chain-logic).
+For the release procedure, see [Update for new chain logic](upgrade.md#update-for-new-chain-logic).
