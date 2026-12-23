@@ -137,5 +137,6 @@ series over many blocks can jump at the block of an update. `meta.version` tells
 
 The files of version `0.1.0` have `price` as the plain ratio of the two reserves, `burnpct` with one fixed
 miner share for every subnet (59 of the 139 set their own; on 18 of them the column was wrong, by up to
-0.17), and yields that divide every payout by the alpha staked at the start block. From `0.2.0` on they
-are as [The files and their keys](files.md) says.
+0.17), yields that divide every payout by the alpha staked at the start block, and price drops in which
+root also sells the validators' share of its payouts. From `0.2.0` on they are as
+[The files and their keys](files.md) says.

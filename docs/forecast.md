@@ -10,13 +10,14 @@ has 2 or more usable cores, else one after the other (`FORECAST_PARALLEL`, under
 
 | In the file | `simulate` scenario | Sales at each epoch drain |
 |---|---|---|
-| `sim.miners_hold` | `--scenario root` | Root sells every dividend the chain pays it into the subnet's pool, fee-free, as the root claim sells. Validators and miners keep their alpha. |
+| `sim.miners_hold` | `--scenario root` | Root sells every dividend the chain gives its stakers into the subnet's pool, fee-free, as the root claim sells. Validators and miners keep their alpha, the validators' share of root's payouts included. |
 | `sim.miners_sell` | `--scenario root-miner` | Root sells as above. Then the miners' held alpha is sold as `remove_stake` sells it: one swap with the swap fee, per subnet and drain. Validators keep their alpha. |
 
 In both scenarios the validators keep setting weights: no validator goes inactive (see the activity cutoff
 under [What is in the file](files.md#what-is-in-the-file)).
 
-**The sale model.** Root's lot is sold fee-free, in chunks, at the drain that credits it (rule 13 under
+**The sale model.** Root's lot is root's payout less what validators keep of it (see
+[Why our numbers differ](files.md#why-our-numbers-differ)). It is sold fee-free, in chunks, at the drain that credits it (rule 13 under
 [Default projection](#default-projection)). In `miners_sell` the miners' lot follows as one swap with
 the swap fee per subnet and drain, after the withheld share is recycled or burned (rule 11). In the
 4-week runs from block 9,778,360 every lot was sold: none was carried to a later drain.
@@ -73,9 +74,11 @@ them at the start and again whenever one has changed. On 22 December 2026, at bl
   names, and the step plan when there is one, joined by commas>` (the same in every row, file and CSV
   line of one run), `base_block` (= `meta.sim_block`), `step_k` (the step at the end of the run),
   `mode` (`fast` or `exact`), `seconds` (wall time of the run, both scenarios), `scenarios` and
-  `horizons`. Three optional keys follow: `root_sell_rule` (`all` or `chain-flag`: the
-  `ROOT_SELL_RULE` both scenarios sold by), `chain_settings` (the settings above, as they were at
-  `base_block`) and `step_plan` (`FORECAST_STEP`, when it has finer steps near the start).
+  `horizons`. Four optional keys follow: `root_sell_rule` (`all` or `chain-flag`: the
+  `ROOT_SELL_RULE` both scenarios sold by), `validators_keep_pct` (what validators keep of root's
+  payouts as stake, in percent over all subnets; 0 when the chain has no such payout on record, and
+  root sells its whole payout), `chain_settings` (the settings above, as they were at `base_block`) and
+  `step_plan` (`FORECAST_STEP`, when it has finer steps near the start).
 - **Yield after the price change.** The last horizon of each scenario adds one key:
   `net_yield_pct` in `miners_hold`, `est_yield_pct` in `miners_sell`, each
   `(100 + alpha_yield_pct) x (1 - price_drop_pct / 100) - 100` with the cell's own two numbers. So
@@ -221,8 +224,8 @@ and the corrections on, as the loop runs it:
 
 1. Every value names its phase: start prices are read on the starting state before any block runs,
    a horizon's prices after that block's (or step's) chain code and the forecast's own writes.
-2. The only sales are the scenario's: root's bucket at each drain, and under `miners_sell` the
-   miners' held alpha after it. Validators keep their alpha.
+2. The only sales are the scenario's: root's bucket at each drain, less what validators keep of it, and
+   under `miners_sell` the miners' held alpha after it. Validators keep their alpha.
 3. The exact engine names a fixed stand-in block author (one Aura authority, a public key with no
    secret), which receives the block author's fees, the author's share of the miner sale's alpha
    fee included (sold for TAO). The fast engine starts no block, so it has no author: that share is
@@ -258,7 +261,8 @@ is):
     one before this drain: its start-block value until the subnet's first drain.
 12. The miner burned ratio is then written as the chain's drain writes it: the withheld share over
     the server bucket, rounded down (0 for an empty bucket).
-13. The root bucket is sold into the subnet's pool, fee-free, at the swap's minimum price, in
+13. What validators keep of the root bucket stays outstanding, as their stake: the part they kept of the
+    subnet's last root payout before the start block. The rest is sold into the subnet's pool, fee-free, at the swap's minimum price, in
     chunks of at most 1000 x the pool's alpha reserve on a dynamic subnet; the TAO goes to the root subnet's reserves.
     A `ReservesTooLow` failure writes the lot off (burned); any other failure carries it to the next
     drain.

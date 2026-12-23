@@ -509,6 +509,7 @@ def forecast_meta(sim, horizons):
     """meta.forecast (the shared format) of a carried forecast result, else None: run_id =
     "<base block>-<step>-<the first 12 hex of sha256 of the scenario names joined by commas>", and last,
     only when the result names them, root_sell_rule (ROOT_SELL_RULE, the rule both scenarios sold by),
+    validators_keep_pct (what validators keep, as stake, of the payouts root sells),
     chain_settings (the chain's switches at base_block, held through the forecast) and step_plan
     (FORECAST_STEP with finer steps near the start; it then joins the names in the run_id's hash)."""
     fc = (sim or {}).get("forecast")
@@ -520,6 +521,8 @@ def forecast_meta(sim, horizons):
            "seconds": float(sim["sim_s"]), "scenarios": names, "horizons": list(horizons)}
     if fc.get("root_sell_rule") is not None:
         out["root_sell_rule"] = fc["root_sell_rule"]
+    if fc.get("validators_keep_pct") is not None:
+        out["validators_keep_pct"] = fc["validators_keep_pct"]
     if fc.get("chain_settings") is not None:
         out["chain_settings"] = dict(fc["chain_settings"])
     if plan:

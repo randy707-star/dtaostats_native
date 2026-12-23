@@ -27,8 +27,9 @@
 //!    engine's drain with its corrections: the validator pending is drained into nobody (it stays
 //!    outstanding) and recorded for the yield, except on a root-only subnet (4b, below), where it
 //!    is recycled and 0 is recorded; the miner share withheld by MinerBurned is recycled
-//!    or burned and MinerBurned is written from it; root's alpha is sold (root, root-miner) or held
-//!    (none); in root-miner the miners' held alpha is sold after root's sale; the owner cut is paid
+//!    or burned and MinerBurned is written from it; root's alpha is held (none), or sold (root,
+//!    root-miner) less what validators keep of it, which stays outstanding as their stake (sim.rs
+//!    RootPart); in root-miner the miners' held alpha is sold after root's sale; the owner cut is paid
 //!    out (it stays outstanding); the pending gamma alpha is converted as mint_gamma_emission
 //!    converts it (sold on d's pool, the TAO buys and burns the target's alpha). The schedule then
 //!    moves as the chain moves it: LastEpochBlock
@@ -103,7 +104,7 @@ fn root_alpha_to(d: NetUid, x: u64, flag: bool, keep: bool) -> bool {
 
 /// Root's part of one block's validator slot (emission::root_part) with subnet d's alpha issuance taken
 /// `ahead` below its current value. SubnetAlphaOut is lowered for the read and put back.
-fn root_part_behind(d: NetUid, alpha_out: U96F32, slot: u64, ahead: u64) -> u64 {
+pub(super) fn root_part_behind(d: NetUid, alpha_out: U96F32, slot: u64, ahead: u64) -> u64 {
     use pallet_subtensor::SubnetAlphaOut;
     let now = SubnetAlphaOut::<Runtime>::get(d);
     SubnetAlphaOut::<Runtime>::insert(d, AlphaBalance::from(alpha_u64(now).saturating_sub(ahead)));
@@ -171,6 +172,8 @@ struct Fast {
     root_sold_rao: u128,
     root_sold_tao_rao: u128,
     root_written_off_rao: u128,
+    /// Root alpha that validators kept as stake.
+    root_kept_rao: u128,
     root_carried: u64,
     miner_sold: u64,
     miner_sold_rao: u128,
@@ -359,10 +362,12 @@ impl FastRun<'_> {
             self.f.server_held_rao += kept;
         }
 
-        // Root: sold at the drain (root, root-miner), else held.
+        // Root: sold at the drain (root, root-miner) but for what validators keep of it as stake, else held.
         let r = u128::from(take(PendingRootAlphaDivs::<Runtime>::take(d)));
         if self.a.scenario.root_sells() {
-            let lot = r + self.unsold_r.remove(&n).unwrap_or(0);
+            let stays = self.p.root_parts.kept(n, r);
+            self.f.root_kept_rao += stays;
+            let lot = r - stays + self.unsold_r.remove(&n).unwrap_or(0);
             if lot > 0 {
                 let lot64 = u64::try_from(lot).unwrap_or(u64::MAX);
                 let terminal: sp_runtime::DispatchError = pallet_subtensor_swap::Error::<Runtime>::ReservesTooLow.into();
@@ -612,6 +617,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
         "sim_s": (sim_s * 1000.0).round() / 1000.0,
         "scenario": a.scenario.name(),
         "root_sell_rule": root_sell_rule(a),
+        "validators_keep_pct": a.scenario.root_sells().then(|| p.root_parts.kept_pct()),
         "engine": "fast",
         "step_k": a.step,
         "step_plan": a.step_plan(),
@@ -638,6 +644,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
             "root_alpha_sold": f.root_sold_rao.to_string(),
             "root_tao_received": f.root_sold_tao_rao.to_string(),
             "root_alpha_written_off": f.root_written_off_rao.to_string(),
+            "root_alpha_kept_by_validators": f.root_kept_rao.to_string(),
             "root_lots_carried": f.root_carried,
             "miner_lots_sold": f.miner_sold,
             "miner_alpha_sold": f.miner_sold_rao.to_string(),

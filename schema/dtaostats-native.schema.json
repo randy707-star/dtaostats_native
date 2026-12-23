@@ -923,6 +923,10 @@
               ],
               "description": "ROOT_SELL_RULE: the root alpha both scenarios sold at each drain. chain-flag (the default): every dividend the chain pays root; it pays none while its root sell flag is off. all: root's alpha whatever the flag. Optional: absent when the carried forecast names no rule (a file from before this key, or a SIM_CMD that runs forecast.py with no --root-sell)."
             },
+            "validators_keep_pct": {
+              "type": "number",
+              "description": "What validators keep of root's payouts, in percent of all subnets' last payouts together: it stays staked in the forecast, and root sells the rest. Each subnet uses the part of its own last payout. 0 = the chain had no root payout on record at base_block, so root sells its whole payout. Optional: absent when the carried forecast names none (a file from before this key)."
+            },
             "chain_settings": {
               "type": "object",
               "required": [

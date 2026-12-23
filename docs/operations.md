@@ -125,6 +125,7 @@ on the missing file. A runtime upgrade of the chain is not one of them: see the 
 | The binary gives no usable `version` answer | One `ERROR`; it asks again at every poll and logs one `INFO` line when the binary answers. |
 | The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
 | Reading a block needs more HTTP posts than `MAX_CALLS_PER_BLOCK` | Not stale: that block is skipped, with one `WARN <what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If every block needs more, no file is written, and the health check fails on the file's age (300 s). Raise `MAX_CALLS_PER_BLOCK` (see **Settings**, which also gives the gamma add-on case). |
+| A forecast finds no root payout on record at its start block, so what validators keep of one is not known | Not stale: root sells its whole payout in that forecast. `meta.forecast.validators_keep_pct` is 0, the status line says it, and there is one `WARN ROOT_PAYOUTS_MISSING` line with the reason. Nothing to do when the chain has paid root nothing for a while (its root sell flag is off): it ends with the next payouts, within about 72 minutes, with one `INFO` line. If it stays while the chain pays root, a new release may have moved that record: `git pull`, then `docker compose up -d --build`. |
 | The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (first block B); output continues with the spec M rules; fix: the image is older than this kit or the chain moved: git pull, then docker compose up -d --build` (not a stop; again only when the node's spec changes); every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, the block since when) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
 
 A stop signal (`docker compose stop`) ends the loop between two blocks. The block being read is finished
@@ -169,10 +170,11 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - Yields count aggregate drains: individual validator payouts, changes in activity and user trades
   can make a realized return differ. The miners' sale is one lot per subnet and drain, not one per
   miner.
-- Root's dividends are sold whole: the part that the validators keep, about 8.4 %, is not taken off
-  first (see [Why our numbers differ](files.md#why-our-numbers-differ)).
+- What validators keep of root's payouts is the part they kept of each subnet's last one, held for the
+  whole forecast (see [Why our numbers differ](files.md#why-our-numbers-differ)). A validator that
+  changes its take, or a new child key, shows in the first forecast after the subnet's next payout.
 - Every positive root drain in the forecast goes to the root bucket (correction 10 undoes the
-  epoch's recycle), and is then sold. The chain recycles a subnet's root share when no root earner
+  epoch's recycle), and is then sold, less what validators keep. The chain recycles a subnet's root share when no root earner
   qualifies (`coinbase/run_coinbase.rs`, `distribute_emission`); the forecast has no rule for a subnet that
   really has none. That is future work.
 - The loop's seed does not read the basket queue, so a forecast starts with it empty; the basket
@@ -195,7 +197,6 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 ## Next steps
 
 - A backtest: forecasts from past blocks compared with what the chain did next.
-- The validators' take from root's dividends, read from the chain.
 - A consensus branch in the fast engine (the chain's non-Yuma epoch rules) and the per-block epoch
   cap.
 - Lending positions in the forecast.

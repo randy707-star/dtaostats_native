@@ -55,9 +55,10 @@
 //!      most 1000 x SubnetAlphaIn on a dynamic subnet; the TAO moves from the subnet account to
 //!      the root subnet account (transfer_tao_from_subnet), the protocol outflow is recorded
 //!      (record_protocol_outflow) and so is the credited flow (flow_out), SubnetRootSellTao grows, and the root reserves are credited
-//!      (SubnetTAO, SubnetAlphaOut and TotalStake of root, as credit_root_reserves). The whole
-//!      bucket is sold, with no validator take and no per-hotkey root stake, as the Python program's root
-//!      mode does. A terminal-liquidity failure (ReservesTooLow) writes the lot off with
+//!      (SubnetTAO, SubnetAlphaOut and TotalStake of root, as credit_root_reserves). What
+//!      validators keep of the bucket (RootPart) is not sold: it stays outstanding, as the stake
+//!      the chain pays it as. The rest is sold with no per-hotkey root stake.
+//!      A terminal-liquidity failure (ReservesTooLow) writes the lot off with
 //!      burn_subnet_alpha; any other failure rolls the sale back and carries the lot to the
 //!      subnet's next drain.
 //!    - root flag-off recycle undo (`--root-sell all`, the default, in the root and root-miner
@@ -191,8 +192,9 @@ pub(crate) fn root_sell_rule(a: &SimArgs) -> Option<&'static str> {
 }
 
 /// `--scenario`: none (the default: root dividends held), root-basket (root dividends paid into
-/// the validators' baskets by the runtime, with one assumed split), root (root dividends sold into
-/// the subnet's pool at each drain, as the root claim sells; the miners keep their alpha) or
+/// the validators' baskets by the runtime, with one assumed split), root (root dividends, less what
+/// validators keep of them, sold into the subnet's pool at each drain, as the root claim sells; the
+/// miners keep their alpha) or
 /// root-miner (root sells as in root, and the miners sell their server alpha at each drain). In
 /// root and root-miner, `--root-sell` says which root alpha is sold: all of it (the default) or
 /// only what the chain queued while its root sell flag was on (chain-flag); see RootSell.
@@ -651,16 +653,17 @@ fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario, root_sell:
                     "root basket (the one assumption of this scenario): at a drain, the runtime's own distribute_dividends_and_incentives pays the root alpha, split over the hotkeys of RootAlphaDividendsPerSubnet at the start block in fixed proportions of each recorded amount grossed up by the hotkey's take (the chain derives the split from each epoch); each take is staked, the rest is queued for the validator's basket and the chain's flush deposits it; a subnet with no record at the start block keeps its root alpha held"
                 }
                 Scenario::Root => {
-                    "root sell: at each drain the whole root bucket (no validator take), with any lot carried from the subnet's earlier drain, is sold into that subnet's pool as the root claim sells basket alpha: the runtime's swap_alpha_for_tao, fee-free, at the swap's minimum price, in chunks of at most 1000 x SubnetAlphaIn; the TAO goes to the root subnet account and root reserves, with no per-hotkey root stake; a ReservesTooLow failure writes the lot off (burned), any other failure carries it to the next drain"
+                    "root sell: at each drain the root bucket, less what validators keep of it, with any lot carried from the subnet's earlier drain, is sold into that subnet's pool as the root claim sells basket alpha: the runtime's swap_alpha_for_tao, fee-free, at the swap's minimum price, in chunks of at most 1000 x SubnetAlphaIn; the TAO goes to the root subnet account and root reserves, with no per-hotkey root stake; a ReservesTooLow failure writes the lot off (burned), any other failure carries it to the next drain"
                 }
                 Scenario::RootMiner => {
-                    "root and miner sell: root sells as in the root scenario (the whole root bucket and any carried lot, fee-free, at the swap's minimum price, in chunks of at most 1000 x SubnetAlphaIn, the TAO to the root subnet account; a ReservesTooLow failure writes the lot off, any other failure carries it); then, at the same drain, the miners' server alpha that is held (the server bucket less the withheld share), with any lot carried from the subnet's earlier drain, is sold into that subnet's pool as remove_stake sells it: one swap with the swap fee, at the swap's minimum price; the TAO leaves the subnet to a stand-in miner account (32 bytes of 8, no secret) and is recorded as a TAO outflow; the block author's share of the alpha fee is burned, as the chain burns it when a block has no author (a forecast block has none); alpha the price limit leaves unsold, and any lot whose sale fails, is carried to the next drain"
+                    "root and miner sell: root sells as in the root scenario (the root bucket less what validators keep of it and any carried lot, fee-free, at the swap's minimum price, in chunks of at most 1000 x SubnetAlphaIn, the TAO to the root subnet account; a ReservesTooLow failure writes the lot off, any other failure carries it); then, at the same drain, the miners' server alpha that is held (the server bucket less the withheld share), with any lot carried from the subnet's earlier drain, is sold into that subnet's pool as remove_stake sells it: one swap with the swap fee, at the swap's minimum price; the TAO leaves the subnet to a stand-in miner account (32 bytes of 8, no secret) and is recorded as a TAO outflow; the block author's share of the alpha fee is burned, as the chain burns it when a block has no author (a forecast block has none); alpha the price limit leaves unsold, and any lot whose sale fails, is carried to the next drain"
                 }
             },
             "after a drain correction the stored root proportion is recomputed from the corrected alpha outstanding",
             "validator alpha drained by the empty-neuron epoch stays outstanding, as real stake would",
         ]);
         if scenario.root_sells() {
+            a.push("validators keep a part of each root payout, and it stays staked: each one's own take of its root dividend, and the take of a child key that validates for another owner. The part is that of the subnet's last payout before the start block: what root's stakers got of it (RootAlphaDividendsPerSubnet), over what the chain had set aside for root in that epoch, by its own rule. A subnet with no such payout on record takes the part of all of them together; with none on record at all validators keep nothing and root sells its whole payout (validators_keep_pct 0)");
             a.push(match root_sell {
                 RootSell::All => "root's alpha is sold whatever the chain's root sell flag: in a block with the flag off, the chain's recycle of it is undone and it joins the root bucket (--root-sell all, the default); the owner change by conviction reads SubnetAlphaOut in the epoch phase, before this undo, so in a flag-off drain block it sees that block's root alpha less (it matters only at a conviction threshold)",
                 RootSell::ChainFlag => "root's alpha is sold only while the chain's root sell flag is on; with the flag off the chain recycles it, as on chain (--root-sell chain-flag)",
@@ -704,6 +707,8 @@ struct Corr {
     root_sold_rao: u128,
     root_sold_tao_rao: u128,
     root_written_off_rao: u128,
+    /// Root alpha that validators kept as stake (root and root-miner).
+    root_kept_rao: u128,
     miner_sold: u64,
     miner_carried: u64,
     miner_sold_rao: u128,
@@ -975,6 +980,84 @@ fn spot_prices(netuids: &[u16]) -> BTreeMap<u16, f64> {
         .collect()
 }
 
+/// One root payout of a subnet: of the `aside` rao the chain had set aside for root over the epoch
+/// (PendingRootAlphaDivs), root's stakers got `got`, the sum of RootAlphaDividendsPerSubnet. Validators
+/// kept the rest as stake: each one its own take of its root dividend (Delegates), and a child key that
+/// validates for a parent of another owner its take of that parent's part (run_coinbase.rs
+/// distribute_dividends_and_incentives, split_parent_child_dividends). The forecast divides every later
+/// payout of the subnet in the same proportion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RootPart {
+    got: u128,
+    aside: u128,
+}
+
+impl RootPart {
+    /// What validators keep of a root payout of x rao, rounded down as the chain rounds a take.
+    fn kept(self, x: u128) -> u128 {
+        (x * self.aside.saturating_sub(self.got)).checked_div(self.aside).unwrap_or(0)
+    }
+}
+
+/// How far a payout's two amounts may miss the chain's own limits before root_parts leaves it out. On 90
+/// payouts whose set-aside amount is known the computed one was at most 0.00016 off.
+const ROOT_PART_SLACK: f64 = 0.002;
+
+/// The last root payout before the start block: of each subnet that has one on record, and of all of them
+/// together.
+#[derive(Default)]
+struct RootParts {
+    per: BTreeMap<u16, RootPart>,
+    all: RootPart,
+}
+
+impl RootParts {
+    /// What validators keep, as stake, of a root payout of x rao on subnet n: the part they kept of its last
+    /// one; on a subnet without one, the part of all of them together; with none on record, nothing.
+    fn kept(&self, n: u16, x: u128) -> u128 {
+        self.per.get(&n).unwrap_or(&self.all).kept(x)
+    }
+
+    /// meta.validators_keep_pct: what validators kept of all these payouts together, in percent; 0 with
+    /// none on record.
+    fn kept_pct(&self) -> f64 {
+        if self.all.aside == 0 { 0.0 } else { 100.0 * self.all.kept(self.all.aside) as f64 / self.all.aside as f64 }
+    }
+}
+
+/// The last root payouts, from the state at the start block b0. The chain stores what root's stakers
+/// got, not what had been set aside. That is root's part of one block by the chain's own rule, at the
+/// alpha issuance of the middle of that epoch, times the epoch's blocks (one tempo).
+/// Left out: a subnet with no payout on record, and one whose two amounts do not belong to one whole
+/// epoch at these settings, because root got more than was set aside, or less than the chain's highest
+/// takes leave it (its first epoch; a tempo or an emission split set since; root not paid for a part of it).
+fn root_parts(netuids: &[u16], b0: u64) -> RootParts {
+    use pallet_subtensor::{LastMechansimStepBlock, RootAlphaDividendsPerSubnet};
+    let block = U96F32::saturating_from_num(SubtensorModule::calculate_block_emission().map(u64::from).unwrap_or(0));
+    let (_, alpha_in, alpha_out, _) = SubtensorModule::get_subnet_terms(&crate::emission::view().emissions(block));
+    let left = |take: u16| 1.0 - f64::from(take) / f64::from(u16::MAX);
+    let least = left(SubtensorModule::get_max_delegate_take()) * left(SubtensorModule::get_max_childkey_take());
+    let mut out = RootParts::default();
+    for &n in netuids {
+        let d = NetUid::from(n);
+        let got: u128 = RootAlphaDividendsPerSubnet::<Runtime>::iter_prefix_values(d).map(|a| u128::from(alpha_u64(a))).sum();
+        let Some(per_block) = alpha_out.get(&d).copied().filter(|_| got > 0) else { continue };
+        let slots = crate::emission::alpha_slots(d, per_block);
+        // In a block the issuance grows by the alpha minted out, less the part recycled, and the pool's alpha in.
+        let pool = alpha_in.get(&d).map_or(0, |x| x.saturating_to_num::<u64>());
+        let grows = slots.iter().fold(pool, |t, x| t.saturating_add(*x)).saturating_sub(slots[1]);
+        let tempo = u64::from(SubtensorModule::get_tempo(d)).max(1);
+        let since = b0.saturating_sub(LastMechansimStepBlock::<Runtime>::get(d));
+        let behind = u64::try_from(u128::from(grows) * u128::from(2 * since + tempo - 1) / 2).unwrap_or(u64::MAX);
+        let aside = u128::from(ff::root_part_behind(d, per_block, slots[3], behind)) * u128::from(tempo);
+        if (least - ROOT_PART_SLACK..=1.0 + ROOT_PART_SLACK).contains(&(got as f64 / aside as f64)) {
+            out.per.insert(n, RootPart { got, aside });
+            out.all = RootPart { got: out.all.got + got, aside: out.all.aside + aside };
+        }
+    }
+    out
+}
+
 /// The values a run takes from B (read on the seeded state, before any step).
 struct AtB {
     settings: Value,
@@ -984,10 +1067,11 @@ struct AtB {
     feed: Option<Feed>,
     open_server: BTreeMap<u16, u64>,
     open_root: BTreeMap<u16, u64>,
+    root_parts: RootParts,
     block_number: u32,
 }
 
-fn read_at_b(netuids: &[u16]) -> AtB {
+fn read_at_b(netuids: &[u16], root_sells: bool) -> AtB {
     let emit = crate::emit_set();
     let prices = spot_prices(&emit);
     let feed = pallet_subtensor::TaoUsdPrice::<Runtime>::get().map(|s| Feed { accepted: s.accepted, feed: s.feed, fed_at: s.fed_at });
@@ -1000,6 +1084,7 @@ fn read_at_b(netuids: &[u16]) -> AtB {
         feed,
         open_server: pend(pallet_subtensor::PendingServerEmission::<Runtime>::get),
         open_root: pend(pallet_subtensor::PendingRootAlphaDivs::<Runtime>::get),
+        root_parts: if root_sells { root_parts(netuids, u64::from(System::block_number())) } else { RootParts::default() },
         block_number: System::block_number(),
     }
 }
@@ -1040,6 +1125,8 @@ struct Plan {
     root_split: BTreeMap<u16, Vec<([u8; 32], u64)>>,
     /// The hotkeys of that record and of PendingBasketDeposits at B (the basket counters).
     basket_hot: Vec<[u8; 32]>,
+    /// The last root payouts (root_parts); empty in a scenario where root sells nothing.
+    root_parts: RootParts,
 }
 
 fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) -> Plan {
@@ -1162,6 +1249,7 @@ fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) 
         paged_notes,
         root_split,
         basket_hot,
+        root_parts: at.root_parts,
     }
 }
 
@@ -1190,8 +1278,9 @@ struct Run<'a> {
     held_r: BTreeMap<u16, u128>,
     /// root-basket: the root bucket paid through the runtime's payout, per subnet.
     basket_r: BTreeMap<u16, u128>,
-    /// root: the root alpha sold, written off, and carried unsold to the next drain, per subnet;
-    /// and the carried sales' errors by name.
+    /// root: the root alpha that validators kept, sold, written off, and carried unsold to the next drain,
+    /// per subnet; and the carried sales' errors by name.
+    kept_r: BTreeMap<u16, u128>,
     sold_r: BTreeMap<u16, u128>,
     written_r: BTreeMap<u16, u128>,
     unsold_r: BTreeMap<u16, u128>,
@@ -1254,6 +1343,7 @@ impl Run<'_> {
         m.insert("sim_s".into(), json!((self.t_all.elapsed().as_secs_f64() * 1000.0).round() / 1000.0));
         m.insert("scenario".into(), json!(self.a.scenario.name()));
         m.insert("root_sell_rule".into(), json!(root_sell_rule(self.a)));
+        m.insert("validators_keep_pct".into(), json!(self.a.scenario.root_sells().then(|| self.p.root_parts.kept_pct())));
         m.insert("oracle".into(), json!(if self.a.oracle == Oracle::Maintained { "maintained" } else { "frozen" }));
         m.insert("corrections_enabled".into(), json!(self.a.corrections));
         m.insert("corrections".into(), self.corr.counts());
@@ -1278,6 +1368,7 @@ impl Run<'_> {
                 "root_sell".into(),
                 json!({
                     "alpha_into_buckets": into_buckets.to_string(),
+                    "alpha_kept_by_validators": self.corr.root_kept_rao.to_string(),
                     "lots_sold": self.corr.root_sold,
                     "alpha_sold": self.corr.root_sold_rao.to_string(),
                     "tao_received": self.corr.root_sold_tao_rao.to_string(),
@@ -1797,10 +1888,14 @@ impl Run<'_> {
         self.corr.split += 1;
         bc[3] += 1;
 
-        // Root sell (--scenario root and root-miner): the bucket and any carried lot sold as the
-        // root claim sells.
+        // Root sell (--scenario root and root-miner): what validators keep of the bucket stays outstanding, as
+        // their stake; the rest and any carried lot are sold as the root claim sells.
         if self.a.scenario.root_sells() {
-            let lot = self.root_bucket.remove(&d).unwrap_or(0) + self.unsold_r.remove(&d).unwrap_or(0);
+            let rb = self.root_bucket.remove(&d).unwrap_or(0);
+            let stays = self.p.root_parts.kept(d, rb);
+            *self.kept_r.entry(d).or_default() += stays;
+            self.corr.root_kept_rao += stays;
+            let lot = rb - stays + self.unsold_r.remove(&d).unwrap_or(0);
             if lot > 0 {
                 let lot64 = u64::try_from(lot).unwrap_or(u64::MAX);
                 let terminal: sp_runtime::DispatchError = pallet_subtensor_swap::Error::<Runtime>::ReservesTooLow.into();
@@ -1981,7 +2076,7 @@ pub fn cmd_simulate(argv: &[String]) {
     let mut ext = crate::build_flat(&storage);
     let netuids: Vec<u16> = seed.netuids.clone();
     let non_root: Vec<u16> = netuids.iter().copied().filter(|n| *n != 0).collect();
-    let at = ext.execute_with(|| read_at_b(&non_root));
+    let at = ext.execute_with(|| read_at_b(&non_root, a.scenario.root_sells()));
     let p = plan(&a, &seed, &decls, at, &log_path);
     let b0 = p.b0;
     println!(
@@ -1995,6 +2090,14 @@ pub fn cmd_simulate(argv: &[String]) {
         shas[0]
     );
     println!("{}", p.settings_line);
+    if a.scenario.root_sells() {
+        let x = &p.root_parts;
+        if x.per.is_empty() {
+            println!("WARN root payouts on record: none, so what validators keep is not known: root sells its whole payout");
+        } else {
+            println!("INFO root payouts on record: {} of {} subnets; validators keep {:.4} % of them as stake, root sells the rest", x.per.len(), p.emit.len(), x.kept_pct());
+        }
+    }
     println!("INFO queues at start {} flag={}", p.queues, p.queue_flag);
     for n in &p.paged_notes {
         debug(n);
@@ -2072,6 +2175,7 @@ pub fn cmd_simulate(argv: &[String]) {
         held_s: BTreeMap::new(),
         held_r: BTreeMap::new(),
         basket_r: BTreeMap::new(),
+        kept_r: BTreeMap::new(),
         sold_r: BTreeMap::new(),
         written_r: BTreeMap::new(),
         unsold_r: BTreeMap::new(),
@@ -2378,8 +2482,8 @@ impl Run<'_> {
                 if g(&self.held_s) + g(&self.miner_x) + g(&self.sold_s) + g(&self.unsold_s) + g(&self.server_bucket) != g(&self.inflow_s) {
                     self.chk.error(format!("netuid {n}: server held + withheld + sold + carried + in the bucket != the bucket inflows"));
                 }
-                if g(&self.held_r) + g(&self.basket_r) + g(&self.sold_r) + g(&self.written_r) + g(&self.unsold_r) + g(&self.root_bucket) != g(&self.inflow_r) {
-                    self.chk.error(format!("netuid {n}: root held + paid to baskets + sold + written off + carried + in the bucket != the bucket inflows"));
+                if g(&self.held_r) + g(&self.basket_r) + g(&self.kept_r) + g(&self.sold_r) + g(&self.written_r) + g(&self.unsold_r) + g(&self.root_bucket) != g(&self.inflow_r) {
+                    self.chk.error(format!("netuid {n}: root held + paid to baskets + kept by validators + sold + written off + carried + in the bucket != the bucket inflows"));
                 }
             }
         }
@@ -2635,6 +2739,99 @@ mod tests {
             let before = sp_io::storage::root(sp_core::storage::StateVersion::V1);
             assert!(root_sell(NetUid::from(60_000u16), x).is_err());
             assert_eq!(sp_io::storage::root(sp_core::storage::StateVersion::V1), before);
+        });
+    }
+
+    fn account(b: u8) -> sp_runtime::AccountId32 {
+        sp_runtime::AccountId32::new([b; 32])
+    }
+
+    /// What root's stakers got of the last payout on subnet d, as the chain recorded it.
+    fn root_got(d: NetUid) -> u128 {
+        pallet_subtensor::RootAlphaDividendsPerSubnet::<Runtime>::iter_prefix_values(d).map(|a| u128::from(alpha_u64(a))).sum()
+    }
+
+    /// What validators keep, against the chain's own payout: 1,000,000,000 rao of root dividend through each of
+    /// three validators, whose own takes are 0, the usual 9 % (5,898 of 65,535) and the highest, 18 %
+    /// (11,796 of 65,535). By hand 0 + 89,997,711 + 179,995,422 = 269,993,133 rao stay with them.
+    #[test]
+    fn validators_keep_their_own_takes_of_a_root_payout() {
+        use pallet_subtensor::{Delegates, Owner};
+        sp_io::TestExternalities::default().execute_with(|| {
+            let d = NetUid::from(7);
+            let mut divs = BTreeMap::new();
+            for (h, take) in [(1u8, 0u16), (2, 5_898), (3, 11_796)] {
+                Owner::<Runtime>::insert(account(h), account(h + 10));
+                Delegates::<Runtime>::insert(account(h), sp_runtime::PerU16::from_parts(take));
+                divs.insert(account(h), U96F32::saturating_from_num(1_000_000_000u64));
+            }
+            SubtensorModule::distribute_dividends_and_incentives(d, AlphaBalance::from(0u64), BTreeMap::new(), BTreeMap::new(), divs);
+            let staked = [1u8, 2, 3].map(|h| alpha_u64(SubtensorModule::get_stake_for_hotkey_and_coldkey_on_subnet(&account(h), &account(h + 10), d)));
+            assert_eq!(staked, [0, 89_997_711, 179_995_422], "the chain stakes each take");
+            let part = RootPart { got: root_got(d), aside: 3_000_000_000 };
+            assert_eq!(part.kept(3_000_000_000), 269_993_133);
+            // Later payouts are divided in the same proportion, rounded down.
+            assert_eq!(part.kept(12_000_000_000), 4 * 269_993_133);
+            assert_eq!((part.kept(10), part.kept(12), part.kept(0)), (0, 1, 0));
+        });
+    }
+
+    /// A child key that validates for a parent of another owner takes its part of the parent's root dividend
+    /// first (here the highest child take, 18 %), then the parent its own take (9 %), both by the chain's own
+    /// code. A child key of the parent's own owner takes nothing.
+    #[test]
+    fn a_child_key_of_another_owner_keeps_its_take_of_a_root_payout_too() {
+        use pallet_subtensor::{ChildkeyTake, Delegates, Owner, ParentKeys, TotalHotkeyAlpha, Uids};
+        for (child_owner, by_hand) in [(12u8, 179_995_422u128 + 73_798_535), (11, 89_997_711)] {
+            sp_io::TestExternalities::default().execute_with(|| {
+                let (d, parent, child) = (NetUid::from(7), account(1), account(2));
+                Owner::<Runtime>::insert(&parent, account(11));
+                Owner::<Runtime>::insert(&child, account(child_owner));
+                Delegates::<Runtime>::insert(&parent, sp_runtime::PerU16::from_parts(5_898));
+                Uids::<Runtime>::insert(NetUid::ROOT, &parent, 0u16);
+                TotalHotkeyAlpha::<Runtime>::insert(&parent, NetUid::ROOT, AlphaBalance::from(1_000_000_000_000u64));
+                ParentKeys::<Runtime>::insert(&child, d, vec![(u64::MAX, parent.clone())]);
+                ChildkeyTake::<Runtime>::insert(&child, d, sp_runtime::PerU16::from_parts(11_796));
+                let (payout, none) = (AlphaBalance::from(1_000_000_000u64), AlphaBalance::from(0u64));
+                let emission = vec![(child.clone(), none, AlphaBalance::from(1_000_000u64))];
+                let weight = U96F32::saturating_from_num(0.18);
+                let (_, (alpha, root)) = SubtensorModule::calculate_dividend_and_incentive_distribution(d, payout, none, emission, weight);
+                SubtensorModule::distribute_dividends_and_incentives(d, none, BTreeMap::new(), alpha, root);
+                let part = RootPart { got: root_got(d), aside: 1_000_000_000 };
+                assert!(part.kept(1_000_000_000).abs_diff(by_hand) <= 2, "owner {child_owner}: kept {} by hand {by_hand}", part.kept(1_000_000_000));
+            });
+        }
+    }
+
+    /// The last payouts on a recorded block (golden601a): all 139 subnets have one, and validators kept
+    /// 10.53 % of them together. A subnet with nothing on record, and one whose tempo was doubled after its
+    /// epoch, take the part of all the others together; with none on record at all, validators keep nothing.
+    #[test]
+    fn a_subnet_without_a_last_root_payout_takes_the_part_of_all_of_them() {
+        use pallet_subtensor::{RootAlphaDividendsPerSubnet, Tempo};
+        let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden601a/seed-9778360.json"));
+        let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden601a seed");
+        let ids: Vec<u16> = seed.netuids.iter().copied().filter(|n| *n != 0).collect();
+        sp_io::TestExternalities::new(storage).execute_with(|| {
+            let before = sp_io::storage::root(sp_core::storage::StateVersion::V1);
+            let all = root_parts(&ids, seed.block);
+            assert_eq!(sp_io::storage::root(sp_core::storage::StateVersion::V1), before, "the read changes nothing");
+            assert_eq!(all.per.len(), 139);
+            assert!((all.kept_pct() - 10.5306).abs() < 0.0001, "{}", all.kept_pct());
+            let pct = |r: &RootParts, n: u16| r.kept(n, 1_000_000_000) as f64 / 1e7;
+            // Subnet 133: a child key with the highest take, 18 %, and own takes of 9.0 % of the rest.
+            assert!((pct(&all, 133) - 25.4054).abs() < 0.0001 && (pct(&all, 43) - 6.7105).abs() < 0.0001, "{} {}", pct(&all, 133), pct(&all, 43));
+            let _ = RootAlphaDividendsPerSubnet::<Runtime>::clear_prefix(NetUid::from(133), u32::MAX, None);
+            Tempo::<Runtime>::mutate(NetUid::from(43), |t| *t *= 2);
+            let some = root_parts(&ids, seed.block);
+            assert_eq!(some.per.len(), 137);
+            assert!((some.kept_pct() - 10.3408).abs() < 0.0001, "{}", some.kept_pct());
+            for n in [133, 43] {
+                assert!((pct(&some, n) - some.kept_pct()).abs() < 1e-6, "subnet {n}: {} of {}", pct(&some, n), some.kept_pct());
+            }
+            let _ = RootAlphaDividendsPerSubnet::<Runtime>::clear(u32::MAX, None);
+            let none = root_parts(&ids, seed.block);
+            assert_eq!((none.per.len(), none.kept_pct(), none.kept(1, 1_000_000_000)), (0, 0.0, 0));
         });
     }
 

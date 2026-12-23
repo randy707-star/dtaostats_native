@@ -19,7 +19,7 @@ same machine that serves a recorded block of the main network, one block every 1
 | Start to the first complete file, image already built | 12.5 s after `docker compose up -d` on 2 cores, 22.8 s on one core: almost all of it is the first forecast |
 | Node use | 12 HTTP posts for a block, one more when a forecast starts; 10.5 MB a block |
 | Cold build, base images already pulled | 11 minutes with 4 compile jobs, the download of the crates included |
-| Tests | 425 Python and shell tests with the network cut, 79 Rust tests, all pass |
+| Tests | 427 Python and shell tests with the network cut, 82 Rust tests, all pass |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), replayed from kept answers of a main-network node, one block every 30 s, default settings, 2 cores: 14 pairs of forecasts one block apart, 1,946 changes of a subnet's 4-week estimate (`yield_4wpct`). With no payout and no trade in between, 1,751 of them: 0.00003 percentage points in the median, 0.00087 at 9 of 10, 0.12 at most. With a trade in the subnet's pool, 195 of them: 0.00017 in the median, 0.20 at most, after a trade of 1 % of the pool. |
 | Build from a clean checkout on a second server, 4 cores, the base images already there | The names it asked the resolver for: github.com, index.crates.io, static.crates.io, registry-1.docker.io and auth.docker.io. The binary came out byte-equal to the first server's. The first file came 15.7 s after the start; the first forecast took 14.7 s beside another build. |
 | An earlier commit of this backend, the rules of that day | Block 9,693,197 (10 December 2026), steps of 360 blocks: 4-week estimate of SN58 -33.23 |
@@ -28,7 +28,6 @@ Not in this version:
 
 - A backtest of the forecast over several days against what the chain did.
 - Outside buying and selling, and lending: see **What is held fixed** under [The forecast](forecast.md#the-forecast).
-- The part of root's dividends that the validators keep: see [Why our numbers differ](files.md#why-our-numbers-differ).
 - A bundled node: the loop reads a full or archive node that you run or can reach.
 
 ## Resources and node use

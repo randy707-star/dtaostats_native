@@ -54,9 +54,9 @@ SKIP_WASM_BUILD=1 cargo test --release --locked
 
 `tests/run.sh` runs the offline Python and shell suites with the network cut (`unshare -rn`, or
 inside a namespace that has only loopback; where neither is possible it runs nothing and exits 2),
-and with a binary also the three recorded pairs: 9 suites and 425 tests. The binary can be the
+and with a binary also the three recorded pairs: 9 suites and 427 tests. The binary can be the
 image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded pairs and the tests that run the
-binary are skipped. The Rust tests run separately: 79 with `cargo test` (59 unit
+binary are skipped. The Rust tests run separately: 82 with `cargo test` (62 unit
 tests; in `tests/`, 4 for the fast engine, 10 refusals, 3 for the root scenarios, 1 for the basket
 scenario and 2 for the root sell flag off); they need the Rust toolchain of the pinned build image and the network for the
 crates. `SKIP_WASM_BUILD=1` skips the runtime's WebAssembly blob, which the binary does

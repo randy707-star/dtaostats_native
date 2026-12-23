@@ -2178,6 +2178,12 @@ class Health(unittest.TestCase):
             t = self.put(json.dumps({"block": 7, "meta": {"block": 7, "stale": False, "spec_version": 601, **more}}))
             self.assertEqual(health.check(self.out, now=t + 2),
                              (0, f"HEALTHY block 7, file 2 s old; {words}; rules of runtime 601"))
+        # what validators keep of root's payouts was not known: the line says what the forecast did instead
+        for keep, words in ((0, ", in which root sells its whole payout: no root payout is on record"), (10.44, ""), (None, "")):
+            fc = {} if keep is None else {"validators_keep_pct": keep}
+            t = self.put(json.dumps({"meta": {"block": 7, "sim_block": 6, "sim_age_blocks": 1, "forecast": fc}}))
+            self.assertEqual(health.check(self.out, now=t + 2),
+                             (0, f"HEALTHY block 7, file 2 s old; forecast from block 6, 1 block old{words}"))
 
     def test_the_command_reads_the_output_folder_setting(self):
         cmd = [sys.executable, "-I", "-B", os.path.join(LOOP_DIR, "health.py")]
@@ -4135,8 +4141,12 @@ class Forecast(unittest.TestCase):
                          (B, 360, "fast", ["miners_hold", "miners_sell"], [360, 720]))
         # the published file names the rule the loop gave the forecast (the default, chain-flag)
         self.assertEqual(list(fc), ["run_id", "base_block", "step_k", "mode", "seconds", "scenarios", "horizons",
-                                    "root_sell_rule", "chain_settings"])
+                                    "root_sell_rule", "validators_keep_pct", "chain_settings"])
         self.assertEqual(fc["root_sell_rule"], "chain-flag")
+        # golden-2 holds no root payout: root sells its whole payout, and the file, one WARN line and the status say so
+        self.assertEqual(fc["validators_keep_pct"], 0)
+        self.assertEqual(len(h.capture.lines("WARN", f"ROOT_PAYOUTS_MISSING: the chain has no root payout on record at block {B} ")), 1)
+        self.assertIn("in which root sells its whole payout", health.check(h.out)[1])
         # the chain's switches at the start block, from the engine: in the file, and in one log line
         self.assertEqual(list(fc["chain_settings"]), list(simrunner.CHAIN_SETTINGS))
         self.assertEqual(h.capture.lines("INFO", "chain settings at block "),
@@ -4466,6 +4476,53 @@ class ForecastSideBySide(unittest.TestCase):
         p, doc, _ = self.run_forecast("off", "settings-differ", **both)
         self.assertEqual((p.returncode, doc), (1, None))
         self.assertIn("its chain settings are not those of the other scenario", p.stderr)
+
+    def test_what_validators_keep_passes_from_both_runs_to_the_published_file(self):
+        with open(SCHEMA_PATH) as f:
+            fc_schema = json.load(f)["$defs"]["meta"]["properties"]["forecast"]
+        self.assertNotIn("validators_keep_pct", fc_schema["required"])
+        for i, keep in enumerate((10.440195738172386, 0, 0.0)):
+            both = {f"FAKE_META_{s}": json.dumps({"validators_keep_pct": keep}) for s in ("root", "root_miner")}
+            p, doc, _ = self.run_forecast("on", f"keep-{i}", lead=["--root-sell", "chain-flag"], **both)
+            self.assertEqual((p.returncode, doc["meta"]["forecast"]["validators_keep_pct"]), (0, keep))
+            for per in doc["subnets"].values():  # the stand-in's null cells have no reason: give one, as simulate does
+                for cells in per.values():
+                    cells["7200"].setdefault("reason", "x")
+            sim = simrunner.parse_result(doc, [7200], 100, complete=True)
+            published = document.forecast_meta({**sim, "sim_s": 1.0}, [7200])
+            self.assertEqual((list(published)[-2:], published["validators_keep_pct"]),
+                             (["root_sell_rule", "validators_keep_pct"], keep))
+            self.assertEqual(schema_check.errors(fc_schema, published, SCHEMA), [])
+        # not a percentage, or none at all in a file from before the key
+        for bad in (-0.1, 100, True, "10", [], float("nan")):
+            doc["meta"]["forecast"]["validators_keep_pct"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(simrunner.BadResult, "validators_keep_pct is malformed"):
+                simrunner.parse_result(doc, [7200], 100, complete=True)
+        del doc["meta"]["forecast"]["validators_keep_pct"]
+        self.assertNotIn("validators_keep_pct", simrunner.parse_result(doc, [7200], 100, complete=True)["forecast"])
+        # the two runs start from one seed, so another value in one of them, or none, is a fault: no file
+        for i, other in enumerate(({"validators_keep_pct": 9.0}, {})):
+            both["FAKE_META_root_miner"] = json.dumps(other)
+            p, doc, _ = self.run_forecast("off", f"keep-differs-{i}", **both)
+            self.assertEqual((p.returncode, doc), (1, None))
+            self.assertIn("its validators_keep_pct is not that of the other scenario", p.stderr)
+
+    def test_a_forecast_with_no_root_payout_on_record_is_logged_once_and_so_is_its_end(self):
+        capture = Capture()
+        log = logging.getLogger("test-root-payouts")
+        log.addHandler(capture)
+        log.setLevel(logging.DEBUG)
+        self.addCleanup(log.removeHandler, capture)
+        r = simrunner.SimRunner(config.load({"OUT_DIR": self.dir}), [], None, log)
+        for block, keep in ((1, 10.44), (2, 0), (3, 0.0), (4, None), (5, 10.5306), (6, 10.6), (7, 0)):
+            r._log_root_sells_all({"sim_block": block, "forecast": {} if keep is None else {"validators_keep_pct": keep}})
+        warned = capture.lines("WARN")
+        self.assertEqual([w.split(" at block ")[1].split(" ")[0] for w in warned], ["2", "7"])
+        for words in ("RootAlphaDividendsPerSubnet", "root sell its whole payout", "meta.forecast.validators_keep_pct (0)",
+                      "within about 72 minutes", "docker compose up -d --build"):  # what, why, and what to do
+            self.assertIn(words, warned[0])
+        self.assertEqual(capture.lines("INFO"), ["root payouts are on record again at block 5: validators keep 10.53 % of "
+                                                "them as stake, and root sells the rest"])
 
     def test_a_changed_chain_setting_is_logged_once_with_the_value_before(self):
         capture = Capture()

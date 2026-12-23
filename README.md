@@ -95,7 +95,7 @@ the site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-diffe
 | The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,778,360: price drop 0.006 points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nobody traded a subnet between two blocks, its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. None of the 139 had a payout between these blocks. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
-| Tests | 425 Python and shell tests with the network cut and 79 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
+| Tests | 427 Python and shell tests with the network cut and 82 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 
 ## Moving to a new runtime
 
@@ -105,7 +105,7 @@ This version moved the backend from runtime 502 to 601. Two checks of `tools/bum
 
 - A forecast holds fixed what it cannot know: no outside buying or selling, no lending trades, and every chain setting (the flow ranking switch, the discount for recent buying, the pool tax) as it is at the start block.
 - No backtest yet: the forecast has not been compared over days with what the chain did next.
-- Root sells its whole dividend: the part that the validators keep, about 8.4 %, is not taken off.
+- Validators keep a part of each root payout as stake, about 10 %. The forecast takes that part from each subnet's last payout and holds it for the four weeks. From one payout to the next it moved by less than 0.2 points in the median and by 0.6 at most.
 - The fast engine takes steps of 60 to 1,800 blocks; `FORECAST_STEP=1` runs the exact engine instead.
 - When the node moves to a new runtime, files keep coming under the old rules, each flagged `meta.native_spec_mismatch`, and the log names the fix: update and rebuild (step 2). The full list: [Known limits](docs/operations.md#known-limits).
 

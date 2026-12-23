@@ -79,9 +79,10 @@ Definitions that differ between teams, and this program's choice:
 - **Which miners sell.** `miners_hold`: none. `miners_sell`: all of them, at each drain: the
   miners' alpha held after the withheld share, as one unstake per subnet and drain (one swap with
   the swap fee). There is no split between individual miners.
-- **Root-sell timing.** In both scenarios root's dividends are sold at each drain, whole,
-  through the runtime's own fee-free root-claim sale, as the Python program's root mode does; no
-  hotkey's root stake changes. The binary's other scenarios hold it (`none`) or pay it into baskets
+- **Root-sell timing.** In both scenarios root's dividends, all that the chain gives root's stakers, are
+  sold at each drain, through the runtime's own fee-free root-claim sale, as the Python program's root
+  mode does; no hotkey's root stake changes. What validators keep of a root payout stays staked (see
+  **What validators keep** under [Why our numbers differ](#why-our-numbers-differ)). The binary's other scenarios hold it (`none`) or pay it into baskets
   (`root-basket`); the loop runs neither.
 - **Shares frozen or moving.** Moving: the exact engine runs the runtime every block, and the fast
   engine recomputes moving prices, emission shares and the root proportion once per step by the
@@ -262,14 +263,30 @@ estimate, 73 before. The rest is not explained. The program as shipped follows t
 
 Two smaller points:
 
-- **Root.** Root sells every dividend the chain pays it. If all miners sell too, the subnet prices
+- **Root.** Root sells every dividend the chain gives its stakers. If all miners sell too, the subnet prices
   add up to 1 or less from about day 9. From there the chain takes root's alpha back instead of
   paying it, and the forecast follows the chain (`ROOT_SELL_RULE`, default `chain-flag`).
-- **The validators' take.** The validators keep about 8.4 % of root's dividends (read from the chain on
-  22 December 2026 for eight subnets, weighted by their dividends; the site counts 8.9 %). This version
-  lets root sell the whole dividend, about 9 % more than on the chain. That makes the 4-week price drop
-  larger by 0.1 points in the median and by up to 3.0 on a small subnet when the miners hold, and by 0.01
-  and up to 1.2 when they sell.
+- **What validators keep.** The chain pays root through the validators, and they keep a part of each
+  payout as stake: each validator its own take (0 to 18 %; most have 0, 9 or 18), and before that a child
+  key that validates for another owner its take, up to 18 %. The validators' share is no root dividend,
+  and the site's own page leaves it unsold too: so root sells every root dividend here, as the rule says,
+  and the validators' share stays staked, where it earns in the payouts after it. We take the share from
+  the chain's own books, subnet by subnet: what root's stakers got of the last payout
+  (`RootAlphaDividendsPerSubnet`), out of what the chain had set aside for root in that epoch. At block
+  9,778,824 it was 10.4 % over all 139 subnets, 9.4 % as own take and 1.1 % through child keys: between 8
+  and 11 % on 119 of them, 6.4 % at the least (SN43) and 25.4 % at the most (SN133). The site counts 8.9 %
+  on every subnet.
+  - It matters on a few subnets: if root sold the validators' share too, the 4-week price drop would be
+    larger by 0.10 points in the median and by 7.5 at most (SN133) when the miners hold, by 0.02 and 5.1
+    (SN136) when they sell.
+  - The chain does not store what it had set aside, so we compute it by the chain's own rule. On 90 payouts
+    where it is known, the computed amount is right to 0.02 %.
+  - A subnet with no such payout on record (a new one) gets the share of all the others together. When the
+    chain has none on record at all, root sells its whole payout, and three places say so: the file
+    (`meta.forecast.validators_keep_pct` is 0), one `WARN` line in the log and the status line.
+  - The share is held for the four weeks. From one payout to the next it moved by 0.17 points in the
+    median and by 0.64 at most (139 subnets, blocks 9,778,360 and 9,778,824). That moves a 4-week price
+    drop by 0.05 points at most.
 
 For the 14 original keys at the default settings, this program ports the Python program's
 formulas, and `yield_4wpct` comes from this program's own forecast. For the native keys:
@@ -278,7 +295,7 @@ formulas, and `yield_4wpct` comes from this program's own forecast. For the nati
 |---|---|
 | `next` | Balances after the next block's start hook, including any epoch payout. A pending balance can shrink on a block that also accrues new emissions. |
 | `sim.<scenario>.<horizon>.alpha_yield_pct` | The validators' alpha per outstanding alpha, as the site counts it: at each simulated payout, the alpha paid over the alpha staked just before it, compounded (**The yield**, above). The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
-| `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain pays it at each drain, an upper bound on root sales; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
+| `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain gives its stakers at each drain, an upper bound on root sales; the validators' share of a root payout stays staked; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
 | `drain_note` | Set on every subnet with Null epoch consensus: there, if no UID holds stake, the drain goes to miners. The note does not check the stake itself. This matters when a drained balance is read as validator yield. |
 
 A worked example, from a 720-block exact forecast run by hand, scenario `none`, that starts at block

@@ -15,8 +15,9 @@ has 2 or more usable cores (usable_cores: the CPUs it may run on, capped by the 
 else one after the other.
 Side by side the two runs overlap in time; on one core they would only share it (and hold both runs
 in memory at once), so auto keeps them one after the other there. The README gives the measured times.
-  miners_hold = --scenario root        root sells its alpha dividends at each epoch drain; the
-                                       validators keep their weights; the miners keep their alpha
+  miners_hold = --scenario root        root sells its alpha dividends at each epoch drain, less what
+                                       validators keep of them as stake; the validators keep their
+                                       weights; the miners keep their alpha
   miners_sell = --scenario root-miner  the same, and the miners sell their alpha at each drain
 and with --engine fast --step <step> unless the step is 1 (step 1 = the exact engine: the
 runtime's whole block hook every block, the verify mode). <step> = FORECAST_STEP: one step in blocks,
@@ -28,7 +29,8 @@ renamed into place: <out_dir>/sim-<L>.json =
                          "scenarios": ["miners_hold", "miners_sell"],
                          "seconds": {"miners_hold": s, "miners_sell": s}, "wall_seconds": s,
                          "parallel": true or false, "cores": n, "root_sell_rule": the rule or null,
-                         "chain_settings": the runs' own meta.chain_settings, when they give one,
+                         "validators_keep_pct" and "chain_settings": the runs' own, when they give one
+                         (both runs must give the same),
                          "step_plan": <step>, only when it has finer steps near the start}}},
    "subnets": {"<netuid>": {"root": {<h>: cell}, "root-miner": {<h>: cell}}}}
 with each scenario's cells as simulate wrote them; seconds = each run's own time from its start,
@@ -47,6 +49,9 @@ SCENARIOS = (("miners_hold", "root"), ("miners_sell", "root-miner"))
 PARALLEL = ("auto", "on", "off")
 ROOT_SELL = ("all", "chain-flag")  # simulate --root-sell (commit 27)
 LEADING = {"--parallel": PARALLEL, "--root-sell": ROOT_SELL}  # the options before <BIN>, each at most once
+# What both runs take from the start block, so it must be the same in both; it goes into meta.forecast as it is.
+FROM_THE_START_BLOCK = {"validators_keep_pct": "validators_keep_pct is not that",
+                        "chain_settings": "chain settings are not those"}
 
 
 def step_plan(text):
@@ -240,16 +245,16 @@ def main(argv):
             return fail(f"{name} (--scenario {scenario}): root_sell_rule {got!r} is not {rule!r}")
         if finer and meta.get("step_plan") != plan:
             return fail(f"{name} (--scenario {scenario}): step_plan {meta.get('step_plan')!r} is not {plan!r}")
-        if meta0 is not None and meta.get("chain_settings") != meta0.get("chain_settings"):
-            return fail(f"{name}: its chain settings are not those of the other scenario")
+        for key, what in FROM_THE_START_BLOCK.items():
+            if meta0 is not None and meta.get(key) != meta0.get(key):
+                return fail(f"{name}: its {what} of the other scenario")
         meta0 = meta0 or meta
         for n, per in doc["subnets"].items():
             cells = per.get(scenario) if isinstance(per, dict) else None
             if not isinstance(cells, dict):
                 return fail(f"{name}: subnet {n[:12]} has no {scenario} cells")
             merged.setdefault(n, {})[scenario] = cells
-    # the chain's switches at the start block, which both runs held: an older engine names none
-    settings = {"chain_settings": meta0["chain_settings"]} if meta0.get("chain_settings") is not None else {}
+    settings = {k: meta0[k] for k in FROM_THE_START_BLOCK if meta0.get(k) is not None}  # an older engine names none
     if finer:
         settings["step_plan"] = plan
     out = {"meta": {"sim_block": meta0.get("sim_block"), "complete": True, "horizons": meta0.get("horizons"),
