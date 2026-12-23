@@ -73,16 +73,53 @@ Part of the [dtaostats native backend](../README.md).
   reading, with or without a payout in the block.
 
 - **The fast engine against the exact one.** The exact engine ran both scenarios block by block over the
-  whole four weeks from block 9,781,145, one block after the chain changed to runtime 602; the gaps are under
-  [Fast and exact](forecast.md#fast-and-exact). It ran with the program (its sha256 begins with
-  `29c5eedc543a`) that has all the rules of this version and the chain's code of 602. One thing has changed
-  since, and it moves no number of a forecast: this version also takes the one block in which the chain
-  changes its code. From the same block it gives the same first 720 blocks with the exact engine and the same
-  four weeks with the fast one, in both scenarios, to the last digit on all 139 subnets. So the exact runs
-  count for this version.
+  whole four weeks from block 9,783,529, on 23 December 2026, with the interest of the open longs in it; the gaps are
+  under [Fast and exact](forecast.md#fast-and-exact): 0.038 points of price at most. From block 9,781,145, the day
+  before, the largest gap of any number is 0.053 points, and from four more blocks of 23 December (9,784,385 to
+  9,785,369) it is 0.047 to 0.052. The exact engine is the same in this version: from the same block it gives the same
+  first day, in both scenarios, to the last digit on all 139 subnets.
+- **The interest of open longs against the chain's own charges.** From block 9,784,078 to block
+  9,785,884 the chain charged 25 times, on 15 subnets, among them SN13, SN22, SN3 and SN17, whose price the interest
+  moves most. For each charge we read the position before and after it and the chain's own event. The TAO burned is
+  what our rule says to 1 rao, in all 25. The alpha sold is within 2 parts in a million where 0.01 TAO or more was
+  due, and within 1 in 100,000 on the smaller ones.
+- **A day against the chain.** [Below](#one-day-against-the-chain), with what it got right and what not.
 
-The forecast (`sim`) is a model, not a measurement, and no backtest has checked it yet.
+The forecast (`sim`) is a model, not a measurement, and one day is not four weeks.
 [docs/design.md](design.md) says what it assumes, what "exact" covers and how restarts work.
+
+## One day against the chain
+
+A forecast made from block 9,778,824 alone (22 December 2026), held against what the chain did in the 7,200 blocks up to
+block 9,786,024, on all 139 subnets. Beside it stands the plainest guess there is: all stays as it was in the first block.
+What is compared, and how, was written down before the day was over.
+
+| | Forecast, `miners_hold` | Forecast, `miners_sell` | All stays as it was |
+|---|---|---|---|
+| TAO that went to another subnet than foretold, of all 3,600 TAO | 0.45 % | 0.45 % | 0.94 % |
+| The TAO of one subnet, relative distance: median / 9 of 10 | 2.1 % / 4.7 % | 2.2 % / 5.9 % | 5.8 % / 12.6 % |
+| Nearer than the plain guess, of the 135 subnets that got any | 113 | 113 | |
+| The validators' yield, relative distance: median / 9 of 10 | 0.39 % / 4.6 % | 0.50 % / 5.5 % | 0.35 % / 4.8 % |
+| Nearer than the plain guess, of the 138 subnets that paid any | 67 | 64 | |
+| The price, percentage points: median / 9 of 10 | 1.0 / 10.2 | 1.5 / 11.4 | 0.9 / 6.1 |
+| Nearer than the plain guess, of 139 subnets | 69 | 55 | |
+
+- **Where the TAO goes** is what the forecast knows: half as much at the wrong subnet as in the plain guess. The largest
+  part of the rest is SN12, whose price fell by 54 % when alpha was sold. SN35, SN95, SN104 and SN140 got nothing, as foretold.
+- **The yield of one day** hardly moves by itself, so the plain guess is as good. On 127 of the 139 subnets the forecast
+  (`miners_hold`) is within 0.01 percentage points of the day's yield. The large misses have causes that no block shows
+  before: the owners of SN44, SN70, SN114, SN118 and SN120 set a new split of their alpha that day, and stake left or
+  came. The yields of SN22, SN49, SN60 and SN66 are under 0.0003 %, where next to nothing is a large part.
+- **The price** goes by trades, and no forecast knows them. Both scenarios also sell more than people do. Root sells all it
+  gets in them, 0.13 TAO in a block; in the 1,847 blocks up to 9,785,955 its real sales brought in 0.027. So read a price
+  drop as what comes if all of it is sold, not as what will happen.
+
+The chain changed from runtime 601 to 602 in block 9,781,144 of that day. The forecast was made with an earlier build of
+this version; the version here gives the same day, within 0.0014 percentage points of price and 0.000004 of yield. Its
+start state was read before we knew of the interest of the longs, which moves a price by at most 0.009 points in a day.
+The TAO comes from the chain's own running total. The yield is every payout over the stake just before it, compounded,
+before a validator's take; for the 2,341 blocks without a file both are drawn as a straight line, which is off by
+0.0002 % in the median where it can be checked.
 
 ## Cross-check with the Python program
 

@@ -24,13 +24,15 @@ network on the same machine, runtime 602.
 | Node use | 12 HTTP posts for a block, one more when a forecast starts; 10.5 MB a block |
 | Cold build, base images already pulled | 8 to 10 minutes, the download of the crates included |
 | Tests | 487 Python and shell tests with the network cut, 100 Rust tests, all pass |
-| Steady numbers | A forecast from each of 15 blocks in a row (9,781,476 to 9,781,490), replayed from kept answers of a main-network node, default settings, 2 cores; the next block came when the forecast from the one before was ready: 14 pairs of forecasts one block apart, 1,946 changes of a subnet's 4-week estimate (`yield_4wpct`). With no payout and no trade in between, 1,930 of them: 0.00001 percentage points in the median, 0.0001 at 9 of 10, 0.0077 at most. With a trade in the subnet's pool, 15 of them: 0.0001 in the median, 0.0046 at most, after a trade of 0.06 % of the pool. With a payout, one of them (SN139): 0.016. |
+| One day against the chain, 139 subnets | TAO at another subnet than foretold: 0.45 % of all, against 0.94 % for the guess that all stays as it was. The day's yield and price: no better than that guess ([the whole day](checks.md#one-day-against-the-chain)) |
+| Interest of the open longs against the chain's own charges | 25 charges on 15 subnets: the TAO burned equal to 1 rao ([how](checks.md#how-we-check-it-against-the-chain)) |
+| Steady numbers | The two hours of service above: 599 pairs of forecasts from one block and the next, 83,261 changes of a subnet's 4-week estimate (`yield_4wpct`). With no trade on that subnet and no payout in between, 81,032 of them: 0.0001 percentage points in the median, 0.0018 at 9 of 10, 0.019 at 99 of 100. With a trade on that subnet, 1,972 of them: 0.0004 in the median, 0.027 at 9 of 10, 2.6 at most, after a sale of 7.8 % of the pool (SN16). With a payout, 257 of them: 0.0019 in the median, 0.065 at 9 of 10, 1.3 at most (SN108, which withheld another part of its miners' alpha than at the payout before). A trade on one subnet moves the others too, for the chain gives less to a subnet that was just bought, and the others get it: a purchase of 3,000 TAO on SN51 (block 9,785,580) moved the estimate of SN57 by 1.4 points, the most that any subnet moved without a trade or a payout of its own |
 | Build from a clean checkout on a second server, 4 cores, the base images already there (the version before this one) | The names it asked the resolver for: github.com, index.crates.io, static.crates.io, registry-1.docker.io and auth.docker.io. The binary came out byte-equal to the first server's. The first file came 15.7 s after the start; the first forecast took 14.7 s beside another build. |
 | An earlier commit of this backend, the rules of that day | Block 9,693,197 (10 December 2026), steps of 360 blocks: 4-week estimate of SN58 -33.23 |
 
 Not in this version:
 
-- A backtest of the forecast over several days against what the chain did.
+- A comparison of the forecast with what the chain did over more than a day.
 - Outside buying and selling, and new lending positions: see **What is held fixed** under [The
   forecast](forecast.md#the-forecast).
 - A bundled node: the loop reads a full or archive node that you run or can reach.

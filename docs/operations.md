@@ -84,9 +84,9 @@ step and no requirements file.
 compute_s=<the rest> sim_age=<blocks since the forecast's start block> meter=<equal>/<compared>
 flags=<gap, catch_up, sim_started, sim_finished, sim_updated, spec_mismatch>` (`-` where there is no value).
 Now and then one block has a lower `meter`, and the next one is whole again: 9 of 606 in our last run.
-A transaction in that block did something that the block before does not show: it moved a validator's waiting root
-dividends, or a subnet's owner changed a setting. The file is right all the same: it holds the chain's values of its
-own block. The two causes we have seen:
+Something happened in that block that the block before does not show: the chain recycled a part of one validator's
+waiting root dividends, or a subnet's owner changed a setting. The file is right all the same: it holds the chain's
+values of its own block. The two causes we have seen:
 [How we check it](checks.md#how-we-check-it-against-the-chain). `meta.native_meter.mismatch` names the subnet and the value.
 At start there is one `start` line with the node, the request spacing, the output folder, the
 retention, the horizons, whether the forecast is on and the six modelling choices, with the
@@ -162,13 +162,15 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - The step-1 pin is a tolerance (0.05 percentage points, 0.001 % relative), not a byte match.
 - The default steps are not the exact engine: the tables under [Fast and exact](forecast.md#fast-and-exact) show
   the distance, also for a subnet right after a crash. The comparison covers 6 start blocks
-  and one right after a crash, each with both scenarios.
+  with both scenarios, and one right after a crash with `miners_hold`.
 - A forecast starts from what the chain stores at one block. Every setting is held as it is there,
   although the owners of the chain change them: between runtime 502 and 601 the flow ranking, the
   discount for recent buying and the pool tax came in.
 - Validators keep setting weights in every forecast: a validator that stops setting weights and goes
   inactive (the activity cutoff) is not modelled. It moves a payout from one validator to the others and not the
   sum that a subnet's validators get, unless none is left; on 23 December 2026 no subnet was without one.
+- Both scenarios sell all that root gets, `miners_sell` all that the miners get too. People sell less: root sold about a
+  fifth of it on the [day we compared](checks.md#one-day-against-the-chain). So the price drops are those of a full sale.
 - Yields count aggregate drains: individual validator payouts, changes in activity and user trades
   can make a realized return differ. The miners' sale is one lot per subnet and drain, not one per
   miner.
@@ -210,7 +212,7 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 
 ## Next steps
 
-- A backtest: forecasts from past blocks compared with what the chain did next.
+- A longer comparison with what the chain did: weeks instead of the [one day](checks.md#one-day-against-the-chain).
 - A consensus branch in the fast engine (the chain's non-Yuma epoch rules) and the per-block epoch
   cap.
 - A rehearsal of moving down one subtensor release.
