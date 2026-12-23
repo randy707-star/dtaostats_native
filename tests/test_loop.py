@@ -578,12 +578,12 @@ def items(path):
 class Seeder(unittest.TestCase):
     def test_the_decls_copies_keep_the_recorder_items(self):
         # decls-counters.txt is a byte copy; decls.txt has five comments rewritten in plain words and, after the
-        # golden-2 fixture's items, items of its own: the dividend maps of 4b, the 36 items of subtensor 601, then the 4 of the
-        # open longs' interest.
+        # golden-2 fixture's items, items of its own: the dividend maps of 4b, the 36 items of subtensor 601, the 4 of the
+        # open longs' interest, then the default fee.
         self.assertEqual(sha12_of(seeder.COUNTER_DECLS), "f2aef9779f5e")
-        self.assertEqual(sha12_of(seeder.DECLS), "5c4ad8e9bf05")
+        self.assertEqual(sha12_of(seeder.DECLS), "59c356c5541c")
         ours, fixture = items(seeder.DECLS), items(os.path.join(FIX, "golden2", "decls.txt"))
-        self.assertEqual(len(ours), 155)
+        self.assertEqual(len(ours), 156)
         self.assertEqual(ours[:len(fixture)], fixture)
         self.assertEqual(items(seeder.COUNTER_DECLS)[:20], items(os.path.join(FIX, "golden2", "decls-counters.txt")))
 
@@ -1231,6 +1231,18 @@ class TopKeys(unittest.TestCase):
         parts, _, _ = document.rows_at_h(seed)
         totals = document.top_at_h(seed, parts, info)["totals"]
         self.assertEqual(totals["root_sell_tao_observed_rao"], str(7 * RAO + 3))
+
+
+class FeeRate(unittest.TestCase):
+    def test_a_subnet_without_its_own_fee_pays_the_one_that_root_set_for_all(self):
+        seed = golden_seed("golden2")
+        own = seeder.map_key("Swap", "FeeRate", "Twox64Concat", 1)
+        for for_all, fees in ((None, {1: 7, 2: 33}), ("0x8f02", {1: 7, 2: 655})):
+            with self.subTest(for_all=for_all):
+                kv = {**seed["kv"], own: "0x0700", document.FEE_RATE_FOR_ALL: for_all}
+                self.assertIsNone(kv[seeder.map_key("Swap", "FeeRate", "Twox64Concat", 2)])
+                rows = document.rows_at_h(dict(seed, kv=kv))[0]
+                self.assertEqual({n: rows[n]["observed"]["fee_rate"] for n in fees}, fees)
 
 
 class DrainNote(unittest.TestCase):

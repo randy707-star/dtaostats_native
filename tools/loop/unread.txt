@@ -62,8 +62,5 @@ Aura.PendingAuthorities
 System.ExtrinsicCount
 0x06ab1217c54f732b3c94d7cefb23ba40
 
-# The chain has no value there either, so the runtime's own default holds.
-Swap.DefaultFeeRateStore
-
 # Counted only for the cost of a call.
 SubtensorModule.TotalNetworks

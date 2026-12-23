@@ -153,3 +153,4 @@ Lending LongLiftTotal MAP Identity NetUid pallets/lending/src/lib.rs (the TAO of
 Lending LongCollateralTotal MAP Identity NetUid pallets/lending/src/lib.rs (the alpha that pays it)
 Lending LongParamsStore VALUE - - pallets/lending/src/lib.rs
 Lending LongYieldPerRootProportion VALUE - - pallets/lending/src/lib.rs
+Swap DefaultFeeRateStore VALUE - - pallets/swap/src/pallet/mod.rs (the fee of a subnet without one of its own, when root has set it)

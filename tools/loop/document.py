@@ -81,7 +81,8 @@ BLOCKS_DIR = "blocks"
 # The Python program's meta keys, in its order; then the keys it adds for simulations.
 # The chain's value of a key that is absent from storage, where it is not zero.
 SWAP_BALANCER_DEFAULT = 5 * 10**17  # Swap.SwapBalancer: the default balancer, half of 10^18 parts
-FEE_RATE_DEFAULT = 33  # Swap.FeeRate: the default fee rate, in parts of 65535
+FEE_RATE_DEFAULT = 33  # Swap.FeeRate: the fee rate of a subnet without its own, in parts of 65535,
+FEE_RATE_FOR_ALL = "0x" + seeder.prefix("Swap", "DefaultFeeRateStore").hex()  # unless root has set another one here
 EMISSION_BAR_RANK_DEFAULT = 32  # SubtensorModule.EmissionBarRank
 FRAC64 = 1 << 64  # U64F64 fraction bits
 # The Python program's top-level keys between the rows and next, in its order (the layout up to commit 35).
@@ -305,6 +306,8 @@ def rows_at_h(seed, refund_block=0, chosen=None):
     with_gate = gated(seed)
     weighted_root = legacy.root_weight(sv.uint("SubnetTAO", 0, 8),
                                        global_uint(seed, "TaoWeight", 8, legacy.TAO_WEIGHT_DEFAULT))
+    fee = seed["kv"].get(FEE_RATE_FOR_ALL)
+    fee = int.from_bytes(bytes.fromhex(fee[2:]), "little") if fee else FEE_RATE_DEFAULT
     rows, undefined = {}, {}
     for n in seed["netuids"]:
         if n == 0 or n in skip:
@@ -321,7 +324,7 @@ def rows_at_h(seed, refund_block=0, chosen=None):
             "moving_price_bits": sv.uint("SubnetMovingPrice", n, 16, signed=True),
             "registered_at": sv.uint("NetworkRegisteredAt", n, 8),
             "quote": sv.uint("SwapBalancer", n, 8, default=SWAP_BALANCER_DEFAULT, **swap),
-            "fee_rate": sv.uint("FeeRate", n, 2, default=FEE_RATE_DEFAULT, **swap),
+            "fee_rate": sv.uint("FeeRate", n, 2, default=fee, **swap),
             "emission_enabled": sv.flag("SubnetEmissionEnabled", n, default=True),
             "participant_alpha": sv.uint("SubnetAlphaOutEmission", n, 8),
             "pool_alpha": sv.uint("SubnetAlphaInEmission", n, 8),
