@@ -2229,6 +2229,7 @@ class Health(unittest.TestCase):
     def test_the_line_names_the_rules_and_the_forecast(self):
         none = {"native_null_reasons": {"meta": {"sim_block": document.NO_SIM}}}  # as the file says it
         for more, words in ((none, "no forecast in the file"),
+                            ({"sim_block": 7, "sim_age_blocks": 0}, "forecast from this block"),
                             ({"sim_block": 6, "sim_age_blocks": 1}, "forecast from block 6, 1 block old"),
                             ({"sim_block": 4, "sim_age_blocks": 3}, "forecast from block 4, 3 blocks old")):
             t = self.put(json.dumps({"block": 7, "meta": {"block": 7, "stale": False, "spec_version": 601, **more}}))
@@ -3865,7 +3866,7 @@ class Simulation(unittest.TestCase):
                 self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
                 os.makedirs(os.path.join(out, "sim"))
                 cells = {str(x): {"alpha_yield_pct": 2.0, "price_drop_pct": 0.5} for x in (360, 720)}
-                saved = {"complete": True, "sim_block": B, "sim_s": 1.5, "label": f"b{B}",
+                saved = {"complete": True, "sim_block": B, "sim_s": 60.0, "label": f"b{B}",  # too long to wait for its like
                          "horizons": [360, 720], "horizons_reached": [360, 720],
                          "forecast": {"step_k": 360, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"],
                                       **({"root_sell_rule": saved_rule} if saved_rule else {}),
@@ -4259,11 +4260,95 @@ class Forecast(unittest.TestCase):
                 _, name, hz, field = col.split(".")
                 v = row["sim"][name][hz].get(field)
                 self.assertEqual(got[col], "" if v is None else repr(v) if isinstance(v, float) else str(v), col)
-        # the next block starts the next run (no second run from block 0)
+
+    def forecast_loop(self, **env):
+        """A loop that has written its first file, with the forecast from that block. What it writes into the latest
+        file alone goes to self.early."""
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 6),
+                    env={"SIM_CMD": "", "HORIZONS": "360,720", "FORECAST_STEP": "360", **env}).start()
+        self.early, real = [], document.write_latest
+
+        def write_latest(out_dir, block, data):
+            real(out_dir, block, data)
+            self.early.append((block, json.loads(data), os.path.exists(os.path.join(out_dir, "blocks", f"dtaostats-{block}.json"))))
+
+        patch = mock.patch.object(document, "write_latest", write_latest)
+        patch.start()
+        self.addCleanup(patch.stop)
+        h.at(0)
+        self.early.clear()
+        return h
+
+    def ages(self, h):
+        return [ln.split("sim_age=")[1].split()[0] for ln in h.capture.lines("INFO", "block=")]
+
+    @needs_bin
+    def test_every_file_carries_the_forecast_of_its_own_block_while_the_forecast_keeps_pace(self):
+        h, B = self.forecast_loop(), GOLDEN["golden2"]
+        for i in (1, 2):
+            h.at(i)
+            meta = h.latest()["meta"]
+            self.assertEqual((meta["sim_block"], meta["sim_age_blocks"], meta["forecast"]["base_block"]), (B + i, 0, B + i))
+            self.assertFalse(h.loop.sims.running)
+            # before it, the latest file had the chain's numbers of the block with the last forecast, and the numbered
+            # file was not there yet: that one is written once
+            (early, doc, numbered), whole = self.early
+            self.assertEqual((early, doc["meta"]["block"], doc["meta"]["sim_block"], numbered), (B + i, B + i, B + i - 1, False))
+            self.assertEqual(whole[0], B + i)
+            self.assertEqual({k: v["next"] for k, v in doc.items() if k.startswith("sn")},
+                             {k: v["next"] for k, v in h.latest().items() if k.startswith("sn")})
+            self.early.clear()
+        self.assertEqual(self.ages(h), ["0", "0", "0"])
+        self.assertEqual(len(h.capture.lines("INFO", "computing the forecast before the file")), 1)  # said at the start only
+        self.assertIn("; forecast from this block", health.check(h.out)[1])
+
+    @needs_bin
+    def test_a_forecast_that_does_not_keep_pace_runs_beside_the_blocks(self):
+        h, B = self.forecast_loop(), GOLDEN["golden2"]
+        h.loop.sims.current["sim_s"] = loop.BLOCK_SECONDS  # the last one took a whole block time
         h.at(1)
+        self.assertEqual(h.latest()["meta"]["sim_age_blocks"], 1)
+        self.assertEqual(len(self.early), 1)  # the block's file at once, and no latest file before it
+        self.assertTrue(h.capture.lines("INFO", f"block={B + 1} ")[0].endswith("sim_started"))
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished", 60))
+        self.assertLess(h.loop.sims.current["sim_s"], loop.BLOCK_SECONDS)
+        h.at(2)  # that one was quick again
+        self.assertEqual(self.ages(h), ["0", "1", "0"])
+        h.at(4)  # a block was missed: its file does not wait
+        self.assertEqual(self.ages(h)[3], "1")
+        self.assertIn("catch_up", h.capture.lines("INFO", f"block={B + 3} ")[0])
+
+    @needs_bin
+    def test_the_wait_for_a_forecast_ends_with_the_block_time_and_the_run_goes_on(self):
+        h, B = self.forecast_loop(), GOLDEN["golden2"]
+        h.loop.sims.cmd = ("sh", "-c", "sleep 60", "forecast")  # one that hangs
+        with mock.patch.object(loop, "BLOCK_SECONDS", h.loop.sims.current["sim_s"] + 3):
+            t = time.monotonic()
+            h.at(1)
+        self.assertLess(time.monotonic() - t, 30)
+        self.assertEqual(h.latest()["meta"]["sim_age_blocks"], 1)
+        self.assertTrue(h.loop.sims.running)
+        self.assertTrue(h.capture.lines("INFO", f"block={B + 1} ")[0].endswith("sim_started"))
+
+    @needs_bin
+    def test_no_file_waits_for_the_exact_engine_and_each_horizon_is_published_as_it_is_reached(self):
+        h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 4),
+                    env={"SIM_CMD": "", "HORIZONS": "20,400", "FORECAST_STEP": "1", "FORECAST_PARALLEL": "on"}).start()
+        B = GOLDEN["golden2"]
+        h.at(0)
+        self.assertIn("sim", h.latest()["meta"]["model_pending"])
+        self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "updated", 60))
+        h.at(1)
+        doc = h.latest()
+        self.assertEqual((doc["meta"]["sim_block"], doc["meta"]["native_horizons_reached"], doc["meta"]["forecast"]["mode"]),
+                         (B, [20], "exact"))
+        for name in ("miners_hold", "miners_sell"):
+            self.assertIsInstance(doc["sn1"]["sim"][name]["b20"]["price_drop_pct"], float)
+            self.assertEqual(doc["sn1"]["sim"][name]["b400"]["reason"], simrunner.NOT_REACHED)
+        self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished", 120))
         h.at(2)
-        self.assertEqual(h.latest()["meta"]["forecast"]["base_block"], B + 1)
+        meta = h.latest()["meta"]
+        self.assertEqual((meta["sim_age_blocks"], meta["native_horizons_reached"], meta["forecast"]["step_k"]), (2, [20, 400], 1))
 
 
 # A stand-in for "<BIN> simulate" (ForecastSideBySide): it notes "start", "end" or "fail" with its scenario, pid,

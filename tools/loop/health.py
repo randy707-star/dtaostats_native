@@ -33,7 +33,8 @@ def forecast_words(meta):
     age = meta.get("sim_age_blocks")
     whole = (", in which root sells its whole payout: no root payout on record can be used"
              if "validators_keep_pct" in left_out else "")
-    return f"; forecast from block {meta['sim_block']}, {age} block{'' if age == 1 else 's'} old{whole}"
+    when = "this block" if age == 0 else f"block {meta['sim_block']}, {age} block{'' if age == 1 else 's'} old"
+    return f"; forecast from {when}{whole}"
 
 
 def check(out_dir, now=None):

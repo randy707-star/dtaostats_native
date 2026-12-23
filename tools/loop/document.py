@@ -830,8 +830,13 @@ def write_block(out_dir, block, data):
     """blocks/dtaostats-<block>.json, then dtaostats.json: the same bytes, each renamed into place."""
     path = os.path.join(out_dir, BLOCKS_DIR, f"dtaostats-{block}.json")
     replace_file(path, data)
-    replace_file(os.path.join(out_dir, LATEST), data)
+    write_latest(out_dir, block, data)
     return path
+
+
+def write_latest(out_dir, _block, data):
+    """dtaostats.json alone: a block whose own forecast is still running (loop.py _own_forecast)."""
+    replace_file(os.path.join(out_dir, LATEST), data)
 
 
 def prune(out_dir, keep):

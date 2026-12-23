@@ -55,9 +55,9 @@ class Block(loop.Loop):
         super().__init__(cfg, **kw)
         self.state = state
 
-    def _first_forecast(self, sim_seed, H):
+    def _own_forecast(self, sim_seed, *how):
         shutil.copyfile(sim_seed, self.state)
-        super()._first_forecast(sim_seed, H)
+        return super()._own_forecast(sim_seed, *how)
 
 
 def check_rules(text):

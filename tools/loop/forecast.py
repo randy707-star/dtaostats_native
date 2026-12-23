@@ -37,6 +37,9 @@ with each scenario's cells as simulate wrote them; seconds = each run's own time
 wall_seconds = the update's, cores = usable_cores(). A failure of either run: one line on stderr
 naming the scenario, the run's exit code and the end of its error output; exit 1; no file. Side by
 side, the first run seen to fail stops the other (SIGKILL), which is then not named.
+The exact engine takes minutes: side by side, as soon as both of its runs have passed a horizon h,
+their checkpoints are merged the same way into <out_dir>/sim-<L>.upto-<h>.json, with "complete"
+false and "horizons" the ones reached (simrunner.py carries it while it holds no complete result).
 """
 import json
 import os
@@ -153,10 +156,10 @@ def stop(procs):
         p.wait()
 
 
-def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
+def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel, at_each_look=lambda: None):
     """Each scenario's run: (None, {name: seconds}) when every one exited 0, else (the failure line, {}).
     However it ends (a return, a failed launch, SIGTERM or Ctrl-C raised in the wait), every run
-    still going is killed and waited for first (stop)."""
+    still going is killed and waited for first (stop). Side by side, at_each_look is called while they run."""
     seconds, procs = {}, []
     try:
         if not parallel:
@@ -188,10 +191,72 @@ def run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel):
                     failed = f"{name} (--scenario {scenario}) exited {rc}: {tail(err)}"
                     break
             else:
+                at_each_look()
                 time.sleep(0.02)
         return (failed, {}) if failed is not None else (None, {name: seconds[name] for name, _, _ in runs})
     finally:
         stop(procs)
+
+
+class Unusable(Exception):
+    """What is wrong with a run's result: the line the forecast fails with."""
+
+
+def merge(out_dir, label, plan, step, rule, how, upto=None):
+    """The results of both runs as one (the module text), from their final files, or with `upto` from their
+    checkpoints at that horizon; Unusable when one is not what this forecast asked for. how: seconds,
+    wall_seconds, parallel and cores."""
+    merged, meta0 = {}, None
+    finer = plan != str(step)  # finer steps near the start
+    for name, scenario in SCENARIOS:
+        what = "final file" if upto is None else f"checkpoint at {upto}"
+        try:
+            with open(os.path.join(out_dir, name, result_name(label, upto)), "rb") as f:
+                doc = json.loads(f.read().decode("utf-8"))
+        except (OSError, ValueError) as x:
+            raise Unusable(f"{name} (--scenario {scenario}) left no usable {what}: {x}")
+        meta = doc.get("meta") if isinstance(doc, dict) else None
+        if not isinstance(meta, dict) or meta.get("complete") is not (upto is None) or not isinstance(doc.get("subnets"), dict):
+            raise Unusable(f"{name} (--scenario {scenario}): its {what} is not complete")
+        if "comparison" in meta:
+            raise Unusable(f"{name} (--scenario {scenario}): its result is a comparison (--compare), never a forecast")
+        if meta0 is not None and meta.get("sim_block") != meta0.get("sim_block"):
+            raise Unusable(f"{name}: sim_block {meta.get('sim_block')} is not {meta0.get('sim_block')}")
+        if rule is not None and meta.get("root_sell_rule") != rule:
+            got = meta.get("root_sell_rule")
+            raise Unusable(f"{name} (--scenario {scenario}): root_sell_rule {got!r} is not {rule!r}")
+        if finer and meta.get("step_plan") != plan:
+            raise Unusable(f"{name} (--scenario {scenario}): step_plan {meta.get('step_plan')!r} is not {plan!r}")
+        for key, told in FROM_THE_START_BLOCK.items():
+            if meta0 is not None and meta.get(key) != meta0.get(key):
+                raise Unusable(f"{name}: its {told} of the other scenario")
+        meta0 = meta0 or meta
+        for n, per in doc["subnets"].items():
+            cells = per.get(scenario) if isinstance(per, dict) else None
+            if not isinstance(cells, dict):
+                raise Unusable(f"{name}: subnet {n[:12]} has no {scenario} cells")
+            merged.setdefault(n, {})[scenario] = cells
+    settings = {k: meta0[k] for k in FROM_THE_START_BLOCK if meta0.get(k) is not None}  # an older engine names none
+    if finer:
+        settings["step_plan"] = plan
+    pending = {} if upto is None else {"run_checks_pending": meta0.get("run_checks_pending") or []}
+    return {"meta": {"sim_block": meta0.get("sim_block"), "complete": upto is None, "horizons": meta0.get("horizons"),
+                     "blocks_run": meta0.get("blocks_run"), **pending,
+                     "forecast": {"step_k": step, "mode": "fast" if plan != "1" else "exact",
+                                  "scenarios": [name for name, _ in SCENARIOS], **how,
+                                  "root_sell_rule": rule, **settings}},
+            "subnets": merged}
+
+
+def result_name(label, upto=None):
+    return f"sim-{label}.json" if upto is None else f"sim-{label}.upto-{upto}.json"
+
+
+def put(path, doc):
+    tmp = f"{path}.tmp-{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(doc, f, allow_nan=False)
+    os.replace(tmp, path)
 
 
 def main(argv):
@@ -212,7 +277,6 @@ def main(argv):
         plan, step = step_plan(step_text)
     except ValueError as x:
         return fail(f"the step {step_text!r} {x}")
-    finer = plan != str(step)  # finer steps near the start
     label = option(rest, "--label")
     if not label:
         return fail("no --label")
@@ -224,54 +288,25 @@ def main(argv):
     cores = usable_cores()
     parallel = mode == "on" or (mode == "auto" and cores >= 2)
     t0 = time.monotonic()
-    failed, seconds = run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel)
-    wall = round(time.monotonic() - t0, 3)
-    if failed is not None:
-        return fail(failed)
-    merged, meta0 = {}, None
-    for name, scenario in SCENARIOS:
-        d = os.path.join(out_dir, name)
-        try:
-            with open(os.path.join(d, f"sim-{label}.json"), "rb") as f:
-                doc = json.loads(f.read().decode("utf-8"))
-        except (OSError, ValueError) as x:
-            return fail(f"{name} (--scenario {scenario}) left no usable final file: {x}")
-        meta = doc.get("meta") if isinstance(doc, dict) else None
-        if not isinstance(meta, dict) or meta.get("complete") is not True or not isinstance(doc.get("subnets"), dict):
-            return fail(f"{name} (--scenario {scenario}): its final file is not complete")
-        if "comparison" in meta:
-            return fail(f"{name} (--scenario {scenario}): its result is a comparison (--compare), never a forecast")
-        if meta0 is not None and meta.get("sim_block") != meta0.get("sim_block"):
-            return fail(f"{name}: sim_block {meta.get('sim_block')} is not {meta0.get('sim_block')}")
-        if rule is not None and meta.get("root_sell_rule") != rule:
-            got = meta.get("root_sell_rule")
-            return fail(f"{name} (--scenario {scenario}): root_sell_rule {got!r} is not {rule!r}")
-        if finer and meta.get("step_plan") != plan:
-            return fail(f"{name} (--scenario {scenario}): step_plan {meta.get('step_plan')!r} is not {plan!r}")
-        for key, what in FROM_THE_START_BLOCK.items():
-            if meta0 is not None and meta.get(key) != meta0.get(key):
-                return fail(f"{name}: its {what} of the other scenario")
-        meta0 = meta0 or meta
-        for n, per in doc["subnets"].items():
-            cells = per.get(scenario) if isinstance(per, dict) else None
-            if not isinstance(cells, dict):
-                return fail(f"{name}: subnet {n[:12]} has no {scenario} cells")
-            merged.setdefault(n, {})[scenario] = cells
-    settings = {k: meta0[k] for k in FROM_THE_START_BLOCK if meta0.get(k) is not None}  # an older engine names none
-    if finer:
-        settings["step_plan"] = plan
-    out = {"meta": {"sim_block": meta0.get("sim_block"), "complete": True, "horizons": meta0.get("horizons"),
-                    "blocks_run": meta0.get("blocks_run"),
-                    "forecast": {"step_k": step, "mode": "fast" if plan != "1" else "exact",
-                                 "scenarios": [name for name, _ in SCENARIOS], "seconds": seconds,
-                                 "wall_seconds": wall, "parallel": parallel, "cores": cores,
-                                 "root_sell_rule": rule, **settings}},
-           "subnets": merged}
-    final = os.path.join(out_dir, f"sim-{label}.json")
-    tmp = final + f".tmp-{os.getpid()}"
-    with open(tmp, "w") as f:
-        json.dump(out, f, allow_nan=False)
-    os.replace(tmp, final)
+
+    def one(seconds, upto=None):
+        how = {"seconds": seconds, "wall_seconds": round(time.monotonic() - t0, 3), "parallel": parallel, "cores": cores}
+        put(os.path.join(out_dir, result_name(label, upto)), merge(out_dir, label, plan, step, rule, how, upto))
+
+    to_reach = (option(rest, "--horizons") or "").split(",") if plan == "1" else []
+
+    def reached():
+        while to_reach and all(os.path.exists(os.path.join(out_dir, name, result_name(label, to_reach[0]))) for name, _ in SCENARIOS):
+            passed = round(time.monotonic() - t0, 3)
+            one({name: passed for name, _ in SCENARIOS}, to_reach.pop(0))
+
+    try:
+        failed, seconds = run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel, reached)
+        if failed is not None:
+            return fail(failed)
+        one(seconds)
+    except Unusable as x:
+        return fail(x)
     return 0
 
 

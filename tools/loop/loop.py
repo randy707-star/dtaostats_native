@@ -31,10 +31,13 @@ reading starts with one INFO line once it answers. Then, again and again:
      namespace (unshare -rn) when the kernel allows it; the binary has no network code either way;
   e. decode the 13 counters of H+1 from the step's candidate into the `next` groups;
   f. the pool values at H from the seed go to each row's `observed` group;
-  g. write blocks/dtaostats-<block>.json and dtaostats.json (the same bytes, each renamed into
+  g. run the forecast from this seed, unless one is running or the wait after a failed one is on
+     (simrunner.py: a time limit per run, and a doubling wait after each failure). While it is fast
+     enough to end within the block time, the block's file waits for it (_own_forecast), so that every
+     number in the file is of that block; a slower one runs beside the blocks, and each file carries
+     the newest result there is;
+  h. write blocks/dtaostats-<block>.json and dtaostats.json (the same bytes, each renamed into
      place), then delete block files beyond RETENTION_BLOCKS, oldest first;
-  h. start a simulation on this seed when none is running and no wait after a failed one is on
-     (simrunner.py: a time limit per run, and a doubling wait after each failure);
   i. when block H-1 was processed just before, compare the next values predicted at H-1 with the
      chain's own counters in the seed of H (meta.native_meter), with running totals. The root
      proportion of a subnet whose epoch ran in H is listed there, not counted (document.meter).
@@ -94,6 +97,7 @@ def n_blocks(n):
 STEP_TIMEOUT = 120  # seconds; the step takes well under one
 VERSION_TIMEOUT = 30
 BLOCK_ATTEMPTS = 3  # tries of one block on a node error, at the same hash
+BLOCK_SECONDS = 12.0  # the chain's block time: a block's file waits for its own forecast within it
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
 EXIT_STOPPED, EXIT_SETUP, EXIT_NO_FILE, EXIT_RUN_CAP = 0, 2, 3, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
@@ -725,37 +729,42 @@ class Loop:
             self.meter_total["equal"] += meter_now["equal"]
         self._check_saved_sim(H)
         self._poll_sims(flags)  # W1: a run that ended since iterate's poll lets the next one start now
-        sim_seed = self._sim_seed(seed, tmpdir, H) if self._sim_will_start() else None
-        if sim_seed is not None and self.cfg.forecast and self.sims.current is None:
-            self._first_forecast(sim_seed, H)
-            sim_seed = None  # this block's run has just finished; the next block starts the next one
-        self._poll_sims(flags)  # W1: this file carries the newest result
-        groups, carried = document.sim_groups(self.sims.current, netuids, self.cfg.horizons, H)
-        rows = {n: document.assemble_row(parts[n], nxt[n], groups.get(n)) for n in netuids}
         text = document.undefined_text(undefined)
         if text != self.last_undefined:
             if text:
                 log.warning("undefined ratios (written as 0.0): %s", text)
             self.last_undefined = text
-        meta = document.build_meta(
-            info=info, counters=counters, wall_seconds=self.clock() - t0, version=VERSION,
-            horizons=self.cfg.horizons, sim=self.sims.current, carried=carried, has_rows=True,
-            not_started_list=not_started, step_s=step_s, binary_sha12=self.bin_sha12, seed_sha12=seed_sha12,
-            drained=drained, meter_now=meter_now, meter_total=self.meter_total,
-            observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
-            top_nulls=document.top_null_reasons(top_keys),
-            choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
-            yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only, version_change=change)
-        t_render = self.clock()
-        doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
-        data = document.file_bytes(doc)
-        t_write = self.clock()
-        path = document.write_block(self.cfg.out_dir, H, data)
-        v2.write(self.cfg.out_dir, doc, log)  # dtaostats-v2.json from the same doc; never raises (v2.py)
-        document.write_csv(self.cfg.out_dir, document.csv_bytes(doc, self.cfg.horizons))
+
+        def write(write_file):
+            """Render the block with the newest forecast there is; write_file puts it in place. Returns (meta, path)."""
+            groups, carried = document.sim_groups(self.sims.current, netuids, self.cfg.horizons, H)
+            rows = {n: document.assemble_row(parts[n], nxt[n], groups.get(n)) for n in netuids}
+            meta = document.build_meta(
+                info=info, counters=counters, wall_seconds=self.clock() - t0, version=VERSION,
+                horizons=self.cfg.horizons, sim=self.sims.current, carried=carried, has_rows=True,
+                not_started_list=not_started, step_s=step_s, binary_sha12=self.bin_sha12, seed_sha12=seed_sha12,
+                drained=drained, meter_now=meter_now, meter_total=self.meter_total,
+                observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
+                top_nulls=document.top_null_reasons(top_keys),
+                choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
+                yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only, version_change=change)
+            t_render = self.clock()
+            doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
+            data = document.file_bytes(doc)
+            t_write = self.clock()
+            path = write_file(self.cfg.out_dir, H, data)
+            v2.write(self.cfg.out_dir, doc, log)  # dtaostats-v2.json from the same doc; never raises (v2.py)
+            document.write_csv(self.cfg.out_dir, document.csv_bytes(doc, self.cfg.horizons))
+            log.debug("block %d written: %d bytes, render %.3f s, files %.3f s", H, len(data), t_write - t_render,
+                      self.clock() - t_write)
+            return meta, path
+
+        sim_seed = self._sim_seed(seed, tmpdir, H) if self._sim_will_start() else None
+        if sim_seed is not None and self._own_forecast(sim_seed, H, t0, flags, lambda: write(document.write_latest)):
+            sim_seed = None  # the run from this block has ended, or its time is up and it goes on beside the blocks
+        self._poll_sims(flags)  # W1: this file carries the newest result
+        meta, path = write(document.write_block)
         document.prune(self.cfg.out_dir, self.cfg.retention_blocks)
-        log.debug("block %d written: %d bytes, render %.3f s, block file and latest file %.3f s", H, len(data),
-                  t_write - t_render, self.clock() - t_write)
         self.prev = {"block": H, "hash": info["hash"], "next": nxt, "top": top, "drained": drained,
                      "change": change is not None}
         if sim_seed is not None and self.sims.start(sim_seed, H, node_spec=self._node_spec()):
@@ -768,7 +777,7 @@ class Loop:
         if self.cfg.max_blocks and self.blocks_written >= self.cfg.max_blocks:
             self.stopping.set()
         log.info("block=%d rows=%d calls=%d MB=%.3f s=%.3f read_s=%.3f compute_s=%.3f sim_age=%s meter=%s flags=%s",
-                 H, len(rows), counters.calls, (counters.bytes_up + counters.bytes_down) / 1e6, total, read_s,
+                 H, len(netuids), counters.calls, (counters.bytes_up + counters.bytes_down) / 1e6, total, read_s,
                  total - read_s, "-" if meta["sim_age_blocks"] is None else meta["sim_age_blocks"],
                  "-" if meter_now is None else f"{meter_now['equal']}/{meter_now['subnets']}",
                  ",".join(flags) or "-")
@@ -812,22 +821,36 @@ class Loop:
             pass
         return cand, drained, step_s
 
-    def _first_forecast(self, sim_seed, H):
-        """The forecast's cold start (SIM_CMD empty): while no forecast result is carried, the first
-        file waits for the first forecast run, from its own block, so it carries every forecast cell.
-        A run that fails or passes SIM_MAX_SECONDS leaves the file without the forecast (sim in
-        meta.model_pending), with simrunner's WARN line; a stop request ends the wait."""
+    def _own_forecast(self, sim_seed, H, t0, flags, write_latest):
+        """Run the forecast from block H and wait for it, so that the file of block H carries it; False,
+        and nothing started, when the file is not to wait: for a SIM_CMD of your own, for the exact engine
+        (minutes to its first horizon), for a block of a catch-up, and when a forecast as long as the last one
+        would not end within the block time. The latest files get the chain's numbers before the wait, with the
+        last forecast. The wait ends with the block time; the run then goes on beside the blocks. Only the first
+        file of a cold start waits as long as the run takes. A run that fails, or a stop request, ends the wait:
+        the file carries the last forecast, or none (sim in meta.model_pending)."""
+        last = self.sims.current
+        if not self.cfg.forecast or self.cfg.forecast_step == "1" or last is not None and (
+                "catch_up" in flags or not last["complete"] or self.clock() - t0 + last["sim_s"] >= BLOCK_SECONDS):
+            return False
         if not self.sims.start(sim_seed, H, node_spec=self._node_spec()):
-            return
+            return True
         t = self.clock()
-        log.info("block %d: computing the forecast before the file (FORECAST_STEP=%s)", H, self.cfg.forecast_step)
+        if last is None:
+            log.info("block %d: computing the forecast before the file (FORECAST_STEP=%s)", H, self.cfg.forecast_step)
+        else:
+            write_latest()
         outcome = None
-        while self.sims.running and not self.stopping.is_set():
+        while self.sims.running and not self.stopping.is_set() and (last is None or self.clock() - t0 < BLOCK_SECONDS):
             outcome = self.sims.poll()
             if outcome in ("finished", "failed"):
                 break
             self.stopping.wait(0.05)
-        log.info("block %d: the forecast %s in %.1f s", H, outcome or "was not waited for", self.clock() - t)
+        if last is None:
+            log.info("block %d: the forecast %s in %.1f s", H, outcome or "was not waited for", self.clock() - t)
+        elif self.sims.running:
+            flags.append("sim_started")
+        return True
 
     def _poll_sims(self, flags):
         """W1: poll the running simulation during a block, as iterate does once before it. A run that
