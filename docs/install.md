@@ -135,7 +135,7 @@ by hand, the options `--alpha-out` to `--yield-base` win over the environment. `
 ## Dependencies
 
 The binary links subtensor (no patches inside it). Its Substrate crates come from subtensor's own
-repo at its `v601` tag, with the `[patch]` entries of subtensor's
+repo at its `v602` tag, with the `[patch]` entries of subtensor's
 `Cargo.toml` that our graph uses; `Cargo.lock` pins every package. Beyond subtensor's crates,
 `Cargo.toml` names 6 crates: `parity-scale-codec`,
 `scale-info`, `substrate-fixed`, `serde_json`, `hex` and `log`. The loop adds 0 packages. The

@@ -87,7 +87,7 @@ def seed_doc(rows=None, max_epochs="0x02"):
     kv = {key(item, n): v for n, r in rows.items() for item, v in r.items()}
     kv[key("MaxEpochsPerBlock")] = max_epochs
     return {"endpoint": "synthetic", "block": B, "hash": SEED_HASH, "parent": "0x" + "cd" * 32,
-            "spec_version": 601, "netuids": sorted(rows), "kv": kv, "status": "OK"}
+            "spec_version": 602, "netuids": sorted(rows), "kv": kv, "status": "OK"}
 
 
 def counters(netuids=NETUIDS, drained=(DRAINED,)):
@@ -103,7 +103,7 @@ def counters(netuids=NETUIDS, drained=(DRAINED,)):
 
 
 def counter_doc(kv, netuids=NETUIDS):
-    return {"endpoint": "synthetic", "block": B1, "hash": None, "parent": SEED_HASH, "spec_version": 601,
+    return {"endpoint": "synthetic", "block": B1, "hash": None, "parent": SEED_HASH, "spec_version": 602,
             "netuids": list(netuids), "kv": kv, "status": "OK"}
 
 
@@ -255,7 +255,7 @@ class Results(Case):
 
 
 class DrainedSet(Case):
-    """The drained set follows drain_pending at B+1 (spec 601), derived from the seed alone."""
+    """The drained set follows drain_pending at B+1 (spec 602), derived from the seed alone."""
 
     def drained(self, rows, max_epochs="0x02", netuids=NETUIDS):
         cand = counter_doc(counters(netuids), netuids)
@@ -370,7 +370,7 @@ class BadInputs(Case):
                  ("candidate", "spec_version", 600, "spec_version 600 is not the seed's"),
                  ("child", "netuids", NETUIDS[:-1], "netuids differ"),
                  ("child", "status", "STOPPED: x", "status is not OK"),
-                 ("seed", "spec_version", 600, "spec_version 601 is not the seed's 600")]
+                 ("seed", "spec_version", 600, "spec_version 602 is not the seed's 600")]
         for which, field, value, why in cases:
             with self.subTest(which=which, field=field):
                 docs = {"seed": seed_doc(), "cand": counter_doc(counters()), "child": counter_doc(counters())}
@@ -383,22 +383,22 @@ class BadInputs(Case):
     def test_spec_comes_from_the_binary_or_the_seed(self):
         docs = {"seed": seed_doc(), "cand": counter_doc(counters()), "child": counter_doc(counters())}
         for d in docs.values():
-            d["spec_version"] = 602
+            d["spec_version"] = 603
         # Without --spec the seed's own spec is the one checked: no spec is fixed in the script.
         rc, out = self.run_verify(**docs)
         self.assertEqual(rc, 0, out)
-        self.assertIn("SETS from the seed (spec 602, from the seed)", out)
-        self.assertIn("WARN spec 602: the emit and drain rules here were written from the runtime source at "
-                      "spec 601; check them against the source of spec 602", out)
+        self.assertIn("SETS from the seed (spec 603, from the seed)", out)
+        self.assertIn("WARN spec 603: the emit and drain rules here were written from the runtime source at "
+                      "spec 602; check them against the source of spec 603", out)
         rc, plain = self.run_verify()
         self.assertEqual(rc, 0, plain)
         self.assertNotIn("WARN", plain)
         self.assertEqual(out.splitlines()[-1], PAIR)
         # With --spec (the binary's runtime spec), the seed must be of that spec.
-        rc, out = self.run_verify(spec=602, **docs)
+        rc, out = self.run_verify(spec=603, **docs)
         self.assertEqual(rc, 0, out)
-        self.assertIn("SETS from the seed (spec 602, from the binary)", out)
-        self.assert_bad("seed: spec_version 602; the binary's runtime is spec 601", spec=601, **docs)
+        self.assertIn("SETS from the seed (spec 603, from the binary)", out)
+        self.assert_bad("seed: spec_version 603; the binary's runtime is spec 602", spec=602, **docs)
 
     def test_missing_key(self):
         cand = counter_doc(counters())
@@ -442,7 +442,7 @@ class Command(unittest.TestCase):
                 self.assertEqual(p.returncode, want, p.stdout + p.stderr)
         p = subprocess.run([sys.executable, "-I", "-B", VERIFY_PY], capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
-        for spec_args, want in ((["--spec", "601"], 0), (["--spec", "600"], 2), (["--spec", "x"], 2),
+        for spec_args, want in ((["--spec", "602"], 0), (["--spec", "600"], 2), (["--spec", "x"], 2),
                                 (["--spec"], 2)):
             with self.subTest(spec=spec_args):
                 p = subprocess.run([sys.executable, "-I", "-B", VERIFY_PY, *spec_args, paths["seed"],

@@ -1,6 +1,6 @@
 //! The drain observer: the pending emission drained at each epoch, per watched item.
 //!
-//! At spec 601, run_coinbase (pallets/subtensor/src/coinbase/run_coinbase.rs) first accrues, for
+//! At spec 602, run_coinbase (pallets/subtensor/src/coinbase/run_coinbase.rs) first accrues, for
 //! every subnet it emits to (emit_to_subnets, run_coinbase.rs:123 -> :375):
 //! - PendingServerEmission[n] += the miner slot (the mutate at :466, every emitting subnet);
 //! - PendingValidatorEmission[n] += the validator slot after root's carve-off (:476, every

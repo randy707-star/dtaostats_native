@@ -10,7 +10,8 @@ Usage: python3 -I -B tools/verify/verify.py [--spec <N>] <seed.json> <candidate.
   child.json      the counters the chain recorded at block B+1 (same layout)
 
 The emit set and the drained set are derived from the seed alone, by these rules, written from
-the runtime source and checked line by line at spec 601 (pallets/subtensor/src at that spec). The spec is not fixed here:
+the runtime source and checked line by line at spec 601 (pallets/subtensor/src at that spec); at spec 602 those source
+files are the same, byte for byte. The spec is not fixed here:
 when subtensor moves, tools/bump.sh lists the lines that name the old spec so a person checks
 these rules against the new source.
   emit set   coinbase/subnet_emissions.rs get_subnets_to_emit_to over get_all_subnet_netuids:
@@ -42,7 +43,7 @@ import sys
 
 # The spec whose runtime source the emit and drain rules below were written from. Another spec is
 # still checked, with one WARN line: a person compares these rules with that spec's source.
-RULES_SPEC = 601
+RULES_SPEC = 602
 
 # The 13 counters, in output order: (item, value type, phase). The phase says where block_step
 # (coinbase/block_step.rs) writes the item in block B+1, and so how it is compared:
@@ -78,7 +79,7 @@ REPORT_WHEN_DRAINED = {"root_prop"}
 TYPES = {"u64": (8, 0, False), "U64F64": (16, 64, False), "U96F32": (16, 32, False),
          "I96F32": (16, 32, True)}
 
-# Storage defaults at spec 601 (pallets/subtensor/src/lib.rs and the runtime's constants), used
+# Storage defaults at spec 602 (pallets/subtensor/src/lib.rs and the runtime's constants), used
 # when the seed holds a key with a null value.
 DEFAULT_TEMPO = 360
 DEFAULT_MAX_EPOCHS_PER_BLOCK = 2

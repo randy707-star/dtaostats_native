@@ -208,6 +208,7 @@ def main(argv=None):
     ap.add_argument("--min-gap", type=float, default=2.0, help="seconds between calls (at least 2)")
     ap.add_argument("--no-accounts", action="store_true", help="skip the System.Account pot rows")
     ap.add_argument("--plan", action="store_true", help="print the key plan for netuids 0-128; no network")
+    ap.add_argument("--endpoint", help="what the file names as its source, in place of the node's address")
     ap.add_argument("--seal", action="store_true",
                     help="after writing --out: print its sha256, write <out>.meta.json, chmod 000 <out>")
     args = ap.parse_args(argv)
@@ -236,7 +237,7 @@ def main(argv=None):
 
     rpc = Rpc(args.url, args.max_calls, args.min_gap)
     t0 = time.monotonic()
-    out = {"endpoint": redact(args.url), "agent": AGENT}
+    out = {"endpoint": args.endpoint or redact(args.url), "agent": AGENT}
     try:
         fin = need(rpc.call("chain_getFinalizedHead", []), "finalized head")
         if args.block is None:

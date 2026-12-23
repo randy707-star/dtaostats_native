@@ -62,11 +62,14 @@ FAKE_SIM = os.path.join(TESTS, "fake_sim.py")
 REAL_BIN = os.environ.get("LOOP_TEST_REAL_BIN")
 needs_bin = unittest.skipUnless(REAL_BIN and os.access(REAL_BIN, os.X_OK), "LOOP_TEST_REAL_BIN names no binary")
 GOLDEN = {"golden1": 9632036, "golden2": 9631888}
-# The three blocks of tests/golden.sh, recorded at spec 601: the real binary is checked against the chain on
-# these. (golden1 and golden2 were recorded at spec 497: the chain's rules changed since, so they are input only.)
+# The blocks of tests/golden.sh, recorded at spec 601 and at spec 602: the real binary is checked against the chain
+# on these. (golden1 and golden2 were recorded at spec 497: the chain's rules changed since, so they are input only.)
 GOLDEN601 = {"golden601a": 9778360, "golden601b": 9778362, "golden601c": 9778319}
-DRAINED = {"golden601a": [66], "golden601b": [36, 64], "golden601c": [107]}  # epochs in block B+1
-BLOCK_OF = {**GOLDEN, **GOLDEN601}
+GOLDEN602 = {"golden602b": 9781200, "golden602c": 9781199}
+RECORDED = {**GOLDEN601, **GOLDEN602}
+DRAINED = {"golden601a": [66], "golden601b": [36, 64], "golden601c": [107],  # epochs in block B+1
+           "golden602b": [99, 106], "golden602c": [107]}
+BLOCK_OF = {**GOLDEN, **RECORDED}
 # sha256 of the main network's public domain: the test pins config.PUBLIC_DOMAIN without naming it in
 # this file.
 PUBLIC_DOMAIN_SHA256 = "c89ea5765f1f372bdae0358d63dfdb2430932c4a2c3953cd7929174e44f6ef7b"
@@ -1298,7 +1301,7 @@ def two_golden_blocks(name, tamper=None):
 @needs_bin
 class GoldenEndToEnd(unittest.TestCase):
     def test_next_equals_the_chain_record_of_the_next_block(self):
-        for name in GOLDEN601:
+        for name in RECORDED:
             with self.subTest(name=name):
                 seed, child = golden_seed(name), golden_child(name)
                 h = Harness(self, [fake_node.block_from_seed(seed)]).start()

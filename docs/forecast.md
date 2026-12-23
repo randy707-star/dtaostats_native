@@ -198,7 +198,7 @@ that holds such a block reads its terms there.
 ## Default projection
 
 Both forecast scenarios run subtensor's own code on the selected starting storage. Nobody stakes,
-unstakes, swaps or calls `claim_root`; the only sales are the scenario's (above). The loop runs
+unstakes, swaps or calls `claim_root` or `redeem_basket`; the only sales are the scenario's (above). The loop runs
 them with the start block's price feed kept up and with the epoch corrections below. The chain's
 own trades still run: the protocol's buy with any excess TAO each block
 (`coinbase/run_coinbase.rs`, `inject_and_maybe_swap`), and gamma conversion at an epoch, which sells and buys
@@ -210,7 +210,7 @@ work already in storage.
   subnets that receive emissions is above 1, and is recycled otherwise (`coinbase/run_coinbase.rs`,
   `emit_to_subnets`; the price test is `root_sell_flag_for_total_price`).
 - On the chain, a root dividend goes to the validator's basket and is sold when a staker calls
-  `claim_root`; the sale is recorded in `SubnetRootSellTao` (`staking/claim_root.rs`). The forecast
+  `claim_root`, or since runtime 602 `redeem_basket`; the sale is recorded in `SubnetRootSellTao` (`staking/claim_root.rs`). The forecast
   sells root's dividends at each drain instead, as that claim sells: an upper bound on root sales.
 
 The paths are under `pallets/subtensor/src/` at the subtensor commit pinned in `Cargo.toml`.

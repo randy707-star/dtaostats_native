@@ -9,40 +9,40 @@ publish = false
 license = "MIT-0"
 
 [dependencies]
-node-subtensor-runtime = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-subtensor = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-subtensor-swap = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-alpha-assets = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-commitments = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-crowdloan = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-drand = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-subtensor-runtime-common = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
+node-subtensor-runtime = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-subtensor = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-subtensor-swap = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-alpha-assets = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-commitments = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-crowdloan = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-drand = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+subtensor-runtime-common = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 # spec 500+: the runtime's Aura AuthorityId is subtensor_pq_consensus::PqAuthorityId (runtime/src/lib.rs:89 at v601).
-subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
+subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 # subtensor 500+: subtensor forks pallet-multisig as 41.0.0-subtensor (pallets/multisig) beside the vendored
 # polkadot-sdk pallet-multisig 41.0.0. From a git source the runtime's path dependency on it matches both, and cargo takes
 # the higher 41.0.0; this exact pin keeps the runtime on the fork (v601 runtime/src/lib.rs:672-673 and hashed_auth.rs use it).
-pallet-multisig = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", version = "=41.0.0-subtensor", default-features = false, features = ["std"] }
-frame-support = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-frame-system = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-sp-core = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-sp-io = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
+pallet-multisig = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", version = "=41.0.0-subtensor", default-features = false, features = ["std"] }
+frame-support = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+frame-system = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-core = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-io = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 # The drain observer (src/drain.rs) implements this crate's Externalities traits; it was already in the
 # graph at this rev (no new crate), and no direct dependency re-exports ExtensionStore.
-sp-externalities = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-sp-runtime = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-sp-consensus-aura = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-balances = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-scheduler = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-pallet-aura = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
+sp-externalities = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-runtime = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-consensus-aura = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-balances = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-scheduler = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-aura = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 codec = { package = "parity-scale-codec", version = "3.7.5", default-features = false, features = ["derive", "std"] }
 scale-info = { version = "2.11.2", default-features = false, features = ["derive", "std"] }
 substrate-fixed = { git = "https://github.com/encointer/substrate-fixed.git", tag = "v0.6.0", default-features = false, features = ["std"] }
 serde_json = { version = "1.0.145", default-features = false, features = ["std"] }
 hex = { version = "0.4.3", default-features = false, features = ["std"] }
 log = { version = "0.4.28", default-features = false, features = ["std"] }
-pallet-subtensor-swap-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
-subtensor-custom-rpc-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3", default-features = false, features = ["std"] }
+pallet-subtensor-swap-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+subtensor-custom-rpc-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 
 # Own workspace root: a parent workspace never takes this crate in.
 [workspace]
@@ -57,15 +57,15 @@ debug = false
 lto = "fat"
 codegen-units = 1
 
-# ---- subtensor/Cargo.toml (rev 26b0fa55) [patch] entries that our graph uses ----
+# ---- subtensor/Cargo.toml (rev 2b776f21) [patch] entries that our graph uses ----
 # subtensor patches risc0-zkvm, risc0-circuit-rv32im, evm-gasometer, fips204, fips205 and
 # w3f-bls with path crates in its vendor/; here all 6 come from subtensor's own repo at the same
 # rev.
 [patch.crates-io]
-risc0-zkvm = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
-risc0-circuit-rv32im = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
-evm-gasometer = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
-fips204 = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
-fips205 = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
-w3f-bls = { git = "https://github.com/opentensor/subtensor", rev = "26b0fa5537fa93668b3292f3f00563fcc9e291f3" }
+risc0-zkvm = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
+risc0-circuit-rv32im = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
+evm-gasometer = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
+fips204 = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
+fips205 = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
+w3f-bls = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
 zstd-sys = { git = "https://github.com/gztensor/zstd-sys" }

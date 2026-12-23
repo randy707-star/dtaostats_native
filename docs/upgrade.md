@@ -13,7 +13,7 @@ those rebuilds are what to review against the new source:
 |---|---|---|
 | `src/main.rs` (`step`) | The next-block replay: the runtime's block-start hook on the seed | none |
 | `src/drain.rs` | The drain observer: reads each epoch's drained pending emission from the runtime's own writes | the write order of `run_coinbase` and `drain_pending` it relies on (`coinbase/run_coinbase.rs`), which the exact engine's drain corrections use |
-| `tools/verify/verify.py` | The offline check of a replayed block against the chain's record, on the 13 counters | the emit-set and drained-set rules (`coinbase/subnet_emissions.rs`, `coinbase/run_coinbase.rs`), written from the spec-497 source and compared line by line with 601; `tools/bump.sh` lists the lines that name the spec |
+| `tools/verify/verify.py` | The offline check of a replayed block against the chain's record, on the 13 counters | the emit-set and drained-set rules (`coinbase/subnet_emissions.rs`, `coinbase/run_coinbase.rs`), written from the spec-497 source and compared line by line with 601; at 602 those files are the same, byte for byte. `tools/bump.sh` lists the lines that name the spec |
 | `src/terms.rs` | The emission terms of H+1, from the runtime's public functions | `mod port`: a line-for-line port of the private share and gate code (`coinbase/subnet_emissions.rs`) |
 | `src/emission.rs` | The split of the block emission in the forecast, from the chain's own public answer about every subnet's share and gate (`get_all_emission_gate_info`); it also names the chain's settings in the output | the write of the gate's bar, which that answer reads but does not store |
 | `src/sim.rs` | The exact engine: the whole block hook every block, the forecast corrections and the root and miner sales | the miner sale's author fee settlement (`settle_alpha_fee_to_author`); the root sale's credit of the root reserves (`SubnetRootSellTao`, root's `SubnetTAO` and `SubnetAlphaOut`, `TotalStake`); the drain corrections: the undo of the root recycle and the `MinerBurned` write |
@@ -26,7 +26,7 @@ those rebuilds are what to review against the new source:
 tools/bump.sh <subtensor commit, 40 hex>                      # fetches that one commit: needs the network
 tools/bump.sh <subtensor commit> --src <local subtensor clone>  # reads your clone, never fetches into it
 tools/bump.sh <subtensor commit> --src <clone> --offline      # containers with no network, cargo offline
-tools/bump.sh <runtime spec N, e.g. 601>                      # subtensor's tag vN: needs the network
+tools/bump.sh <runtime spec N, e.g. 602>                      # subtensor's tag vN: needs the network
 tools/bump.sh <spec N> --src <clone> --offline                # the tag vN of your clone
 docker compose up -d --build                                  # then rebuild and restart the service
 ```
@@ -42,7 +42,7 @@ image). Its steps, each printed as one `STEP <x> ok` line:
 
 - a. It reads subtensor's `Cargo.toml`, `Cargo.lock`, the manifests of its vendored patch crates
   and the runtime and pallet sources at that commit, and the new runtime's spec version. For each
-  crate we vendor (none at 601) it names the source subtensor's `Cargo.lock` gives it
+  crate we vendor (none at 602) it names the source subtensor's `Cargo.lock` gives it
   (`vendor/<name>/VENDORED.md`, its `lock source:` line), and stops if that source changed or the
   crate is gone.
 - b. It re-derives, from those sources, the storage declarations of every item listed in the golden
@@ -60,7 +60,7 @@ image). Its steps, each printed as one `STEP <x> ok` line:
   source it cannot read stops the bump too (`tools/bump/mirror.py check` exit 2).
 - c. It rewrites `Cargo.toml`: every subtensor revision becomes the new commit, the polkadot-sdk
   fork and revision follow subtensor's, and the `[patch]` tables are regenerated from subtensor's.
-  A `[patch]` of our own sits above them and stays as it is (none at 601).
+  A `[patch]` of our own sits above them and stays as it is (none at 602).
 - d. It rebuilds `Cargo.lock` from subtensor's own lock file, pruned by cargo to our graph, and
   stops if unused patch entries remain.
 - e. It builds the binary and stops if `version` reports another spec version than the runtime
@@ -88,7 +88,7 @@ image). Its steps, each printed as one `STEP <x> ok` line:
 - At each spec move: check the Lending pallet's name and its 4 items (3 switches and
   `TotalPositions`), which the loop reads at every block (see [Known limits](operations.md#known-limits)).
 
-The pins reach only as far as the recorded blocks (4 epoch payouts among them) and the 720-block
+The pins reach only as far as the recorded blocks (7 epoch payouts among them) and the 720-block
 comparison. Review the rebuilt code in the table above against the new source.
 
 Then rebuild and restart the service: `docker compose up -d --build`. A plain `docker compose up -d`

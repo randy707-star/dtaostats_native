@@ -158,6 +158,16 @@ class Recording(unittest.TestCase):
         self.assertEqual(rec["endpoint"], "http://node.invalid:9/")
         self.assertEqual(len(rec["kv"]), meta["keys"])
 
+    def test_the_file_names_the_given_endpoint_in_place_of_the_address(self):
+        items = os.path.join(HERE, "counter-items.txt")
+        with mock.patch.object(rs.Rpc, "call", fake_node()):
+            rc, text = self.run_main(["--items", items, "--no-accounts", "--block", "100", "--out", self.out,
+                                      "--url", URL, "--endpoint", "own-node"])
+        with open(self.out) as f:
+            data = f.read()
+        self.assertEqual((rc, json.loads(data)["endpoint"]), (0, "own-node"))
+        self.assertNotIn("node.invalid", data + text)
+
     def test_paged_prefixes_marks_only_a_run_that_paged_every_dmap_to_a_short_page(self):
         """4b: the root-only rule reads the dividend maps only when the seed lists both in paged_prefixes."""
         items = os.path.join(HERE, "seed-items.txt")

@@ -507,7 +507,7 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
         return Err("Aura Authorities unexpectedly in the seed".into());
     }
     // spec 500+: written in the runtime's own Aura AuthorityId type (PqAuthorityId, runtime/src/lib.rs:89
-    // at v601). The Legacy variant (codec index 0) holds the raw 32 bytes, and AdminUtils::resolve_authority_account
+    // at v602). The Legacy variant (codec index 0) holds the raw 32 bytes, and AdminUtils::resolve_authority_account
     // maps a Legacy id with no AuthorityAccount entry to AccountId32(bytes), so the stand-in still names the author.
     let aura_ids: Vec<<Runtime as pallet_aura::Config>::AuthorityId> = vec![PqAuthorityId::Legacy(AURA_KEY)];
     let aura_val = aura_ids.encode();

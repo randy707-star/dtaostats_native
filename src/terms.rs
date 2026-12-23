@@ -133,7 +133,7 @@ pub struct Pre {
 }
 
 /// Line-for-line ports of the private share code of pallets/subtensor/src/coinbase/
-/// subnet_emissions.rs at the pinned release (subtensor 601), with FixedExt::safe_div of
+/// subnet_emissions.rs at the pinned release (subtensor 602), with FixedExt::safe_div of
 /// primitives/safe-math. They read storage only: the bar that maybe_update_emission_gate_bar would
 /// store is returned instead, and apply_emission_gate takes it and returns each subnet's gate factor
 /// besides gating the shares in place.

@@ -4,8 +4,8 @@
 # or a new order, changes their bodies). tools/bump.sh step b hashes each one at the new release
 # (tools/bump/mirror.py check) and stops if one changed or is gone.
 # One a line: <path in subtensor's tree> <fn> <sha12 of its body at the pinned release> <where ours mirrors it>.
-# The sha12s are those of subtensor 26b0fa5537fa (tag v601, the commit Cargo.toml pins); the files are
-# byte copies in tests/fixtures/mirror-v601. After a bump stops here: read the function against the new
+# The sha12s are those of subtensor 2b776f21d01e (tag v602, the commit Cargo.toml pins); the files are
+# byte copies in tests/fixtures/mirror-v602. After a bump stops here: read the function against the new
 # release, change ours to match, then put its new sha12 here (mirror.py hash --tree <tree> <path> <fn>).
 pallets/subtensor/src/coinbase/block_step.rs block_step_for 720482aac798 src/ff.rs FastRun::step: a block's order (the coinbase, the pool tax, the moving prices, then the root proportion; the hook's other per-block work is left out, as meta.fast.left_out lists)
 pallets/subtensor/src/coinbase/block_step.rs update_root_prop_for b5f78ce68976 src/emission.rs refresh_root_prop: RootProp of the emit set after a step and after a corrected drain
@@ -25,8 +25,9 @@ pallets/subtensor/src/coinbase/pool_liquidity_tax.rs matched_burns 88e29c03cd76 
 pallets/subtensor/src/coinbase/credited_flow.rs flow_gamma e900df543031 src/ff.rs flow_gamma: the TAO of a gamma purchase and the burn bonus added to FlowNet
 pallets/subtensor/src/coinbase/credited_flow.rs flow_borrow_repay 7ddca9358b99 src/ff.rs flow_gamma: the chain's own function that adds an amount to FlowNet and nothing else
 pallets/subtensor/src/rpc_info/flow_info.rs get_all_emission_gate_info eda03c3e500a src/emission.rs view: the chain's shares after every stage, read without storing the bar
-pallets/subtensor/src/staking/claim_root.rs root_claim_for_hotkey_into 3d082267548a src/sim.rs root_sell, called by src/ff.rs FastRun::drain and src/sim.rs at_drain: the root sale and SubnetRootSellTao
-pallets/subtensor/src/staking/claim_root.rs sell_basket_alpha_for_root_tao b125e3a161ab src/sim.rs root_sell: the sale of root's lot, in one transaction, booked as a flow out
+pallets/subtensor/src/staking/claim_root.rs root_claim_for_hotkey_into 2568b86b84a0 src/sim.rs root_sell, called by src/ff.rs FastRun::drain and src/sim.rs at_drain: a claim; ours starts at the sale of a holding (execute_basket_redemption)
+pallets/subtensor/src/staking/claim_root.rs execute_basket_redemption 649163d39514 src/sim.rs root_sell: the sale and SubnetRootSellTao (the chain first takes the alpha from the stake and sells what it really took; ours starts at the sale)
+pallets/subtensor/src/staking/claim_root.rs sell_basket_alpha_for_root_tao c0cb27d38571 src/sim.rs root_sell: the sale of root's lot, in one transaction, booked as a flow out (on a removed subnet the chain also keeps TotalStake as it was; the forecast sells on none)
 pallets/subtensor/src/staking/claim_root.rs swap_basket_alpha_for_tao_chunks df612707a664 src/sim.rs swap_alpha_chunks: fee-free, at the minimum price, in chunks of at most 1000 x the alpha reserve
 pallets/subtensor/src/staking/claim_root.rs credit_root_reserves c7aa620108b7 src/ff.rs FastRun::drain and src/sim.rs at_drain: root's SubnetTAO, SubnetAlphaOut and TotalStake credited
 pallets/subtensor/src/subnets/gamma.rs allot_gamma_emission 00a22d807a7b src/ff.rs FastRun::accrue: the gamma share of alpha out

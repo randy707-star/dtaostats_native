@@ -5,13 +5,13 @@ Part of the [dtaostats native backend](../README.md).
 ## How we check it against the chain
 
 - **The next block.** `next` comes from running subtensor's own block-start code on the finalized
-  state of H. Three recorded pairs from the main network, each a block and its child, are replayed by
-  `tests/run.sh <binary>`: blocks 9,778,319, 9,778,360 and 9,778,362, recorded on 22 December 2026 at
-  spec 601. The check compares the raw bytes of the 13 counters (emissions, pending payouts, the
+  state of H. Five recorded pairs from the main network, each a block and its child, all of 22 December
+  2026, are replayed by `tests/run.sh <binary>`: blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601,
+  and 9,781,199 and 9,781,200 at spec 602. The check compares the raw bytes of the 13 counters (emissions, pending payouts, the
   price gate's bar, moving price and root proportion) and skips a value that is absent or zero on
   both sides. All 139 subnets are bit-equal on each pair, and every pin holds (the candidate's bytes, the
-  emission terms and the runtime log). The child blocks pay out 4 subnet epochs, so the pairs also test
-  the payout rules, and one of them, 9,778,320, moves the price gate's bar. On a subnet whose epoch ran in the block, the root proportion follows from the
+  emission terms and the runtime log). The child blocks pay out 7 subnet epochs, so the pairs also test
+  the payout rules, and two of them, 9,778,320 and 9,781,200, move the price gate's bar. On a subnet whose epoch ran in the block, the root proportion follows from the
   epoch's payout per neuron, which our light state does not hold: there `tools/verify/verify.py`
   prints that one value and does not count it. The replay uses the parent's stored price feed and a
   fixed stand-in block author.
@@ -54,7 +54,7 @@ SKIP_WASM_BUILD=1 cargo test --release --locked
 
 `tests/run.sh` runs the offline Python and shell suites with the network cut (`unshare -rn`, or
 inside a namespace that has only loopback; where neither is possible it runs nothing and exits 2),
-and with a binary also the three recorded pairs: 9 suites and 427 tests. The binary can be the
+and with a binary also the five recorded pairs: 9 suites and 430 tests. The binary can be the
 image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded pairs and the tests that run the
 binary are skipped. The Rust tests run separately: 83 with `cargo test` (63 unit
 tests; in `tests/`, 4 for the fast engine, 10 refusals, 3 for the root scenarios, 1 for the basket

@@ -9,7 +9,7 @@
     hasher changed, lists the items it cannot re-derive as UNCHECKED, and tells an input error
     (exit 2) from a changed item (exit 1);
   - mirror.py hashes each subtensor function that our code rebuilds (tools/bump/mirror.txt) on real
-    v601 bytes (tests/fixtures/mirror-v601): every listed function is the same there; a comment, a
+    v602 bytes (tests/fixtures/mirror-v602): every listed function is the same there; a comment, a
     blank line or an indent changes no hash, a changed token or a gone function or file is exit 1
     (a new or reordered step in a per-block driver too), a ";" in an array type of a signature is not
     read as no body, and a list or source it cannot read (a bad line, a name found twice, an unclosed
@@ -603,9 +603,9 @@ class DeclsRederive(unittest.TestCase):
                       "pallets/subtensor/src/lib.rs:8", r.stdout)
 
 
-MIRROR_FIX = os.path.join(REPO, "tests", "fixtures", "mirror-v601")
+MIRROR_FIX = os.path.join(REPO, "tests", "fixtures", "mirror-v602")
 MIRROR_LIST = os.path.join(BUMP, "mirror.txt")
-# The nine subtensor files in tests/fixtures/mirror-v601: byte copies at subtensor 26b0fa5537fa (tag v601, the
+# The nine subtensor files in tests/fixtures/mirror-v602: byte copies at subtensor 2b776f21d01e (tag v602, the
 # commit Cargo.toml pins), each named by the first 12 hex of its git blob id in that commit's tree.
 MIRROR_BLOBS = {
     "pallets/subtensor/src/coinbase/block_step.rs": "e8428199d4ba",
@@ -614,8 +614,8 @@ MIRROR_BLOBS = {
     "pallets/subtensor/src/coinbase/run_coinbase.rs": "2e04b18f2bb9",
     "pallets/subtensor/src/coinbase/subnet_emissions.rs": "98fab2e08a60",
     "pallets/subtensor/src/rpc_info/flow_info.rs": "61ea0bad774e",
-    "pallets/subtensor/src/staking/claim_root.rs": "8913a9b14721",
-    "pallets/subtensor/src/staking/stake_utils.rs": "87371aed3bcd",
+    "pallets/subtensor/src/staking/claim_root.rs": "93ec0fc65381",
+    "pallets/subtensor/src/staking/stake_utils.rs": "f7b01bc0a966",
     "pallets/subtensor/src/subnets/gamma.rs": "380676918c9a",
 }
 MIRROR_READER_RS = r'''
@@ -732,11 +732,11 @@ class MirrorReader(unittest.TestCase):
                     self.h("a")
 
 
-class MirrorV601(unittest.TestCase):
-    """tools/bump/mirror.txt on real v601 bytes (tests/fixtures/mirror-v601), and mirror.py check's exits."""
+class MirrorV602(unittest.TestCase):
+    """tools/bump/mirror.txt on real v602 bytes (tests/fixtures/mirror-v602), and mirror.py check's exits."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="test-bump-mirror-v601.")
+        self.tmp = tempfile.mkdtemp(prefix="test-bump-mirror-v602.")
         self.tree = os.path.join(self.tmp, "tree")
         shutil.copytree(MIRROR_FIX, self.tree)
 
@@ -763,7 +763,7 @@ class MirrorV601(unittest.TestCase):
         at = text.index("{", text.index(f"fn {fn}(")) + 1
         write(full, text[:at] + line + text[at:])
 
-    def test_the_fixtures_are_the_v601_bytes_and_the_list_names_only_them(self):
+    def test_the_fixtures_are_the_v602_bytes_and_the_list_names_only_them(self):
         found = sorted(os.path.relpath(os.path.join(d, f), MIRROR_FIX).replace(os.sep, "/")
                        for d, _, fs in os.walk(MIRROR_FIX) for f in fs)
         self.assertEqual(found, sorted(MIRROR_BLOBS))
@@ -771,13 +771,13 @@ class MirrorV601(unittest.TestCase):
             self.assertEqual(git_blob12(os.path.join(MIRROR_FIX, path)), blob, path)
         self.assertEqual(sorted({r[0] for r in self.rows()}), sorted(MIRROR_BLOBS))
 
-    def test_every_listed_function_is_the_same_at_v601_and_names_a_function_of_ours(self):
+    def test_every_listed_function_is_the_same_at_v602_and_names_a_function_of_ours(self):
         rows = self.rows()
-        self.assertEqual(len(rows), 28)
+        self.assertEqual(len(rows), 29)
         r = self.check(MIRROR_FIX)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual(r.stdout.splitlines(), [f"MIRROR SAME {p} {fn} {h}" for p, fn, h, _ in rows]
-                         + ["MIRROR_SUMMARY same 28 changed 0 gone 0 of 28"])
+                         + ["MIRROR_SUMMARY same 29 changed 0 gone 0 of 29"])
         for _, fn, _, ours in rows:
             src, name = ours.split()[:2]
             name = name.rstrip(":,").rpartition("::")[2]
@@ -789,7 +789,7 @@ class MirrorV601(unittest.TestCase):
         full = os.path.join(self.tree, rc)
         write(full, read_text(full).replace("\n    ", "\n      "))
         r = self.check()
-        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, "MIRROR_SUMMARY same 28 changed 0 gone 0 of 28"))
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, "MIRROR_SUMMARY same 29 changed 0 gone 0 of 29"))
 
     def test_a_changed_token_or_a_gone_function_or_file_is_exit_1_and_names_ours(self):
         self.into_body("pallets/subtensor/src/coinbase/run_coinbase.rs", "emit_to_subnets",
@@ -799,7 +799,7 @@ class MirrorV601(unittest.TestCase):
         os.rename(os.path.join(self.tree, "pallets/subtensor/src/subnets/gamma.rs"), os.path.join(self.tmp, "gamma.rs"))
         r = self.check()
         out = r.stdout.splitlines()
-        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 23 changed 1 gone 4 of 28"), r.stdout)
+        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 24 changed 1 gone 4 of 29"), r.stdout)
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/run_coinbase\.rs emit_to_subnets "
                                    r"390aa22507cc -> [0-9a-f]{12} \(ours: src/ff\.rs FastRun::accrue: ")
         self.assertIn("MIRROR GONE pallets/subtensor/src/staking/stake_utils.rs fast_moving_price_weight (ours: "
@@ -820,7 +820,7 @@ class MirrorV601(unittest.TestCase):
                        "\n        Self::a_step_this_release_adds();")
         r = self.check()
         out = r.stdout.splitlines()
-        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 26 changed 2 gone 0 of 28"), r.stdout)
+        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 27 changed 2 gone 0 of 29"), r.stdout)
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/block_step\.rs block_step_for "
                                    r"[0-9a-f]{12} -> [0-9a-f]{12} \(ours: src/ff\.rs FastRun::step: ")
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/run_coinbase\.rs "

@@ -6,7 +6,7 @@ ahead in two selling scenarios: in `miners_hold` only root sells its alpha, in `
 all miners sell. One forecast of all 139 subnets, both scenarios, 4 weeks ahead, takes 11.0 s on 2
 cores (21.3 s on one), so the forecast in a block's file is 1 or 2 blocks old on 2 cores, 2 or 3 on one.
 
-**Chain rules: runtime 601**, checked live against the main network on 22 December 2026. The binary
+**Chain rules: runtime 602**, checked live against the main network on 22 December 2026. The binary
 links subtensor's own runtime crates of that release and calls their code.
 
 ## Start in 3 steps
@@ -95,11 +95,13 @@ the site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-diffe
 | The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,778,360: price drop 0.006 points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nobody traded a subnet between two blocks, its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. None of the 139 had a payout between these blocks. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
-| Tests | 427 Python and shell tests with the network cut and 83 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
+| Tests | 430 Python and shell tests with the network cut and 83 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 
 ## Moving to a new runtime
 
-This version moved the backend from runtime 502 to 601. Two checks of `tools/bump.sh`, run one by one, named what had changed before any file of ours was touched: 0 problems in the storage declarations, and 11 of the 17 subtensor functions that the fast engine rebuilds had changed, none was gone. From the first look at the 601 source it took 25 minutes to the first build that replayed a 601 block right, and 1 hour 28 minutes to 119 of 119 live blocks. Without the recorded test data and a vendored crate that 601 no longer needs, the change is 45 files, 9 of them Rust: 2,886 lines in, 2,398 out. The steps, and the drill for a node that moves first: [docs/upgrade.md](docs/upgrade.md).
+The version before this one moved the backend from runtime 502 to 601. Two checks of `tools/bump.sh`, run one by one, named what had changed before any file of ours was touched: 0 problems in the storage declarations, and 11 of the 17 subtensor functions that the fast engine rebuilds had changed, none was gone. From the first look at the 601 source it took 25 minutes to the first build that replayed a 601 block right, and 1 hour 28 minutes to 119 of 119 live blocks. Without the recorded test data and a vendored crate that 601 no longer needs, the change is 45 files, 9 of them Rust: 2,886 lines in, 2,398 out. The steps, and the drill for a node that moves first: [docs/upgrade.md](docs/upgrade.md).
+
+Runtime 602 went live on 22 December 2026 at 22:23:00 UTC, in block 9,781,144, while a service with the rules of 601 was following the chain. It logged the change 33 seconds later and kept writing files. Its next-block check was right again on all 139 subnets at block 9,781,146, 57 seconds after the change; the block of the change itself had no file. Then `tools/bump.sh 602` found that no rule used here had changed: every storage declaration that this program reads is the same, and 2 of the 28 rebuilt functions differ only in what happens around a sale of root's alpha. The program built on the 602 source, 19 minutes after the change, gives the same bytes as the one of 601 on the same blocks.
 
 ## Limits
 

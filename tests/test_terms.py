@@ -14,17 +14,19 @@ import subprocess
 import tempfile
 import unittest
 
-from test_loop import FIX, GOLDEN601, Harness, fake_node, golden_seed, legacy, needs_bin, read_json
+from test_loop import FIX, RECORDED, Harness, fake_node, golden_seed, legacy, needs_bin, read_json
 
 import terms  # noqa: E402  (tools/loop is on the path through test_loop)
 
 # The golden fixtures of tests/golden.sh, the size of each one's emit set, and their candidate pins: the
 # terms must not move them.
-FIXTURES = GOLDEN601
-EMIT_SET = {"golden601a": 139, "golden601b": 139, "golden601c": 139}
-PINS = {"golden601a": "05158071d8d2", "golden601b": "19a0956abd35", "golden601c": "51e2d2c515e5"}
-# The one whose seed holds the last epoch's dividends of every subnet, so the root-only flag is known.
-WITH_DIVIDENDS = "golden601a"
+FIXTURES = RECORDED
+EMIT_SET = dict.fromkeys(FIXTURES, 139)
+PINS = {"golden601a": "05158071d8d2", "golden601b": "19a0956abd35", "golden601c": "51e2d2c515e5",
+        "golden602b": "5f2289bba63b", "golden602c": "ce699d544337"}
+# The two whose seeds hold the last epoch's dividends of every subnet, so the root-only flag is known, and the subnets
+# that have it: the last epoch of SN3 before block 9781200 paid root's stakers and no validator.
+ROOT_ONLY = {"golden601a": [], "golden602b": ["3"]}
 
 GOOD = {"null_reasons": {}, "per_netuid": {
     "1": {"in_emit_set": True, "tao_emission_rao": "464349",
@@ -298,13 +300,14 @@ class Step(unittest.TestCase):
                 self.assertEqual(doc["guards"]["emission_shares"], {"hook_line": "equal", "emissions": "equal"})
                 # the only nulls: the gate of a row the hook gates no subnet, and the root-only flag on every
                 # row of a seed that does not hold the two dividend maps
-                known = name == WITH_DIVIDENDS
+                known = name in ROOT_ONLY
                 self.assertEqual(list(doc["null_reasons"]), ["gate_bits"] if known else ["gate_bits", "root_only_last_epoch"])
                 self.assertTrue(doc["null_reasons"]["gate_bits"].startswith("no gate factor on these rows: "))
                 if not known:
                     self.assertTrue(doc["null_reasons"]["root_only_last_epoch"].startswith(
                         "unknown: the seed does not mark both AlphaDividendsPerSubnet and RootAlphaDividendsPerSubnet as read in full"))
-                self.assertTrue(all(r["root_only_last_epoch"] is (False if known else None) for r in doc["per_netuid"].values()))
+                self.assertEqual({r["root_only_last_epoch"] for r in doc["per_netuid"].values()} - {True}, {False if known else None})
+                self.assertEqual([n for n, r in doc["per_netuid"].items() if r["root_only_last_epoch"]], ROOT_ONLY.get(name, []))
                 gated = [n for n, r in doc["per_netuid"].items() if r["gate_bits"] is not None]
                 self.assertTrue(all(int(n) in doc["emit_set"] for n in gated))
                 self.assertTrue(all(r["emission_share_bits"] is not None for r in doc["per_netuid"].values()))

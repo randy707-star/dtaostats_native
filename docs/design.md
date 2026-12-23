@@ -51,10 +51,11 @@ reading of the finalized child cannot recover an intermediate balance overwritte
 block, so a later hook or transaction can make a correct prediction show as a mismatch, and the meter
 alone cannot tell which part of the block changed a counter.
 
-The three recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362, each with its child, at
-spec 601. One epoch drained in the first child block, one in the second and two in the third. So the
-pairs prove the 13 counters on blocks with and without a payout for a given subnet. The gate's bar
-moves every 360 blocks, and the first child block, 9,778,320, is one of those, so the pairs cover that too.
+The five recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601 and blocks 9,781,199
+and 9,781,200 at spec 602, each with its child. One epoch drained in each of the child blocks 9,778,320,
+9,778,361 and 9,781,200, and two in 9,778,363 and in 9,781,201. So the pairs prove the 13 counters on
+blocks with and without a payout for a given subnet. The gate's bar moves every 360 blocks; 9,778,320 and
+9,781,200 are two of those, so the pairs cover that too.
 The replay uses the parent's stored price feed and a fixed stand-in block author (a synthetic Aura
 digest for slot H+1 and one stand-in authority), for the recorded pairs as for live blocks; it does
 not read the real child's author.

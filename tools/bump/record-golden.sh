@@ -24,9 +24,10 @@
 #      given the binary's runtime spec when the binary has a `version` subcommand); its last
 #      line must be a PAIR line, which it prints only when every value is equal;
 #   6. add "<name>|<B>|<pin>|<PAIR line>" to the FIXTURES list in tests/golden.sh.
-# Light reads only: the recorder makes one call every 2 s or more, at most --max-calls (60 for
-# the seed, 30 for the counters), and stops at the first refusal; the two reads are about 40
-# calls in all. --plan prints these steps and the recorder's key plan for both items files.
+# Light reads only: the recorder makes one call every 2 s or more, at most --max-calls (150 for
+# the seed, 30 for the counters), and stops at the first refusal; at runtime 602 the two reads were
+# 81 and 13 calls, about three minutes. The files name "own-node" as their source, never the address.
+# --plan prints these steps and the recorder's key plan for both items files.
 # Exit 0 when the pair is recorded and pinned, 1 when a step fails, 2 on a usage error.
 # For the tests, RECORD_GOLDEN_RECORDER and RECORD_GOLDEN_VERIFY replace the recorder and
 # verify.py commands.
@@ -66,8 +67,8 @@ GOLDEN=$ROOT/tests/golden.sh
 ITEMS=$ROOT/tools/fixture
 
 if [ "$PLAN" = 1 ]; then
-  echo "PLAN 1 seed     $RECORDER --url <url> --items $ITEMS/seed-items.txt --block $B --out $SEED --max-calls 60"
-  echo "PLAN 2 counters $RECORDER --url <url> --items $ITEMS/counter-items.txt --no-accounts --block $B1 --out $CHILD --max-calls 30 --seal"
+  echo "PLAN 1 seed     $RECORDER --url <url> --items $ITEMS/seed-items.txt --block $B --out $SEED --max-calls 150 --endpoint own-node"
+  echo "PLAN 2 counters $RECORDER --url <url> --items $ITEMS/counter-items.txt --no-accounts --block $B1 --out $CHILD --max-calls 30 --endpoint own-node --seal"
   echo "PLAN 3 decls    copy decls.txt and decls-counters.txt from ${DECLS_FROM:-<the --decls-from dir that tools/bump.sh printed>}"
   echo "PLAN 4 replay   ${BIN:-<binary>} step $SEED $NAME <temp dir>: its AUTHOR line must read resolves=true is_stand_in=true block_number=$B1; pin = sha12 of candidate-$NAME.json"
   echo "PLAN 5 verify   unseal the counters; $VERIFY <seed> <candidate> <counters>: last line PAIR"
@@ -97,10 +98,10 @@ fail() { echo "RECORD_GOLDEN STOP at step $1: $2 (files kept in $DIR)"; exit 1; 
 
 mkdir -p "$DIR" || exit 1
 echo "RECORD_GOLDEN start $(date -u +%FT%TZ) name=$NAME B=$B"
-$RECORDER --url "$URL" --items "$ITEMS/seed-items.txt" --block "$B" --out "$SEED" --max-calls 60 \
+$RECORDER --url "$URL" --items "$ITEMS/seed-items.txt" --block "$B" --out "$SEED" --max-calls 150 --endpoint own-node \
   || fail 1 "the seed read at block $B did not finish"
 $RECORDER --url "$URL" --items "$ITEMS/counter-items.txt" --no-accounts --block "$B1" --out "$CHILD" \
-  --max-calls 30 --seal || fail 2 "the counter read at block $B1 did not finish"
+  --max-calls 30 --endpoint own-node --seal || fail 2 "the counter read at block $B1 did not finish"
 [ "$(stat -c %a "$CHILD" 2>/dev/null)" = 0 ] || fail 2 "the counter file is not sealed (mode 000)"
 cp "$DECLS_FROM/decls.txt" "$DECLS_FROM/decls-counters.txt" "$DIR/" || fail 3 "cannot copy the decls files"
 

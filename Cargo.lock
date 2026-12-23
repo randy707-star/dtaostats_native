@@ -901,7 +901,7 @@ checksum = "55248b47b0caf0546f7988906588779981c43bb1bc9d0c44087278f80cdb44ba"
 [[package]]
 name = "binary-merkle-tree"
 version = "16.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "hash-db",
  "log",
@@ -1534,7 +1534,7 @@ dependencies = [
 [[package]]
 name = "cumulus-primitives-core"
 version = "0.19.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "polkadot-core-primitives",
@@ -1551,7 +1551,7 @@ dependencies = [
 [[package]]
 name = "cumulus-primitives-proof-size-hostfunction"
 version = "0.13.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "sp-externalities",
  "sp-runtime-interface",
@@ -1561,7 +1561,7 @@ dependencies = [
 [[package]]
 name = "cumulus-primitives-storage-weight-reclaim"
 version = "12.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "cumulus-primitives-core",
  "cumulus-primitives-proof-size-hostfunction",
@@ -2217,7 +2217,7 @@ dependencies = [
 [[package]]
 name = "evm-gasometer"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "evm-core",
@@ -2366,7 +2366,7 @@ checksum = "0399f9d26e5191ce32c498bebd31e7a3ceabc2745f0ac54af3f335126c3f24b3"
 [[package]]
 name = "fips204"
 version = "0.4.6"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "rand_core 0.6.4",
  "sha2 0.10.9",
@@ -2377,7 +2377,7 @@ dependencies = [
 [[package]]
 name = "fips205"
 version = "0.5.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "rand_core 0.6.4",
  "sha2 0.10.9",
@@ -2484,7 +2484,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 [[package]]
 name = "fp-account"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "hex",
  "impl-serde",
@@ -2502,7 +2502,7 @@ dependencies = [
 [[package]]
 name = "fp-consensus"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ethereum",
  "parity-scale-codec",
@@ -2513,7 +2513,7 @@ dependencies = [
 [[package]]
 name = "fp-ethereum"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -2525,7 +2525,7 @@ dependencies = [
 [[package]]
 name = "fp-evm"
 version = "3.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "evm",
@@ -2541,7 +2541,7 @@ dependencies = [
 [[package]]
 name = "fp-rpc"
 version = "3.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -2557,7 +2557,7 @@ dependencies = [
 [[package]]
 name = "fp-self-contained"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -2569,7 +2569,7 @@ dependencies = [
 [[package]]
 name = "fp-storage"
 version = "2.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "serde",
@@ -2578,7 +2578,7 @@ dependencies = [
 [[package]]
 name = "frame-benchmarking"
 version = "41.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-support-procedural",
@@ -2602,7 +2602,7 @@ dependencies = [
 [[package]]
 name = "frame-election-provider-solution-type"
 version = "16.1.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2613,7 +2613,7 @@ dependencies = [
 [[package]]
 name = "frame-election-provider-support"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-election-provider-solution-type",
  "frame-support",
@@ -2630,7 +2630,7 @@ dependencies = [
 [[package]]
 name = "frame-executive"
 version = "41.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "aquamarine",
  "frame-support",
@@ -2660,7 +2660,7 @@ dependencies = [
 [[package]]
 name = "frame-metadata-hash-extension"
 version = "0.9.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "array-bytes",
  "const-hex",
@@ -2676,7 +2676,7 @@ dependencies = [
 [[package]]
 name = "frame-support"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "aquamarine",
  "array-bytes",
@@ -2717,7 +2717,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural"
 version = "34.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "Inflector",
  "cfg-expr",
@@ -2738,7 +2738,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-core"
 version = "34.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "cfg-expr",
  "frame-support-procedural-tools",
@@ -2750,7 +2750,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-tools"
 version = "13.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support-procedural-tools-derive",
  "proc-macro-crate",
@@ -2762,7 +2762,7 @@ dependencies = [
 [[package]]
 name = "frame-support-procedural-tools-derive"
 version = "12.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2772,7 +2772,7 @@ dependencies = [
 [[package]]
 name = "frame-system"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "cfg-if",
  "docify",
@@ -2791,7 +2791,7 @@ dependencies = [
 [[package]]
 name = "frame-system-benchmarking"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -2805,7 +2805,7 @@ dependencies = [
 [[package]]
 name = "frame-system-rpc-runtime-api"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "parity-scale-codec",
@@ -2815,7 +2815,7 @@ dependencies = [
 [[package]]
 name = "frame-try-runtime"
 version = "0.47.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -3817,7 +3817,7 @@ checksum = "a5b0c77c1b780822bc749a33e39aeb2c07584ab93332303babeabb645298a76e"
 [[package]]
 name = "node-subtensor-runtime"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-serialize 0.4.2",
  "ethereum",
@@ -4144,7 +4144,7 @@ dependencies = [
 [[package]]
 name = "pallet-admin-utils"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4176,7 +4176,7 @@ dependencies = [
 [[package]]
 name = "pallet-alpha-assets"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4191,7 +4191,7 @@ dependencies = [
 [[package]]
 name = "pallet-asset-conversion"
 version = "23.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4209,7 +4209,7 @@ dependencies = [
 [[package]]
 name = "pallet-asset-rate"
 version = "20.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4223,7 +4223,7 @@ dependencies = [
 [[package]]
 name = "pallet-aura"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4239,7 +4239,7 @@ dependencies = [
 [[package]]
 name = "pallet-authority-discovery"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4254,7 +4254,7 @@ dependencies = [
 [[package]]
 name = "pallet-authorship"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4267,7 +4267,7 @@ dependencies = [
 [[package]]
 name = "pallet-babe"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4290,7 +4290,7 @@ dependencies = [
 [[package]]
 name = "pallet-bags-list"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "aquamarine",
  "docify",
@@ -4311,7 +4311,7 @@ dependencies = [
 [[package]]
 name = "pallet-balances"
 version = "42.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4327,7 +4327,7 @@ dependencies = [
 [[package]]
 name = "pallet-base-fee"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "frame-support",
@@ -4341,7 +4341,7 @@ dependencies = [
 [[package]]
 name = "pallet-broker"
 version = "0.20.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bitvec",
  "frame-benchmarking",
@@ -4359,7 +4359,7 @@ dependencies = [
 [[package]]
 name = "pallet-commitments"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-serialize 0.4.2",
  "enumflags2",
@@ -4385,7 +4385,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -4415,7 +4415,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts-proc-macro"
 version = "23.0.3"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4425,7 +4425,7 @@ dependencies = [
 [[package]]
 name = "pallet-contracts-uapi"
 version = "14.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bitflags 1.3.2",
  "parity-scale-codec",
@@ -4436,7 +4436,7 @@ dependencies = [
 [[package]]
 name = "pallet-crowdloan"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4453,7 +4453,7 @@ dependencies = [
 [[package]]
 name = "pallet-drand"
 version = "0.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "anyhow",
  "ark-bls12-381 0.4.0",
@@ -4488,7 +4488,7 @@ dependencies = [
 [[package]]
 name = "pallet-election-provider-multi-phase"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-election-provider-support",
@@ -4509,7 +4509,7 @@ dependencies = [
 [[package]]
 name = "pallet-ethereum"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ethereum",
  "ethereum-types",
@@ -4532,7 +4532,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm"
 version = "6.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "cumulus-primitives-storage-weight-reclaim",
  "environmental",
@@ -4557,7 +4557,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-chain-id"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4568,7 +4568,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-bls12381"
 version = "1.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-bls12-381 0.4.0",
  "ark-ec 0.4.2",
@@ -4580,7 +4580,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-bn128"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "sp-core",
@@ -4590,7 +4590,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-dispatch"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "frame-support",
@@ -4602,7 +4602,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-modexp"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "num",
@@ -4611,7 +4611,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-sha3fips"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "tiny-keccak",
@@ -4620,7 +4620,7 @@ dependencies = [
 [[package]]
 name = "pallet-evm-precompile-simple"
 version = "2.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fp-evm",
  "ripemd",
@@ -4630,7 +4630,7 @@ dependencies = [
 [[package]]
 name = "pallet-fast-unstake"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4648,7 +4648,7 @@ dependencies = [
 [[package]]
 name = "pallet-grandpa"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4670,7 +4670,7 @@ dependencies = [
 [[package]]
 name = "pallet-hashed-accounts"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4686,7 +4686,7 @@ dependencies = [
 [[package]]
 name = "pallet-hotfix-sufficients"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4701,7 +4701,7 @@ dependencies = [
 [[package]]
 name = "pallet-identity"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "enumflags2",
  "frame-benchmarking",
@@ -4717,7 +4717,7 @@ dependencies = [
 [[package]]
 name = "pallet-insecure-randomness-collective-flip"
 version = "29.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "polkadot-sdk-frame",
@@ -4728,7 +4728,7 @@ dependencies = [
 [[package]]
 name = "pallet-lending"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4749,7 +4749,7 @@ dependencies = [
 [[package]]
 name = "pallet-lending-runtime-api"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "pallet-lending",
  "parity-scale-codec",
@@ -4762,7 +4762,7 @@ dependencies = [
 [[package]]
 name = "pallet-limit-orders"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4785,7 +4785,7 @@ dependencies = [
 [[package]]
 name = "pallet-message-queue"
 version = "44.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -4804,7 +4804,7 @@ dependencies = [
 [[package]]
 name = "pallet-mmr"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -4816,7 +4816,7 @@ dependencies = [
 [[package]]
 name = "pallet-multisig"
 version = "41.0.0-subtensor"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -4828,7 +4828,7 @@ dependencies = [
 [[package]]
 name = "pallet-nomination-pools"
 version = "39.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4846,7 +4846,7 @@ dependencies = [
 [[package]]
 name = "pallet-nomination-pools-runtime-api"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "pallet-nomination-pools",
  "parity-scale-codec",
@@ -4856,7 +4856,7 @@ dependencies = [
 [[package]]
 name = "pallet-offences"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4871,7 +4871,7 @@ dependencies = [
 [[package]]
 name = "pallet-pq-keys"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bip32",
  "blake2",
@@ -4908,7 +4908,7 @@ dependencies = [
 [[package]]
 name = "pallet-preimage"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -4924,7 +4924,7 @@ dependencies = [
 [[package]]
 name = "pallet-proxy"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4936,7 +4936,7 @@ dependencies = [
 [[package]]
 name = "pallet-safe-mode"
 version = "22.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "pallet-balances",
@@ -4950,7 +4950,7 @@ dependencies = [
 [[package]]
 name = "pallet-scheduler"
 version = "42.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -4967,7 +4967,7 @@ dependencies = [
 [[package]]
 name = "pallet-session"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -4988,7 +4988,7 @@ dependencies = [
 [[package]]
 name = "pallet-shield"
 version = "0.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "chacha20poly1305",
  "frame-benchmarking",
@@ -5015,7 +5015,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-election-provider-support",
@@ -5036,7 +5036,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-reward-curve"
 version = "12.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5047,7 +5047,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-reward-fn"
 version = "23.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "log",
  "sp-arithmetic",
@@ -5056,7 +5056,7 @@ dependencies = [
 [[package]]
 name = "pallet-staking-runtime-api"
 version = "27.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "sp-api",
@@ -5066,7 +5066,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor"
 version = "4.0.0-dev"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "approx",
  "ark-serialize 0.4.2",
@@ -5114,7 +5114,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-proxy"
 version = "40.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -5128,7 +5128,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-swap"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "alloy-primitives",
  "approx",
@@ -5155,7 +5155,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-swap-runtime-api"
 version = "1.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -5171,7 +5171,7 @@ dependencies = [
 [[package]]
 name = "pallet-subtensor-utility"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -5188,7 +5188,7 @@ dependencies = [
 [[package]]
 name = "pallet-sudo"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -5203,7 +5203,7 @@ dependencies = [
 [[package]]
 name = "pallet-timestamp"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -5221,7 +5221,7 @@ dependencies = [
 [[package]]
 name = "pallet-transaction-payment"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -5236,7 +5236,7 @@ dependencies = [
 [[package]]
 name = "pallet-transaction-payment-rpc-runtime-api"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "pallet-transaction-payment",
  "parity-scale-codec",
@@ -5248,7 +5248,7 @@ dependencies = [
 [[package]]
 name = "pallet-treasury"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -5267,7 +5267,7 @@ dependencies = [
 [[package]]
 name = "pallet-utility"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -5282,7 +5282,7 @@ dependencies = [
 [[package]]
 name = "pallet-vesting"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-benchmarking",
  "frame-support",
@@ -5461,7 +5461,7 @@ dependencies = [
 [[package]]
 name = "polkadot-core-primitives"
 version = "18.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -5472,7 +5472,7 @@ dependencies = [
 [[package]]
 name = "polkadot-parachain-primitives"
 version = "17.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bounded-collections",
  "derive_more 0.99.20",
@@ -5488,7 +5488,7 @@ dependencies = [
 [[package]]
 name = "polkadot-primitives"
 version = "19.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bitvec",
  "bounded-collections",
@@ -5517,7 +5517,7 @@ dependencies = [
 [[package]]
 name = "polkadot-runtime-common"
 version = "20.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bitvec",
  "frame-benchmarking",
@@ -5566,7 +5566,7 @@ dependencies = [
 [[package]]
 name = "polkadot-runtime-metrics"
 version = "21.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bs58",
  "frame-benchmarking",
@@ -5578,7 +5578,7 @@ dependencies = [
 [[package]]
 name = "polkadot-runtime-parachains"
 version = "20.0.2"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bitflags 1.3.2",
  "bitvec",
@@ -5625,7 +5625,7 @@ dependencies = [
 [[package]]
 name = "polkadot-sdk-frame"
 version = "0.10.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "frame-benchmarking",
@@ -5810,7 +5810,7 @@ dependencies = [
 [[package]]
 name = "precompile-utils"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "evm",
@@ -5834,7 +5834,7 @@ dependencies = [
 [[package]]
 name = "precompile-utils-macro"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "case",
  "num_enum",
@@ -6288,7 +6288,7 @@ dependencies = [
 [[package]]
 name = "risc0-circuit-rv32im"
 version = "4.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -6371,7 +6371,7 @@ dependencies = [
 [[package]]
 name = "risc0-zkvm"
 version = "3.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "anyhow",
  "borsh",
@@ -6562,7 +6562,7 @@ dependencies = [
 [[package]]
 name = "safe-math"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "num-traits",
  "sp-arithmetic",
@@ -6600,7 +6600,7 @@ dependencies = [
 [[package]]
 name = "sc-allocator"
 version = "32.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "log",
  "sp-core",
@@ -6611,7 +6611,7 @@ dependencies = [
 [[package]]
 name = "sc-executor-common"
 version = "0.39.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "polkavm",
  "sc-allocator",
@@ -6976,7 +6976,7 @@ dependencies = [
 [[package]]
 name = "share-pool"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "approx",
  "log",
@@ -7050,7 +7050,7 @@ checksum = "826167069c09b99d56f31e9ae5c99049e932a98c9dc2dac47645b08dbbf76ba7"
 [[package]]
 name = "slot-range-helper"
 version = "18.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "enumn",
  "parity-scale-codec",
@@ -7077,7 +7077,7 @@ dependencies = [
 [[package]]
 name = "sp-api"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "hash-db",
@@ -7099,7 +7099,7 @@ dependencies = [
 [[package]]
 name = "sp-api-proc-macro"
 version = "23.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "Inflector",
  "blake2",
@@ -7113,7 +7113,7 @@ dependencies = [
 [[package]]
 name = "sp-application-crypto"
 version = "41.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7125,7 +7125,7 @@ dependencies = [
 [[package]]
 name = "sp-arithmetic"
 version = "27.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "docify",
  "integer-sqrt",
@@ -7139,7 +7139,7 @@ dependencies = [
 [[package]]
 name = "sp-authority-discovery"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7151,7 +7151,7 @@ dependencies = [
 [[package]]
 name = "sp-block-builder"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "sp-api",
  "sp-inherents",
@@ -7161,7 +7161,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-aura"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
@@ -7177,7 +7177,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-babe"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
@@ -7195,7 +7195,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-grandpa"
 version = "24.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "finality-grandpa",
  "log",
@@ -7213,7 +7213,7 @@ dependencies = [
 [[package]]
 name = "sp-consensus-slots"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7224,7 +7224,7 @@ dependencies = [
 [[package]]
 name = "sp-core"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-vrf",
  "array-bytes",
@@ -7272,7 +7272,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-ec-utils"
 version = "0.16.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-bls12-377",
  "ark-bls12-377-ext",
@@ -7292,7 +7292,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-hashing"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "blake2b_simd",
  "byteorder",
@@ -7305,7 +7305,7 @@ dependencies = [
 [[package]]
 name = "sp-crypto-hashing-proc-macro"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "quote",
  "sp-crypto-hashing",
@@ -7315,7 +7315,7 @@ dependencies = [
 [[package]]
 name = "sp-debug-derive"
 version = "14.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7325,7 +7325,7 @@ dependencies = [
 [[package]]
 name = "sp-externalities"
 version = "0.30.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "parity-scale-codec",
@@ -7335,7 +7335,7 @@ dependencies = [
 [[package]]
 name = "sp-genesis-builder"
 version = "0.18.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7347,7 +7347,7 @@ dependencies = [
 [[package]]
 name = "sp-inherents"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "async-trait",
  "impl-trait-for-tuples",
@@ -7360,7 +7360,7 @@ dependencies = [
 [[package]]
 name = "sp-io"
 version = "41.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bytes",
  "docify",
@@ -7386,7 +7386,7 @@ dependencies = [
 [[package]]
 name = "sp-keyring"
 version = "42.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "sp-core",
  "sp-runtime",
@@ -7396,7 +7396,7 @@ dependencies = [
 [[package]]
 name = "sp-keystore"
 version = "0.43.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "parking_lot",
@@ -7407,7 +7407,7 @@ dependencies = [
 [[package]]
 name = "sp-maybe-compressed-blob"
 version = "11.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "thiserror 1.0.69",
  "zstd",
@@ -7416,7 +7416,7 @@ dependencies = [
 [[package]]
 name = "sp-metadata-ir"
 version = "0.11.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-metadata",
  "parity-scale-codec",
@@ -7426,7 +7426,7 @@ dependencies = [
 [[package]]
 name = "sp-mmr-primitives"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "log",
  "parity-scale-codec",
@@ -7443,7 +7443,7 @@ dependencies = [
 [[package]]
 name = "sp-npos-elections"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7456,7 +7456,7 @@ dependencies = [
 [[package]]
 name = "sp-offchain"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "sp-api",
  "sp-core",
@@ -7466,7 +7466,7 @@ dependencies = [
 [[package]]
 name = "sp-panic-handler"
 version = "13.0.2"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "backtrace",
  "regex",
@@ -7475,7 +7475,7 @@ dependencies = [
 [[package]]
 name = "sp-rpc"
 version = "35.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "rustc-hash 1.1.0",
  "serde",
@@ -7485,7 +7485,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime"
 version = "42.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "binary-merkle-tree",
  "docify",
@@ -7514,7 +7514,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime-interface"
 version = "30.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bytes",
  "impl-trait-for-tuples",
@@ -7533,7 +7533,7 @@ dependencies = [
 [[package]]
 name = "sp-runtime-interface-proc-macro"
 version = "19.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "Inflector",
  "expander",
@@ -7546,7 +7546,7 @@ dependencies = [
 [[package]]
 name = "sp-session"
 version = "39.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7560,7 +7560,7 @@ dependencies = [
 [[package]]
 name = "sp-staking"
 version = "39.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "impl-trait-for-tuples",
  "parity-scale-codec",
@@ -7573,7 +7573,7 @@ dependencies = [
 [[package]]
 name = "sp-state-machine"
 version = "0.46.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "hash-db",
  "log",
@@ -7593,12 +7593,12 @@ dependencies = [
 [[package]]
 name = "sp-std"
 version = "14.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 
 [[package]]
 name = "sp-storage"
 version = "22.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "impl-serde",
  "parity-scale-codec",
@@ -7610,7 +7610,7 @@ dependencies = [
 [[package]]
 name = "sp-timestamp"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "async-trait",
  "parity-scale-codec",
@@ -7622,7 +7622,7 @@ dependencies = [
 [[package]]
 name = "sp-tracing"
 version = "17.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "tracing",
@@ -7633,7 +7633,7 @@ dependencies = [
 [[package]]
 name = "sp-transaction-pool"
 version = "37.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "sp-api",
  "sp-runtime",
@@ -7642,7 +7642,7 @@ dependencies = [
 [[package]]
 name = "sp-trie"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ahash",
  "foldhash 0.1.5",
@@ -7667,7 +7667,7 @@ dependencies = [
 [[package]]
 name = "sp-version"
 version = "40.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "impl-serde",
  "parity-scale-codec",
@@ -7684,7 +7684,7 @@ dependencies = [
 [[package]]
 name = "sp-version-proc-macro"
 version = "15.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "proc-macro-warning",
@@ -7696,7 +7696,7 @@ dependencies = [
 [[package]]
 name = "sp-wasm-interface"
 version = "22.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "anyhow",
  "impl-trait-for-tuples",
@@ -7707,7 +7707,7 @@ dependencies = [
 [[package]]
 name = "sp-weights"
 version = "32.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "bounded-collections",
  "parity-scale-codec",
@@ -7778,7 +7778,7 @@ checksum = "a8f112729512f8e442d81f95a8a7ddf2b7c6b8a1a6f509a95864142b30cab2d3"
 [[package]]
 name = "staging-xcm"
 version = "17.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "array-bytes",
  "bounded-collections",
@@ -7799,7 +7799,7 @@ dependencies = [
 [[package]]
 name = "staging-xcm-builder"
 version = "21.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "frame-support",
@@ -7823,7 +7823,7 @@ dependencies = [
 [[package]]
 name = "staging-xcm-executor"
 version = "20.0.1"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "environmental",
  "frame-benchmarking",
@@ -7849,7 +7849,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stp-shield"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "parity-scale-codec",
  "scale-info",
@@ -7919,7 +7919,7 @@ dependencies = [
 [[package]]
 name = "substrate-bip39"
 version = "0.6.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "hmac 0.12.1",
  "pbkdf2",
@@ -7955,7 +7955,7 @@ dependencies = [
 [[package]]
 name = "substrate-prometheus-endpoint"
 version = "0.17.6"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "http-body-util",
  "hyper",
@@ -7979,7 +7979,7 @@ dependencies = [
 [[package]]
 name = "substrate-wasm-builder"
 version = "27.0.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "build-helper",
  "cargo_metadata",
@@ -8000,7 +8000,7 @@ dependencies = [
 [[package]]
 name = "subtensor-chain-extensions"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -8033,7 +8033,7 @@ dependencies = [
 [[package]]
 name = "subtensor-custom-rpc-runtime-api"
 version = "0.0.2"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "pallet-commitments",
  "pallet-subtensor",
@@ -8047,7 +8047,7 @@ dependencies = [
 [[package]]
 name = "subtensor-hashed"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "curve25519-dalek",
  "fips204",
@@ -8066,7 +8066,7 @@ dependencies = [
 [[package]]
 name = "subtensor-macros"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ahash",
  "proc-macro2",
@@ -8077,7 +8077,7 @@ dependencies = [
 [[package]]
 name = "subtensor-pq-consensus"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "fips204",
  "fips205",
@@ -8098,7 +8098,7 @@ dependencies = [
 [[package]]
 name = "subtensor-precompiles"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ed25519-dalek",
  "fp-evm",
@@ -8140,7 +8140,7 @@ dependencies = [
 [[package]]
 name = "subtensor-runtime-common"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "approx",
  "environmental",
@@ -8163,7 +8163,7 @@ dependencies = [
 [[package]]
 name = "subtensor-swap-interface"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "parity-scale-codec",
@@ -8176,7 +8176,7 @@ dependencies = [
 [[package]]
 name = "subtensor-transaction-fee"
 version = "0.1.0"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "frame-support",
  "frame-system",
@@ -8722,7 +8722,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "w3f-bls"
 version = "0.1.3"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "ark-bls12-377",
  "ark-bls12-381 0.4.0",
@@ -9397,7 +9397,7 @@ dependencies = [
 [[package]]
 name = "xcm-procedural"
 version = "11.0.2"
-source = "git+https://github.com/opentensor/subtensor?rev=26b0fa5537fa93668b3292f3f00563fcc9e291f3#26b0fa5537fa93668b3292f3f00563fcc9e291f3"
+source = "git+https://github.com/opentensor/subtensor?rev=2b776f21d01eab2c6bab28d8157d764448fa9040#2b776f21d01eab2c6bab28d8157d764448fa9040"
 dependencies = [
  "Inflector",
  "proc-macro2",

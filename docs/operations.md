@@ -77,7 +77,7 @@ base images pinned by digest: `rust` (`rust@sha256:948f9b08a66e...`, the build) 
 `python:3.12-slim` (`python:3.12-slim@sha256:5e2bdb1b0d54...`, the image that runs). Compose gives
 the image no registry name, so it never pulls it, and a plain `docker compose up -d` reuses the
 image it built before: after a `git pull`, add `--build`. `Cargo.toml` pins subtensor's commit
-(its `v601` tag); the Substrate crates come from subtensor's own repo at that tag; `Cargo.lock` pins
+(its `v602` tag); the Substrate crates come from subtensor's own repo at that tag; `Cargo.lock` pins
 every package.
 `cargo fetch --locked` is the build's only download step after the base images; the build itself
 runs offline. The loop and its health check use only the Python standard library: there is no pip
