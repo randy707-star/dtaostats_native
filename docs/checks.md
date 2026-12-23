@@ -39,6 +39,24 @@ Part of the [dtaostats native backend](../README.md).
     does not hold these rows per validator, so our value was lower, by 0.0011 % at most. With the recycled alpha
     taken off, all 53 values come out to the last digit. The `root_prop` in the file is not touched by this: it
     is read from the chain.
+- **Whole blocks, with their transactions.** The checks above step the state of a block without the transactions of
+  the next. `tools/loop/follow.py` leaves nothing out: this program runs a finalized block as the chain ran it, with
+  every transaction in it, and must end with the chain's own block header. That header holds the state root, a hash
+  over every value the chain stores, so an equal header means that every value is equal, not only the 13 counters. As
+  a second look each value that the block wrote is read from the node and compared. From the second block on the run
+  starts from the state it has computed itself. The state is too large to load: the program asks the node for the
+  pieces of the state tree that a block touches, and each piece proves itself by its hash. So the check needs no copy
+  of the chain, about 80 MB of memory and about a second for a block of 12. Try it on your node, ten blocks in two
+  minutes; it only reads:
+
+  ```sh
+  docker compose run --rm --entrypoint python3 native tools/loop/follow.py --blocks 10
+  ```
+
+  A block ends with one line such as
+  `block=9783987 same=yes extrinsics=8 values_written=4453 values_differ=0 own_state=yes ms=765`. The parts of the
+  forecast that rebuild a chain function (the fast engine) are not in this check: those are held against the exact
+  engine, below.
 - **Every block the loop reads.** For consecutive blocks the loop processes, the meter compares the 13
   counters predicted at the earlier block with the values the finalized child holds, which can
   include later writes in that block. There is no comparison for the first block processed, after a

@@ -62,6 +62,7 @@
 mod drain;
 mod emission;
 mod flat;
+mod follow;
 mod items;
 mod longs;
 mod sim;
@@ -1828,6 +1829,7 @@ fn main() {
         Some("roundtrip") if a.len() == 5 => cmd_roundtrip(&a[2], &a[3], &a[4]),
         Some("run") => cmd_run(&a[2..]),
         Some("rawkeys") if a.len() == 6 => cmd_rawkeys(&a[2], &a[3], &a[4], &a[5]),
+        Some("follow") if a.len() == 2 => follow::cmd_follow(),
         Some("simulate") => sim::cmd_simulate(&a[2..]),
         Some("version") if a.len() == 2 => println!("{}", version_line()),
         _ => {

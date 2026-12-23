@@ -7,6 +7,7 @@
 #   parity           tests/test_schema_parity.py (the keys of the Python program's file; as loop)
 #   terms            tests/test_terms.py (the step's emission terms and their reader; as loop)
 #   bump             tests/test_bump.py (the tools that move to a new subtensor release)
+#   follow           tests/test_follow.py (whole blocks against a node: tools/loop/follow.py)
 #   compose          tests/test_compose.py (docker-compose.yml, the Dockerfile's paths and the fake
 #                    nodes' address, read as files: no docker)
 #   golden           tests/golden.sh <binary>, only when a binary path is given as $1
@@ -58,6 +59,7 @@ fi
 suite no-node-address "tests/test_no_node_address.py" $NONET python3 -I -B "$ROOT/tests/test_no_node_address.py"
 suite verify "tests/test_verify.py" $NONET python3 -I -B "$ROOT/tests/test_verify.py"
 suite bump "tests/test_bump.py" $NONET python3 -I -B "$ROOT/tests/test_bump.py"
+suite follow "tests/test_follow.py" $NONET python3 -I -B "$ROOT/tests/test_follow.py"
 suite compose "tests/test_compose.py" $NONET python3 -I -B "$ROOT/tests/test_compose.py"
 LOOPBIN=""
 if [ $# -ge 1 ]; then LOOPBIN=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); fi

@@ -24,6 +24,7 @@ subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev 
 # polkadot-sdk pallet-multisig 41.0.0. From a git source the runtime's path dependency on it matches both, and cargo takes
 # the higher 41.0.0; this exact pin keeps the runtime on the fork (v601 runtime/src/lib.rs:672-673 and hashed_auth.rs use it).
 pallet-multisig = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", version = "=41.0.0-subtensor", default-features = false, features = ["std"] }
+frame-metadata-hash-extension = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 frame-support = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 frame-system = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 sp-core = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
@@ -31,7 +32,10 @@ sp-io = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab
 # The drain observer (src/drain.rs) implements this crate's Externalities traits; it was already in the
 # graph at this rev (no new crate), and no direct dependency re-exports ExtensionStore.
 sp-externalities = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-maybe-compressed-blob = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
 sp-runtime = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-state-machine = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+sp-trie = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 sp-consensus-aura = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 pallet-balances = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 pallet-scheduler = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
