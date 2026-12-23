@@ -9,9 +9,10 @@ FROM rust@sha256:948f9b08a66e7fe01b03a98ef1c7568292e07ec2e4fe90d88c07bb14563c84f
 ENV SKIP_WASM_BUILD=1 CARGO_HOME=/cargo
 WORKDIR /work
 
-# Dependencies first, in their own layers, from the manifest, the lock file and a stub main.rs.
+# Dependencies first, in their own layers, from the manifest, the lock file, vendor/ and a stub main.rs.
 # A later change to src/ alone reuses these layers and needs no network.
 COPY Cargo.toml Cargo.lock ./
+COPY vendor/ vendor/
 RUN mkdir src && echo 'fn main() {}' > src/main.rs
 # The only step that downloads: exactly the crate versions and git revisions that Cargo.lock
 # names, for this machine's platform.

@@ -60,8 +60,12 @@ std = []
 [profile.release]
 panic = "unwind"
 debug = false
-lto = "fat"
+lto = "thin"
 codegen-units = 1
+
+# The runtime's own crate is one large piece of generated code: compiled in 16 parts it takes all cores, not one.
+[profile.release.package.node-subtensor-runtime]
+codegen-units = 16
 
 # ---- subtensor/Cargo.toml (rev 2b776f21) [patch] entries that our graph uses ----
 # subtensor patches risc0-zkvm, risc0-circuit-rv32im, evm-gasometer, fips204, fips205 and
@@ -75,3 +79,4 @@ fips204 = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01e
 fips205 = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
 w3f-bls = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040" }
 zstd-sys = { git = "https://github.com/gztensor/zstd-sys" }
+wasm-opt = { path = "vendor/wasm-opt" }  # ours: vendor/wasm-opt/VENDORED.md

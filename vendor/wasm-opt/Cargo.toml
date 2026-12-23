@@ -1,0 +1,6 @@
+[package]
+name = "wasm-opt"
+version = "0.116.1"
+edition = "2021"
+publish = false
+license = "MIT-0"
