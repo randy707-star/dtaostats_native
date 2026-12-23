@@ -136,7 +136,7 @@ mod tests {
     /// emission is shared out, a subnet that burns all its miners' alpha or is switched off gets nothing, one that
     /// burns half gets less than half of what the chain gives it, and the bar moves only at a multiple of 360.
     #[test]
-    fn old_sharing_cuts_by_the_miner_burn_and_shares_out_the_whole_block() {
+    fn old_sharing_cuts_by_the_miner_burn_on_a_recorded_block() {
         let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden601a/seed-9778360.json"));
         let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden601a seed");
         sp_io::TestExternalities::new(storage).execute_with(|| {

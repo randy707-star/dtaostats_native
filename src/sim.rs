@@ -2288,7 +2288,7 @@ pub fn cmd_simulate(argv: &[String]) {
 /// also retires as much recent buying). Then the claim's own booking (execute_basket_redemption and
 /// credit_root_reserves): SubnetRootSellTao, and root's SubnetTAO, SubnetAlphaOut and TotalStake.
 /// All or nothing: a failure rolls every chunk back. Returns the TAO received. A test holds it
-/// against the chain's own claim (our_root_sale_leaves_what_the_chains_own_claim_leaves).
+/// against the chain's own claim (our_root_sale_is_the_chains_own_claim_on_a_recorded_block).
 fn root_sell(dn: NetUid, alpha: u64) -> Result<u64, sp_runtime::DispatchError> {
     use frame_support::storage::{TransactionOutcome, with_transaction};
     use sp_runtime::Saturating as _;
@@ -2765,7 +2765,7 @@ mod tests {
     /// sold, the TAO it returns goes from the subnet's account and reserve to root's, so the total
     /// stake stays, and the price falls. A sale the runtime refuses changes nothing (all chunks roll back).
     #[test]
-    fn root_sell_moves_only_the_sale() {
+    fn root_sell_moves_only_the_sale_on_a_recorded_block() {
         use pallet_subtensor::{SubnetAlphaIn, SubnetAlphaOut, SubnetMechanism, SubnetTAO, TotalStake};
         let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden2/seed-9631888.json"));
         // The fixture's own spec is accepted, so a build of a newer runtime runs this test too.
@@ -2807,7 +2807,7 @@ mod tests {
     /// staker's own new root stake (TotalAlphaStaked, which a forecast reads at its start block only). So a
     /// release that changes what a claim does to a pool, a reserve or a flow fails here.
     #[test]
-    fn our_root_sale_leaves_what_the_chains_own_claim_leaves() {
+    fn our_root_sale_is_the_chains_own_claim_on_a_recorded_block() {
         use frame_support::storage::{StoragePrefixedMap as _, TransactionOutcome, with_transaction};
         use pallet_subtensor::{BasketClaimed, BasketShares, SubnetAlphaIn, SubnetMechanism, SubnetRootSellTao, TotalAlphaStaked};
         let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden602a/seed-9781144.json"));
@@ -2929,7 +2929,7 @@ mod tests {
     /// epoch, and one that has not run for two whole tempos take the part of all the others together. With
     /// none on record at all the part is not known: root sells its whole payout, and the meta says why.
     #[test]
-    fn a_subnet_without_a_last_root_payout_takes_the_part_of_all_of_them() {
+    fn a_subnet_without_a_last_root_payout_on_a_recorded_block() {
         use pallet_subtensor::{FirstEmissionBlockNumber, RootAlphaDividendsPerSubnet, Tempo};
         let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden601a/seed-9778360.json"));
         let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden601a seed");

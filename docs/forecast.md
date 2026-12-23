@@ -16,11 +16,11 @@ has 2 or more usable cores, else one after the other (`FORECAST_PARALLEL`, under
 In both scenarios the validators keep setting weights: no validator goes inactive (see the activity cutoff
 under [What is in the file](files.md#what-is-in-the-file)).
 
-**The sale model.** Root's lot is root's payout less what validators keep of it (see
-[What validators keep of a root payout](files.md#2-what-validators-keep-of-a-root-payout)). It is sold fee-free, in chunks, at the drain that credits it (rule 13 under
-[Default projection](#default-projection)). In `miners_sell` the miners' lot follows as one swap with
-the swap fee per subnet and drain, after the withheld share is recycled or burned (rule 11). In the
-4-week runs from block 9,781,145 every lot was sold: none was carried to a later drain.
+**The sale model.** Root's lot is root's payout less what validators keep of it (see [What validators keep of a root
+payout](files.md#2-what-validators-keep-of-a-root-payout)). It is sold fee-free, in chunks, at the drain that credits
+it (rule 13 under [Default projection](#default-projection)). In `miners_sell` the miners' lot follows as one swap
+with the swap fee per subnet and drain, after the withheld share is recycled or burned (rule 11). In the 4-week runs
+from block 9,781,145 every lot was sold: none was carried to a later drain.
 
 **When the chain stops paying root.** The chain pays root only while the moving prices of the subnets
 that receive emissions add up to more than 1. At 1 or less it takes root's alpha back, and nobody can
@@ -53,20 +53,18 @@ them at the start and again whenever one has changed. On 22 December 2026, at bl
   `60:7200,240:86400,1800`: steps of 60 blocks up to block 7,200 of the forecast, of 240 up to block
   86,400, then of 1,800; one number is one step for the whole run). `FORECAST_STEP=1` runs the exact
   engine: the verify mode.
-- **Side by side.** `FORECAST_PARALLEL` (default `auto`) decides how the two runs share the
-  machine. `auto` runs them side by side when the container has 2 or more usable cores (the CPUs it
-  may run on, capped by its CPU quota: `docker run --cpus` and `--cpuset-cpus` both count), and one
-  after the other on 1. The quota is read at the cgroup root the process sees, which inside a
-  container is the container's own; outside a container, a CPU quota on a service (`CPUQuota`) is
-  not seen and only the CPUs it may run on count, so set `on` or `off` there. `on` is always side
-  by side, `off` always one after the other. The start line prints the setting
-  (`forecast_parallel=`), and the first finished forecast logs one INFO line saying how it ran and
-  the usable cores it counted, and again whenever a later one runs another way. If one run
-  fails, the other is stopped at once and the forecast fails, naming the run that failed; if the
-  forecast itself is stopped, it stops both runs first. The merged result
-  that `forecast.py` hands to the loop also records `parallel` (true or false), `cores` (the usable
-  cores counted), each run's own `seconds` and the update's `wall_seconds`; side by side or not,
-  the published `meta.forecast` has the same keys (its `seconds` is the whole update).
+- **Side by side.** `FORECAST_PARALLEL` (default `auto`) decides how the two runs share the machine. `auto` runs them
+  side by side for the exact engine, and when the container has 2 or more usable cores (the CPUs it may run on, capped
+  by its CPU quota: `docker run --cpus` and `--cpuset-cpus` both count), and one after the other on 1. The quota is
+  read at the cgroup root the process sees, which inside a container is the container's own; outside a container, a
+  CPU quota on a service (`CPUQuota`) is not seen and only the CPUs it may run on count, so set `on` or `off` there.
+  `on` is always side by side, `off` always one after the other. The start line prints the setting
+  (`forecast_parallel=`), and the first finished forecast logs one INFO line saying how it ran and the usable cores it
+  counted, and again whenever a later one runs another way. If one run fails, the other is stopped at once and the
+  forecast fails, naming the run that failed; if the forecast itself is stopped, it stops both runs first. The merged
+  result that `forecast.py` hands to the loop also records `parallel` (true or false), `cores` (the usable cores
+  counted), each run's own `seconds` and the update's `wall_seconds`; side by side or not, the published
+  `meta.forecast` has the same keys (its `seconds` is the whole update).
 - **Root sell rule.** `ROOT_SELL_RULE` (default `chain-flag`) says which root alpha both scenarios
   sell at each drain. `chain-flag`: what the chain pays root, so nothing in a block where its root
   sell flag is off (the chain then recycles root's alpha). `all`: root's alpha dividends whatever the
@@ -116,11 +114,13 @@ The binary has two forecast engines (`simulate --engine exact|fast`).
   the named forecast writes under [Default projection](#default-projection). Four weeks are 201,600
   block steps per scenario.
 - **Fast** (`src/ff.rs`, the default): the same chain state, stepped k blocks at a time. A step
-  ends at every horizon. Per step:
+  ends at every horizon, and the steps are 20 blocks long around the block at which the chain stops paying
+  root. Per step:
   1. The per-block terms, once, by the chain's own functions: the block emission, its split across
      subnets (each subnet's moving price, cut by the discount for recent buying, then by the price
      gate) and each subnet's TAO in, alpha in, alpha out and excess TAO.
-     Each is scaled by the blocks it covers. The terms are read at the first block of the step that
+     Each is scaled by the blocks it covers. The terms are read with the moving prices as they will stand
+     half-way through the step, because they drift, and at the first block of the step that
      lies on the emission gate bar's grid (a multiple of 360), or at the step's first block when it
      holds none, so the shares refresh the gate bar as the chain does. `meta.fast.gate_bar_reads`
      counts those steps (`meta.fast` is in the file `simulate` writes, not in `dtaostats.json`).
@@ -129,8 +129,8 @@ The binary has two forecast engines (`simulate --engine exact|fast`).
   3. The epoch, once per step per subnet: a subnet whose epoch blocks fall in the step
      is drained once, at the last of them, on all that is pending up to it. The drain is the exact
      engine's drain, with its corrections and sales.
-  4. The moving prices in closed form for the step's blocks, at the step-start spot price; then the
-     root proportion and the oracle feed, once.
+  4. The moving prices in closed form for the step's blocks, at the mean spot price of the step: the price
+     before the drain and the one after it, each for its blocks; then the root proportion and the oracle feed, once.
 
 What the fast engine leaves out, listed in `meta.fast.left_out`: the per-block cap on epochs (an
 epoch the chain defers is drained at its scheduled block); in the gamma conversion, the sale floor,
@@ -210,20 +210,19 @@ that holds such a block reads its terms there.
 
 ## Default projection
 
-Both forecast scenarios run subtensor's own code on the selected starting storage. Nobody stakes,
-unstakes, swaps or calls `claim_root` or `redeem_basket`; the only sales are the scenario's (above). The loop runs
-them with the start block's price feed kept up and with the epoch corrections below. The chain's
-own trades still run: the protocol's buy with any excess TAO each block
-(`coinbase/run_coinbase.rs`, `inject_and_maybe_swap`), and gamma conversion at an epoch, which sells and buys
-through the pools (`subnets/gamma.rs`, `mint_gamma_emission`). So does the pool tax, which takes the same
-small share of both sides of every pool in every block (`coinbase/pool_liquidity_tax.rs`). The exact engine also runs queued clean-up
-work already in storage.
+Both forecast scenarios run subtensor's own code on the selected starting storage. Nobody stakes, unstakes, swaps or
+calls `claim_root` or `redeem_basket`; the only sales are the scenario's (above). The loop runs them with the start
+block's price feed kept up and with the epoch corrections below. The chain's own trades still run: the protocol's buy
+with any excess TAO each block (`coinbase/run_coinbase.rs`, `inject_and_maybe_swap`), and gamma conversion at an
+epoch, which sells and buys through the pools (`subnets/gamma.rs`, `mint_gamma_emission`). So does the pool tax, which
+takes the same small share of both sides of every pool in every block (`coinbase/pool_liquidity_tax.rs`). The exact
+engine also runs queued clean-up work already in storage.
 
 - A subnet's root alpha accrues as pending root dividends while the total moving price of the
   subnets that receive emissions is above 1, and is recycled otherwise (`coinbase/run_coinbase.rs`,
   `emit_to_subnets`; the price test is `root_sell_flag_for_total_price`).
-- On the chain, a root dividend goes to the validator's basket and is sold when a staker calls
-  `claim_root`, or since runtime 602 `redeem_basket`; the sale is recorded in `SubnetRootSellTao` (`staking/claim_root.rs`). The forecast
+- On the chain, a root dividend goes to the validator's basket and is sold when a staker calls `claim_root`, or since
+  runtime 602 `redeem_basket`; the sale is recorded in `SubnetRootSellTao` (`staking/claim_root.rs`). The forecast
   sells root's dividends at each drain instead, as that claim sells: an upper bound on root sales.
 
 The paths are under `pallets/subtensor/src/` at the subtensor commit pinned in `Cargo.toml`.

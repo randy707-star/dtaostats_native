@@ -4,8 +4,10 @@
 //! every block; this one runs the chain's own coinbase pieces once per step, with the per-block
 //! terms scaled by the step's length.
 //!
-//! A step of n blocks (t, t+n], n <= k, shortened so that every horizon ends a step:
-//! 1. The per-block terms, once, from the state at the step's start, by the chain's own code:
+//! A step of n blocks (t, t+n], n <= k, shortened so that every horizon ends a step, and to TURN_STEP
+//! blocks around the block at which the chain stops paying root:
+//! 1. The per-block terms, once, from the state at the step's start with the moving prices as they will stand
+//!    half-way through the step, by the chain's own code:
 //!    the block emission (calculate_block_emission), its split across subnets
 //!    (src/emission.rs, from the chain's own gate view: the moving-price shares, cut by the discount
 //!    for recent buying, then the price gate, and the flow ranking when the chain has it on) and each
@@ -38,7 +40,8 @@
 //!    collateral into the pool (longs.rs).
 //!    Each sale books its TAO as an outflow in the chain's credited flow, as the chain does, so it
 //!    also retires that much recent buying (the discount of part 1); a gamma purchase books an inflow.
-//! 4. The moving prices, in closed form for n blocks at the step-start spot price p:
+//! 4. The moving prices, in closed form for n blocks at the mean spot price p of the step (the price before
+//!    the drain and the one after it, each for its blocks):
 //!    m' = p + (m - p) x prod(1 - a_b), a_b the chain's per-block weight (stake_utils.rs),
 //!    and the fast moving price the same way; then the root proportion and the oracle feed, once.
 //!
@@ -209,6 +212,12 @@ struct Fast {
     errors: Vec<String>,
 }
 
+/// The length of the steps around the block at which the chain stops paying root, or starts again. One long step
+/// there would put that block wrong, and with it the 4-week price of the subnets that pay out next to it.
+const TURN_STEP: u64 = 20;
+/// No more of them than this in one run: a sum that stays beside 1 for weeks must not turn seconds into minutes.
+const TURN_STEPS: u32 = 200;
+
 struct FastRun<'a> {
     a: &'a SimArgs,
     p: &'a Plan,
@@ -217,6 +226,10 @@ struct FastRun<'a> {
     /// The pool liquidity tax fraction of one block, from the setting at the start block (0 = off).
     tax_f: f64,
     next_epoch: BTreeMap<u16, u64>,
+    /// The sum of the moving prices at the start of the last step, with its block.
+    moving_seen: Option<(u64, f64)>,
+    /// The steps that were cut to TURN_STEP so far.
+    turn_steps: u32,
     /// The block of each subnet's last long interest charge.
     long_paid: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
@@ -518,31 +531,50 @@ impl FastRun<'_> {
         }
     }
 
-    /// The moving prices after n blocks at the step-start spot prices `spot` (stake_utils.rs,
-    /// in closed form: every block moves the gap to a constant price by the same factor).
-    fn move_prices(&mut self, t: u64, n: u64, spot: &BTreeMap<NetUid, f64>) {
-        use pallet_subtensor::{EMAPriceHalvingBlocks, FirstEmissionBlockNumber, SubnetFastMovingPrice, SubnetMechanism, SubnetMovingAlpha, SubnetMovingPrice};
-        use substrate_fixed::types::{I96F32, U64F64};
+    /// n, or TURN_STEP when the sum of the moving prices may cross 1 within twice n blocks, at its pace of the last step.
+    fn up_to_the_turn(&mut self, t: u64, n: u64) -> u64 {
+        let total = emission::moving_total();
+        let pace = self.moving_seen.replace((t, total)).map_or(0.0, |(t0, before)| (total - before) / (t - t0) as f64);
+        let ahead = total + pace * (2 * n) as f64;
+        if (total > 1.0) == (ahead > 1.0) || self.turn_steps == TURN_STEPS {
+            return n;
+        }
+        self.turn_steps += 1;
+        n.min(TURN_STEP)
+    }
+
+    /// The moving prices after n blocks at the constant spot prices `spot` (stake_utils.rs, in closed
+    /// form: every block moves the gap to a constant price by the same factor). Returns those from before.
+    fn move_prices(&self, t: u64, n: u64, spot: &BTreeMap<NetUid, f64>) -> Vec<(NetUid, substrate_fixed::types::I96F32)> {
+        use pallet_subtensor::{EMAPriceHalvingBlocks, FirstEmissionBlockNumber, SubnetMechanism, SubnetMovingAlpha, SubnetMovingPrice};
+        use substrate_fixed::types::I96F32;
         let sma: f64 = SubnetMovingAlpha::<Runtime>::get().to_num::<f64>();
+        let mut before = Vec::new();
+        for &d in self.non_root.iter().filter(|d| SubnetMechanism::<Runtime>::get(**d) == 1) {
+            let Some(first) = FirstEmissionBlockNumber::<Runtime>::get(d) else { continue };
+            let start_call = first.saturating_sub(1) as f64;
+            let h = EMAPriceHalvingBlocks::<Runtime>::get(d) as f64;
+            let mut keep = 1.0f64;
+            for blk in t + 1..=t + n {
+                let b = (blk as f64 - start_call).max(0.0);
+                keep *= 1.0 - sma * (b / (b + h));
+            }
+            let m = SubnetMovingPrice::<Runtime>::get(d);
+            before.push((d, m));
+            let pc = spot.get(&d).copied().unwrap_or(0.0).min(1.0);
+            SubnetMovingPrice::<Runtime>::insert(d, I96F32::saturating_from_num(pc + (m.to_num::<f64>() - pc) * keep));
+        }
+        before
+    }
+
+    /// The fast moving prices after n blocks, the same way.
+    fn move_fast_prices(&self, n: u64, spot: &BTreeMap<NetUid, f64>) {
+        use pallet_subtensor::{SubnetFastMovingPrice, SubnetMechanism};
+        use substrate_fixed::types::U64F64;
         let w_fast = std::f64::consts::LN_2 / (pallet_subtensor::BASKET_FAST_EMA_HALF_LIFE_BLOCKS.max(1) as f64);
         let keep_fast = (1.0 - w_fast).powf(n as f64);
-        for &d in &self.non_root {
-            if SubnetMechanism::<Runtime>::get(d) != 1 {
-                continue;
-            }
+        for &d in self.non_root.iter().filter(|d| SubnetMechanism::<Runtime>::get(**d) == 1) {
             let p = spot.get(&d).copied().unwrap_or(0.0);
-            if let Some(first) = FirstEmissionBlockNumber::<Runtime>::get(d) {
-                let start_call = first.saturating_sub(1) as f64;
-                let h = EMAPriceHalvingBlocks::<Runtime>::get(d) as f64;
-                let mut keep = 1.0f64;
-                for blk in t + 1..=t + n {
-                    let b = (blk as f64 - start_call).max(0.0);
-                    keep *= 1.0 - sma * (b / (b + h));
-                }
-                let m = SubnetMovingPrice::<Runtime>::get(d).to_num::<f64>();
-                let pc = p.min(1.0);
-                SubnetMovingPrice::<Runtime>::insert(d, I96F32::saturating_from_num(pc + (m - pc) * keep));
-            }
             let fast = SubnetFastMovingPrice::<Runtime>::get(d).map(|f| f.to_num::<f64>()).unwrap_or(p);
             SubnetFastMovingPrice::<Runtime>::insert(d, U64F64::saturating_from_num((p + (fast - p) * keep_fast).max(0.0)));
         }
@@ -551,8 +583,8 @@ impl FastRun<'_> {
     /// One step of n blocks after block t.
     fn step(&mut self, t: u64, n: u64) {
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(t + 1).unwrap_or(u32::MAX));
-        let spot: BTreeMap<NetUid, f64> =
-            self.non_root.iter().map(|d| (*d, node_subtensor_runtime::Swap::current_price(*d).to_num::<f64>())).collect();
+        let price = |d: NetUid| node_subtensor_runtime::Swap::current_price(d).to_num::<f64>();
+        let mut spot: BTreeMap<NetUid, f64> = self.non_root.iter().map(|d| (*d, price(*d))).collect();
         // The emission gate bar (EmissionGateBar): the chain's get_shares refreshes it only at a block
         // that is a multiple of EMISSION_BAR_UPDATE_INTERVAL (maybe_update_emission_gate_bar). Read at
         // block t + 1 alone, the terms would never meet such a block when t + 1 is off that grid,
@@ -564,12 +596,21 @@ impl FastRun<'_> {
             frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(bar_block).unwrap_or(u32::MAX));
             self.f.gate_bar_reads += 1;
         }
+        // The shares follow the moving prices, and those drift through a long step: the terms are read at the ones
+        // of its middle.
+        let start = if n > 1 { self.move_prices(t, n / 2, &spot) } else { Vec::new() };
         let tm = self.terms();
+        for (d, m) in start {
+            pallet_subtensor::SubnetMovingPrice::<Runtime>::insert(d, m);
+        }
         if !tm.root_sell_flag {
             self.f.root_flag_off_steps += 1;
         }
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(t + 1).unwrap_or(u32::MAX));
         let end = t + n;
+        // The part of the step's blocks that end at the price after the drain: a block counts with the price at its
+        // end. With several epochs in the step, the mean over them. With none the price drifts evenly.
+        let mut after = BTreeMap::new();
         let subnets = self.non_root.clone();
         for d in subnets {
             let du = u16::from(d);
@@ -582,6 +623,7 @@ impl FastRun<'_> {
                     let last = first + m * tempo;
                     self.f.epochs_merged += m;
                     e_last = Some(last.max(t + 1));
+                    after.insert(d, ((end + 1 - last.max(t + 1)) as f64 + (m * tempo) as f64 / 2.0) / n as f64);
                     self.next_epoch.insert(du, last + tempo);
                 }
             }
@@ -603,7 +645,11 @@ impl FastRun<'_> {
             }
         }
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(end).unwrap_or(u32::MAX));
+        for (d, p) in &mut spot {
+            *p += (price(*d) - *p) * after.get(d).copied().unwrap_or((n + 1) as f64 / (2 * n) as f64);
+        }
         self.move_prices(t, n, &spot);
+        self.move_fast_prices(n, &spot);
         emission::refresh_root_prop();
         if self.a.oracle == Oracle::Maintained {
             if let Some(fh) = self.p.feed_h {
@@ -725,6 +771,8 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut Flat, label: &str, outd: &Pat
         mb_bits: p.mb_bits.clone(),
         tax_f: 0.0,
         next_epoch: BTreeMap::new(),
+        moving_seen: None,
+        turn_steps: 0,
         long_paid: BTreeMap::new(),
         old_sharing: None,
         unsold_r: BTreeMap::new(),
@@ -759,7 +807,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut Flat, label: &str, outd: &Pat
             // The step here: the finer ones near the start first, each up to its own end.
             let early = a.early.iter().find(|(until, _)| t - b0 < u64::from(*until));
             let (part_end, k) = early.map_or((end, a.step), |(until, k)| (b0 + u64::from(*until), *k));
-            let n = u64::from(k.max(1)).min(h_block - t).min(end - t).min(part_end - t);
+            let n = r.up_to_the_turn(t, u64::from(k.max(1)).min(h_block - t).min(end - t).min(part_end - t));
             let (e0, c0) = (r.f.epochs, Instant::now());
             r.step(t, n);
             t += n;

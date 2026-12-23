@@ -85,6 +85,12 @@ impl GateView {
     }
 }
 
+/// The sum of the emit set's moving prices: the chain pays root while it is above 1 (root_sell_flag).
+pub fn moving_total() -> f64 {
+    let emit = SubtensorModule::get_subnets_to_emit_to(&SubtensorModule::get_all_subnet_netuids());
+    emit.iter().map(|n| SubtensorModule::get_moving_alpha_price(*n).to_num::<f64>()).sum()
+}
+
 /// The hook's last step on the root proportion (block_step.rs update_root_prop_for): RootProp of every
 /// subnet of the emit set from the current state.
 pub fn refresh_root_prop() {

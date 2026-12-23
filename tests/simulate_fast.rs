@@ -9,6 +9,7 @@
 //!   that grid (the fixture's block + 1 is 41 past a multiple of 360);
 //! - with finer steps near the start (--step 20:100,50:200,90) each part runs at its own step, cut at
 //!   its end and at the horizons;
+//! - long steps give the prices that short ones give, also across the block at which the chain stops paying root;
 //! - a comparison (--compare) changes nothing in a run without it, and its result names its rules.
 //! Writes only under cargo's temporary directory for tests.
 
@@ -131,17 +132,36 @@ fn four_weeks(case: &str, scenario: &str, extra: &[&str]) -> (serde_json::Value,
     (v, out, fs::read_to_string(d.join("sim-f.json")).unwrap())
 }
 
+/// Four weeks in the default steps against steps of half the length and less. When all miners sell, the sum of the
+/// moving prices falls through 1 on the tenth day and the chain stops paying root: the steps are short there and nowhere
+/// else, and no price ends more than 0.03 points from the finer run.
+#[test]
+fn long_steps_give_the_prices_of_short_ones() {
+    let (long, _, _) = four_weeks("long", "root-miner", &[]);
+    let csv = fs::read_to_string(Path::new(env!("CARGO_TARGET_TMPDIR")).join("simulate-fast-long-root-miner/sim-f-blocks.csv")).unwrap();
+    let steps: Vec<u32> = csv.lines().skip(1).map(|l| l.split(',').nth(1).unwrap().parse().unwrap()).collect();
+    let short: Vec<usize> = (0..steps.len()).filter(|i| steps[*i] == 20).collect();
+    assert!((5..40).contains(&short.len()) && short.windows(2).all(|w| w[1] == w[0] + 1), "{short:?}");
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("simulate-fast-short");
+    let plan = ["--root-sell", "chain-flag", "--engine", "fast", "--step", "60:7200,120:86400,600"];
+    let (fine, _) = run(&d, &[&["--blocks", "201600", "--horizons", "201600", "--scenario", "root-miner"], &plan[..]].concat());
+    let price = |v: &serde_json::Value, n: &str| v["subnets"][n]["root-miner"]["201600"]["price_drop_pct"].as_f64();
+    let nets = fine["subnets"].as_object().unwrap();
+    let far = nets.keys().filter_map(|n| Some((price(&long, n)? - price(&fine, n)?).abs())).collect::<Vec<_>>();
+    assert!(far.len() >= 100 && far.iter().all(|x| *x < 0.03), "{:?}", far.iter().cloned().fold(0.0, f64::max));
+}
+
 /// Without --compare the result file is, byte for byte, that of the build before the option came: the first 12 hex
 /// digits of its sha256, less the binary's own sum, the number of its runtime and the seconds of the run. A new runtime
-/// that changes no rule leaves them as they are (601 and 602 give the same); a change that is meant to move the forecast
-/// gives new ones.
+/// that changes no rule leaves them as they are (601 and 602 give the same); a change that is meant to move the forecast,
+/// or one of the words and counters in its meta, gives new ones.
 #[test]
 fn without_a_comparison_the_result_is_that_of_the_build_before_the_option() {
     let less = |t: &str, key: &str| {
         let i = t.find(&format!("{key:?}:")).unwrap();
         format!("{}{}", &t[..i], &t[i + t[i..].find(',').unwrap() + 1..])
     };
-    for (scenario, before) in [("root", "baa1a18140d0"), ("root-miner", "548e5f784ea7")] {
+    for (scenario, before) in [("root", "51c86824f9f9"), ("root-miner", "d9c8523187a5")] {
         let (v, _, text) = four_weeks("off", scenario, &[]);
         assert!(!v["meta"].as_object().unwrap().contains_key("comparison"));
         let text = ["bin_sha12", "sim_s", "spec_version"].iter().fold(text.trim_end().to_string(), |t, key| less(&t, key));
