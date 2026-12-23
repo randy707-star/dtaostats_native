@@ -32,10 +32,9 @@ reading starts with one INFO line once it answers. Then, again and again:
   e. decode the 13 counters of H+1 from the step's candidate into the `next` groups;
   f. the pool values at H from the seed go to each row's `observed` group;
   g. run the forecast from this seed, unless one is running or the wait after a failed one is on
-     (simrunner.py: a time limit per run, and a doubling wait after each failure). While it is fast
-     enough to end within the block time, the block's file waits for it (_own_forecast), so that every
-     number in the file is of that block; a slower one runs beside the blocks, and each file carries
-     the newest result there is;
+     (simrunner.py: a time limit per run, and a doubling wait after each failure). The block's file
+     waits for it up to WAIT_SECONDS (_own_forecast), so that every number in the file is of that
+     block; a slower one runs beside the blocks, and each file carries the newest result there is;
   h. write blocks/dtaostats-<block>.json and dtaostats.json (the same bytes, each renamed into
      place), then delete block files beyond RETENTION_BLOCKS, oldest first;
   i. when block H-1 was processed just before, compare the next values predicted at H-1 with the
@@ -104,7 +103,8 @@ def n_blocks(n):
 STEP_TIMEOUT = 120  # seconds; the step takes well under one
 VERSION_TIMEOUT = 30
 BLOCK_ATTEMPTS = 3  # tries of one block on a node error, at the same hash
-BLOCK_SECONDS = 12.0  # the chain's block time: a block's file waits for its own forecast within it
+WAIT_SECONDS = 18.0  # how long a block's file waits for its own forecast: one and a half of the chain's blocks
+NEAR_HEAD = 15  # blocks: a forecast from a missed block this near would still run when the head is read, which makes its own
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
 EXIT_STOPPED, EXIT_SETUP, EXIT_NO_FILE, EXIT_RUN_CAP = 0, 2, 3, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
@@ -230,6 +230,7 @@ class Loop:
         self.tmp = os.path.join(cfg.out_dir, "tmp")
         self.latest = os.path.join(cfg.out_dir, document.LATEST)
         self.last_block = self.last_hash = None
+        self.head = 0  # the finalized head as last read
         self.prev = None  # the last processed block and its predicted next values, for the meter
         self.meter_total = {"blocks": 0, "subnet_blocks": 0, "equal": 0}
         # set while the node runs another runtime spec: {"spec": theirs, "since": the first block read of it, "seen":
@@ -286,6 +287,9 @@ class Loop:
                  self.cfg.forecast_parallel if self.cfg.forecast else "-",  # the setting of record
                  self.cfg.root_sell_rule if self.cfg.forecast else "-",  # ROOT_SELL_RULE, as meta.forecast names it
                  ",".join(f"{k}={v}" for k, v in self.cfg.choices))
+        if self.cfg.forecast and self.cfg.forecast_step == "1":
+            log.info("the exact engine makes the forecast (FORECAST_STEP=1): a run takes minutes, and each file carries "
+                     "the last one; when tools/upgrade.sh set it, .env names the subnets in which the fast engine differs")
 
     def _probe_out_dir(self):
         """At start: OUT_DIR, its blocks folder and the temp folder exist or are made, and each takes a new
@@ -612,7 +616,7 @@ class Loop:
         if info is None:
             self.last_hash, self.prev = head, None
             return None
-        H = info["block"]
+        self.head = H = info["block"]
         self._node_back(H)
         written = None
         if want is not None and H > want:
@@ -765,7 +769,7 @@ class Loop:
                       self.clock() - t_write)
             return meta, path
 
-        sim_seed = self._sim_seed(seed, tmpdir, H) if self._sim_will_start() else None
+        sim_seed = self._sim_seed(seed, tmpdir, H) if self._sim_will_start(H) else None
         if sim_seed is not None and self._own_forecast(sim_seed, H, t0, flags, lambda: write(document.write_latest)):
             sim_seed = None  # the run from this block has ended, or its time is up and it goes on beside the blocks
         self._poll_sims(flags)  # W1: this file carries the newest result
@@ -831,13 +835,14 @@ class Loop:
         """Run the forecast from block H and wait for it, so that the file of block H carries it; False,
         and nothing started, when the file is not to wait: for a SIM_CMD of your own, for the exact engine
         (minutes to its first horizon), for a block of a catch-up, and when a forecast as long as the last one
-        would not end within the block time. The latest files get the chain's numbers before the wait, with the
-        last forecast. The wait ends with the block time; the run then goes on beside the blocks. Only the first
-        file of a cold start waits as long as the run takes. A run that fails, or a stop request, ends the wait:
+        would not end within WAIT_SECONDS. The latest files get the chain's numbers before the wait, with the
+        last forecast. With forecasts a little longer than a block the loop falls behind, and a block that does
+        not wait makes it up. After WAIT_SECONDS the run goes on beside the blocks. Only the first file of a cold
+        start waits as long as the run takes. A run that fails, or a stop request, ends the wait:
         the file carries the last forecast, or none (sim in meta.model_pending)."""
         last = self.sims.current
         if not self.cfg.forecast or self.cfg.forecast_step == "1" or last is not None and (
-                "catch_up" in flags or not last["complete"] or self.clock() - t0 + last["sim_s"] >= BLOCK_SECONDS):
+                "catch_up" in flags or not last["complete"] or self.clock() - t0 + last["sim_s"] >= WAIT_SECONDS):
             return False
         if not self.sims.start(sim_seed, H, node_spec=self._node_spec()):
             return True
@@ -847,7 +852,7 @@ class Loop:
         else:
             write_latest()
         outcome = None
-        while self.sims.running and not self.stopping.is_set() and (last is None or self.clock() - t0 < BLOCK_SECONDS):
+        while self.sims.running and not self.stopping.is_set() and (last is None or self.clock() - t0 < WAIT_SECONDS):
             outcome = self.sims.poll()
             if outcome in ("finished", "failed"):
                 break
@@ -868,10 +873,10 @@ class Loop:
         if ended in ("finished", "updated") and f"sim_{ended}" not in flags:
             flags.append(f"sim_{ended}")
 
-    def _sim_will_start(self):
-        """True when this block would start a simulation (and so read its gamma add-on): one is on,
-        none is running, and no wait after a failed run is on."""
-        return self.sims is not None and self.sims.ready
+    def _sim_will_start(self, H):
+        """True when this block would start a simulation (and so read its gamma add-on): one is on, none is
+        running, no wait after a failed run is on, and the block is not one of the last missed ones (NEAR_HEAD)."""
+        return self.sims is not None and self.sims.ready and not 0 < self.head - H <= NEAR_HEAD
 
     def _sim_seed(self, seed, tmpdir, H):
         """The simulation copy of the seed, merged with its gamma add-on (one post at the seed block

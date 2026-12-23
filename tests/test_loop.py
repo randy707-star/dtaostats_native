@@ -2233,7 +2233,9 @@ class Health(unittest.TestCase):
         for more, words in ((none, "no forecast in the file"),
                             ({"sim_block": 7, "sim_age_blocks": 0}, "forecast from this block"),
                             ({"sim_block": 6, "sim_age_blocks": 1}, "forecast from block 6, 1 block old"),
-                            ({"sim_block": 4, "sim_age_blocks": 3}, "forecast from block 4, 3 blocks old")):
+                            ({"sim_block": 4, "sim_age_blocks": 3}, "forecast from block 4, 3 blocks old"),
+                            ({"sim_block": 4, "sim_age_blocks": 3, "forecast": {"mode": "exact"}},
+                             "forecast from block 4, 3 blocks old, by the exact engine")):
             t = self.put(json.dumps({"block": 7, "meta": {"block": 7, "stale": False, "spec_version": 601, **more}}))
             self.assertEqual(health.check(self.out, now=t + 2),
                              (0, f"HEALTHY block 7, file 2 s old; {words}; rules of runtime 601"))
@@ -4306,24 +4308,26 @@ class Forecast(unittest.TestCase):
     @needs_bin
     def test_a_forecast_that_does_not_keep_pace_runs_beside_the_blocks(self):
         h, B = self.forecast_loop(), GOLDEN["golden2"]
-        h.loop.sims.current["sim_s"] = loop.BLOCK_SECONDS  # the last one took a whole block time
+        h.loop.sims.current["sim_s"] = loop.WAIT_SECONDS  # the last one took too long to wait for
         h.at(1)
         self.assertEqual(h.latest()["meta"]["sim_age_blocks"], 1)
         self.assertEqual(len(self.early), 1)  # the block's file at once, and no latest file before it
         self.assertTrue(h.capture.lines("INFO", f"block={B + 1} ")[0].endswith("sim_started"))
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished", 60))
-        self.assertLess(h.loop.sims.current["sim_s"], loop.BLOCK_SECONDS)
+        self.assertLess(h.loop.sims.current["sim_s"], loop.WAIT_SECONDS)
         h.at(2)  # that one was quick again
         self.assertEqual(self.ages(h), ["0", "1", "0"])
-        h.at(4)  # a block was missed: its file does not wait
-        self.assertEqual(self.ages(h)[3], "1")
-        self.assertIn("catch_up", h.capture.lines("INFO", f"block={B + 3} ")[0])
+        h.at(4)  # a block was missed: its file does not wait and it starts no forecast, so the newest one has its own
+        self.assertEqual(self.ages(h)[3:], ["1", "0"])
+        missed = h.capture.lines("INFO", f"block={B + 3} ")[0]
+        self.assertIn("catch_up", missed)
+        self.assertNotIn("sim_started", missed)
 
     @needs_bin
-    def test_the_wait_for_a_forecast_ends_with_the_block_time_and_the_run_goes_on(self):
+    def test_the_wait_for_a_forecast_has_an_end_and_the_run_goes_on(self):
         h, B = self.forecast_loop(), GOLDEN["golden2"]
         h.loop.sims.cmd = ("sh", "-c", "sleep 60", "forecast")  # one that hangs
-        with mock.patch.object(loop, "BLOCK_SECONDS", h.loop.sims.current["sim_s"] + 3):
+        with mock.patch.object(loop, "WAIT_SECONDS", h.loop.sims.current["sim_s"] + 3):
             t = time.monotonic()
             h.at(1)
         self.assertLess(time.monotonic() - t, 30)
@@ -4336,6 +4340,7 @@ class Forecast(unittest.TestCase):
         h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 4),
                     env={"SIM_CMD": "", "HORIZONS": "20,400", "FORECAST_STEP": "1", "FORECAST_PARALLEL": "on"}).start()
         B = GOLDEN["golden2"]
+        self.assertEqual(len(h.capture.lines("INFO", "the exact engine makes the forecast (FORECAST_STEP=1)")), 1)
         h.at(0)
         self.assertIn("sim", h.latest()["meta"]["model_pending"])
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "updated", 60))
@@ -4541,12 +4546,13 @@ class ForecastSideBySide(unittest.TestCase):
                                  "FORECAST_PARALLEL=on)"])
 
     def test_auto_is_side_by_side_on_2_usable_cores_and_one_after_the_other_on_1(self):
-        for cores, want in ((1, False), (2, True), (4, True)):
-            with self.subTest(cores=cores), mock.patch.object(forecast, "usable_cores", return_value=cores), \
+        # the exact engine hands out its horizons one by one only side by side
+        for cores, step, want in ((1, "1800", False), (2, "1800", True), (4, "1800", True), (1, "1", True)):
+            with self.subTest(cores=cores, step=step), mock.patch.object(forecast, "usable_cores", return_value=cores), \
                     mock.patch.dict(os.environ, {"FAKE_LOG": self.log}):
-                out = os.path.join(self.dir, f"auto{cores}")
+                out = os.path.join(self.dir, f"auto{cores}-{step}")
                 os.makedirs(out)
-                rc = forecast.main([self.bin, "1800", self.seed, self.seed, out, "--label", "a", "--blocks", "7200",
+                rc = forecast.main([self.bin, step, self.seed, self.seed, out, "--label", "a", "--blocks", "7200",
                                     "--horizons", "7200", "--scenario", "none"])
                 self.assertEqual(rc, 0)
                 with open(os.path.join(out, "sim-a.json")) as f:
@@ -4870,6 +4876,14 @@ class Engines(unittest.TestCase):
                 self.assertEqual((" ".join(lines[1:]).split()[::2], found), (far, differ))
                 self.assertTrue(lines[0].endswith(f"{len(far)} of 9 subnets: {'they differ' if differ else 'the same'}"), lines[0])
 
+    def test_a_subnet_without_a_number_in_either_engine_is_not_counted_as_equal(self):
+        nothing = [(range(1, 5), s, "d1", key, None) for s in ("miners_hold", "miners_sell") for key in ("alpha_yield_pct", "price_drop_pct")]
+        self.assertEqual(sorted(engines.distances(self.numbers(nothing), self.numbers(nothing), 7200)), [5, 6, 7, 8, 9])
+        nothing = [(range(1, 10), *rest) for _, *rest in nothing]
+        with mock.patch.object(self, "numbers", lambda moved=(), real=self.numbers: real(nothing)):
+            code, out, _ = self.call("--seed", self.seed)
+        self.assertEqual((code, out.splitlines()[-1]), (1, "engines: neither engine has a number at 1 day"))
+
     def call(self, *args, moved=(), reads=("SubtensorModule.Keys",), reads_exit=0, env=None, **kw):
         """engines.main with the given results of the two engines: (exit code, the output, [(step, state file)] it ran)."""
         ran, out = [], io.StringIO()
@@ -4905,8 +4919,8 @@ class Engines(unittest.TestCase):
 
     def test_both_run_on_one_state_and_the_table_names_who_differs(self):
         moved = [([4], "miners_sell", "w4", "price_drop_pct", 1.5)]
-        code, out, ran = self.call("--seed", self.seed, "--days", "28", moved=moved, env={"FORECAST_STEP": "60:7200,1800"})
-        self.assertEqual((code, ran), (3, [("60:7200,1800", self.seed), ("1", self.seed)]))
+        code, out, ran = self.call("--seed", self.seed, "--days", "28", moved=moved)
+        self.assertEqual((code, ran), (3, [(config.DEFAULTS["FORECAST_STEP"], self.seed), ("1", self.seed)]))
         self.assertEqual(os.environ["NATIVE_NODE_SPEC"], "602")  # the state may be older than the build's rules
         self.assertEqual([ln.split()[0] for ln in out.splitlines()[2:]], ["1", "1", "4", "SN4"])
         with open(os.path.join(self.dir, "out", "engines.csv")) as f:
@@ -4930,9 +4944,12 @@ class Engines(unittest.TestCase):
         code, out, _ = self.call("--seed", self.seed, reads_exit=3)
         self.assertEqual((code, out.splitlines()[-1]), (1, "engines: the run that logs the reads failed: no such state"))
 
-    def test_a_service_on_the_exact_engine_is_measured_with_the_default_steps(self):
-        code, _, ran = self.call("--seed", self.seed, env={"FORECAST_STEP": "1"})
-        self.assertEqual((code, [step for step, _ in ran]), (0, [config.DEFAULTS["FORECAST_STEP"], "1"]))
+    def test_the_limits_are_those_of_the_default_steps_so_these_run_whatever_the_service_uses(self):
+        for step in ("1", "1800"):
+            code, _, ran = self.call("--seed", self.seed, env={"FORECAST_STEP": step})
+            self.assertEqual((code, [s for s, _ in ran]), (0, [config.DEFAULTS["FORECAST_STEP"], "1"]))
+            self.dir = os.path.join(self.dir, "2")
+            os.mkdir(self.dir)
 
     def test_without_a_file_the_state_is_the_nodes_newest_block(self):
         node = fake_node.FakeNode(fake_node.chain_from_seed(golden_seed("golden602b"), 2), head=1)
