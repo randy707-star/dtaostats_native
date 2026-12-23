@@ -16,7 +16,7 @@ reading starts with one INFO line once it answers. Then, again and again:
      behind, jump to the head: one WARN line names the missed blocks, which are never read later.
      The info post also reads the Lending pallet's three switches and TotalPositions (absent = off):
      when any is on, one WARN LENDING_ACTIVE line (again only when what is on changes; the forecast
-     leaves out lending trades) and meta.lending_active true on each such block;
+     opens and closes no position) and meta.lending_active true on each such block;
   c. if the node's spec version at that hash is not the binary's (the chain upgraded its runtime
      and this build is older, or newer), the loop keeps going: one ERROR SPEC_MISMATCH line per new
      node spec (not a stop) names the fix (git pull, then docker compose up -d --build), every
@@ -964,8 +964,8 @@ class Loop:
                 self.lending = None
             return
         if why != self.lending:
-            log.warning("LENDING_ACTIVE: %s: the forecast leaves out lending trades (shorts, longs) that this "
-                        "chain makes", why)
+            log.warning("LENDING_ACTIVE: %s: the forecast opens and closes no position (shorts, longs), the open "
+                        "longs pay their interest in it", why)
             self.lending = why
         flags.append("lending_active")
 

@@ -27,7 +27,7 @@ same machine that serves recorded blocks of the main network, runtime 602, one b
 Not in this version:
 
 - A backtest of the forecast over several days against what the chain did.
-- Outside buying and selling, and lending: see **What is held fixed** under [The forecast](forecast.md#the-forecast).
+- Outside buying and selling, and new lending positions: see **What is held fixed** under [The forecast](forecast.md#the-forecast).
 - A bundled node: the loop reads a full or archive node that you run or can reach.
 
 ## Resources and node use

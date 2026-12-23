@@ -86,7 +86,9 @@ image). Its steps, each printed as one `STEP <x> ok` line:
 - When the spec changed: record a new pair at a block of the new spec with
   `tools/bump/record-golden.sh` on your own node, then run both again.
 - At each spec move: check the Lending pallet's name and its 4 items (3 switches and
-  `TotalPositions`), which the loop reads at every block (see [Known limits](operations.md#known-limits)).
+  `TotalPositions`), which the loop reads at every block (see [Known limits](operations.md#known-limits)). The four
+  items the forecast reads (the longs' totals, the lending settings) are in `tools/loop/decls.txt` and checked with
+  the rest.
 
 The pins reach only as far as the recorded blocks (7 epoch payouts among them) and the 720-block
 comparison. Review the rebuilt code in the table above against the new source.

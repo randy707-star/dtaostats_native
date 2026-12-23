@@ -149,3 +149,7 @@ SubtensorModule SubnetBasketSellRate MAP Identity NetUid pallets/subtensor/src/l
 SubtensorModule SubnetBasketLiveAlpha MAP Identity NetUid pallets/subtensor/src/lib.rs
 SubtensorModule MinerBurnedAutoBurn MAP Identity NetUid pallets/subtensor/src/lib.rs
 SubtensorModule MinerBurnedAutoRecycle MAP Identity NetUid pallets/subtensor/src/lib.rs
+Lending LongLiftTotal MAP Identity NetUid pallets/lending/src/lib.rs (the TAO of the open long positions: their interest)
+Lending LongCollateralTotal MAP Identity NetUid pallets/lending/src/lib.rs (the alpha that pays it)
+Lending LongParamsStore VALUE - - pallets/lending/src/lib.rs
+Lending LongYieldPerRootProportion VALUE - - pallets/lending/src/lib.rs

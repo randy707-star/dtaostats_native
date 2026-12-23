@@ -109,7 +109,7 @@ author, so the author's share of the miner sale's alpha fee is burned there.
 settings as they are at B: the price gate and its rank, the ranking by flow, the discount for recent
 buying, the pool tax, and each subnet's emission split, tempo and burn-or-recycle policy. The settings
 that weigh most are named in the file (`meta.forecast.chain_settings`). No lending position opens,
-closes or expires. No user stakes, unstakes,
+closes or ends; the open longs pay their interest ([how](forecast.md#the-forecast)). No user stakes, unstakes,
 swaps, claims, registrations, weight submissions or gamma deposits arrive. No governance, sudo or
 owner call is made, no new Drand pulse arrives, the oracle changes only as the chosen feed policy
 says, and the runtime is not upgraded inside the horizon. Work that the chain's own code starts by
@@ -144,7 +144,8 @@ one-block verification replay runs without these adjustments.
 validator alpha it pays over the alpha on stake just before it, compounded over the horizon. At the start
 block that is `TotalAlphaStaked`, the chain's own total over all hotkeys. During the forecast it is that total
 and what the forecast adds to the alpha outside the pool (`SubnetAlphaOut` less protocol holdings, burned
-alpha, the pending emissions and unconverted gamma owed by the subnet). The alpha of open long positions is
+alpha, the pending emissions, unconverted gamma owed by the subnet and the collateral of open longs, which falls
+as they pay their interest). The alpha of open long positions is
 outside the pool and on no stake: it gets no payout, on the chain as in the forecast. For `price_drop_pct`, the
 percentage fall in pool spot price is `100 x (1 - final / opening)`; a fall is positive. For
 example, `sn<netuid>.sim.miners_hold.d1.price_drop_pct` is the drop at 7,200 blocks. The horizon keys are

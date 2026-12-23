@@ -34,6 +34,8 @@
 //!    converts it (sold on d's pool, the TAO buys and burns the target's alpha). The schedule then
 //!    moves as the chain moves it: LastEpochBlock
 //!    and LastMechansimStepBlock = e, PendingEpochAt = 0, BlocksSinceLastStep = 0.
+//!    The subnet's open longs pay the interest of the blocks since its last drain by a sale of their
+//!    collateral into the pool (longs.rs).
 //!    Each sale books its TAO as an outflow in the chain's credited flow, as the chain does, so it
 //!    also retires that much recent buying (the discount of part 1); a gamma purchase books an inflow.
 //! 4. The moving prices, in closed form for n blocks at the step-start spot price p:
@@ -43,8 +45,8 @@
 //! What it leaves out, listed in meta.fast.left_out: the per-block cap on epochs (an epoch the
 //! chain defers by a block or more is drained at its scheduled block), the gamma conversion's sale
 //! floor, purchase ceiling and fee settlement, the hook's other per-block work (registration
-//! prices, the basket flush, the root maps), which moves no forecast value, the lending hook (no
-//! position opens, closes or expires), and the epoch consensus: a subnet on Null consensus is
+//! prices, the basket flush, the root maps), which moves no forecast value, the lending hook but
+//! for the interest of the longs (no position opens, closes or ends), and the epoch consensus: a subnet on Null consensus is
 //! drained by the same rule as a Yuma subnet.
 //!
 //! Root-only subnets: a subnet whose last epoch, as the seed stores it, was
@@ -69,7 +71,7 @@
 //! meta.comparison.
 
 use super::*;
-use crate::emission;
+use crate::{emission, longs};
 use subtensor_runtime_common::TaoBalance;
 
 fn to_u64(x: U96F32) -> u64 {
@@ -198,6 +200,10 @@ struct Fast {
     root_only_subnets: Vec<u16>,
     root_only_drains: u64,
     root_only_recycled_rao: u128,
+    /// The interest of the open longs: the charges, the collateral sold for it and the TAO burned.
+    long_charges: u64,
+    long_alpha_sold_rao: u128,
+    long_tao_burned_rao: u128,
     /// The gamma shares at the start: (subnet, target, share).
     gamma_pairs: Vec<(u16, u16, u64)>,
     errors: Vec<String>,
@@ -211,6 +217,8 @@ struct FastRun<'a> {
     /// The pool liquidity tax fraction of one block, from the setting at the start block (0 = off).
     tax_f: f64,
     next_epoch: BTreeMap<u16, u64>,
+    /// The block of each subnet's last long interest charge.
+    long_paid: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
     unsold_s: BTreeMap<u16, u128>,
     /// `--compare old-sharing`: that split of the block emission, in place of the chain's.
@@ -429,6 +437,13 @@ impl FastRun<'_> {
             }
         }
 
+        // The longs of the subnet pay their interest since the last drain.
+        let since = self.long_paid.insert(n, e).unwrap_or(u64::from(self.p.b0));
+        let paid = longs::charge(d, e.saturating_sub(since));
+        self.f.long_charges += u64::from(paid.alpha > 0);
+        self.f.long_alpha_sold_rao += u128::from(paid.alpha);
+        self.f.long_tao_burned_rao += u128::from(paid.tao);
+
         // The owner cut is paid out (it stays outstanding).
         PendingOwnerCut::<Runtime>::remove(d);
         self.gamma(d);
@@ -646,6 +661,9 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
             "gate_bar_reads": f.gate_bar_reads,
             "pool_tax_tao": f.pool_tax_tao_rao.to_string(),
             "pool_tax_alpha": f.pool_tax_alpha_rao.to_string(),
+            "long_interest_charges": f.long_charges,
+            "long_interest_alpha_sold": f.long_alpha_sold_rao.to_string(),
+            "long_interest_tao_burned": f.long_tao_burned_rao.to_string(),
             "gamma_pending_left": f.gamma_pending_left,
             "gamma_shares_converted": f.gamma_converted,
             "gamma_shares_failed": f.gamma_failed,
@@ -675,7 +693,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
                 "the per-block cap on epochs: a deferred epoch is drained at its scheduled block",
                 "in the gamma conversion: the sale floor, the purchase ceiling and the author fee settlement",
                 "the block hook's other work (registration prices, the basket flush, the root maps), which moves no forecast value",
-                "the lending hook: no lending position opens, closes or expires",
+                "the lending hook but for the interest of the open longs: no lending position opens, closes or ends",
                 "the epoch consensus: a subnet on Null consensus (SubnetEpochConsensus) is drained by the same rule as a Yuma subnet; the chain's non-Yuma epoch rules are not modelled"
             ],
         },
@@ -713,6 +731,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut Flat, label: &str, outd: &Pat
         mb_bits: p.mb_bits.clone(),
         tax_f: 0.0,
         next_epoch: BTreeMap::new(),
+        long_paid: BTreeMap::new(),
         old_sharing: None,
         unsold_r: BTreeMap::new(),
         unsold_s: BTreeMap::new(),

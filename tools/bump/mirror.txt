@@ -1,4 +1,4 @@
-# The subtensor functions that src/ff.rs, src/emission.rs and src/sim.rs rebuild instead of calling: every
+# The subtensor functions that src/ff.rs, src/emission.rs, src/sim.rs and src/longs.rs rebuild instead of calling: every
 # piece docs/upgrade.md names ("Where the chain logic is"), and the 2 per-block drivers whose order FastRun::step
 # re-creates (block_step_for and run_coinbase_for: ff.rs calls neither, so a step a release adds to a block,
 # or a new order, changes their bodies). tools/bump.sh step b hashes each one at the new release
@@ -36,3 +36,5 @@ pallets/subtensor/src/subnets/gamma.rs mint_gamma_emission_share db44cde55622 sr
 pallets/subtensor/src/staking/stake_utils.rs update_moving_price 78a0b56fec18 src/ff.rs FastRun::move_prices: the moving price in closed form
 pallets/subtensor/src/staking/stake_utils.rs update_fast_moving_price 6db6dcd2e64d src/ff.rs FastRun::move_prices: the fast moving price in closed form
 pallets/subtensor/src/staking/stake_utils.rs fast_moving_price_weight ce6de234b4f7 src/ff.rs FastRun::move_prices: the fast moving price's weight
+pallets/lending/src/longs.rs settle_long_interest b558c6150387 src/longs.rs charge: the interest since the last charge, and the collateral that pays it
+pallets/lending/src/longs.rs sell_and_burn fa9b8eda22c5 src/longs.rs charge: the sale, the credited flow's outflow, the unsold rest into the pool, the burn

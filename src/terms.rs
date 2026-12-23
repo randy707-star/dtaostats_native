@@ -314,15 +314,16 @@ pub(crate) fn alpha_on_stake(n: NetUid) -> i128 {
     signed(st::TotalAlphaStaked::<Runtime>::get(n))
 }
 
-/// What alpha_outside counts and no stake holds, at a state read from the chain: the alpha of the open long
-/// positions (pallets/lending: their collateral and the alpha they lifted out of the pool), and leftovers.
+/// What alpha_outside counts and no stake holds, at a state read from the chain: the alpha that the open long
+/// positions lifted out of the pool (pallets/lending), and leftovers.
 pub(crate) fn off_stake(n: NetUid) -> i128 {
     alpha_outside(n) - alpha_on_stake(n)
 }
 
 /// The alpha of one subnet outside the pool at the current state: SubnetAlphaOut less the protocol's alpha,
-/// the burned, the five pending amounts and the gamma that the subnet has allotted to other subnets and not
-/// yet converted. A forecast adds to it what goes on stake (simyield.rs).
+/// the burned, the five pending amounts, the gamma that the subnet has allotted to other subnets and not yet
+/// converted, and the collateral of the open long positions, which is on no stake and goes back into the pool
+/// as their interest (longs.rs). A forecast adds to it what goes on stake (simyield.rs).
 pub(crate) fn alpha_outside(n: NetUid) -> i128 {
     let owed: i128 = st::UnconvertedGammaEmission::<Runtime>::iter_prefix_values(n).map(signed).sum();
     signed(st::SubnetAlphaOut::<Runtime>::get(n))
@@ -333,6 +334,7 @@ pub(crate) fn alpha_outside(n: NetUid) -> i128 {
         - signed(st::PendingGammaEmission::<Runtime>::get(n))
         - signed(st::PendingValidatorEmission::<Runtime>::get(n))
         - signed(st::PendingRootAlphaDivs::<Runtime>::get(n))
+        - i128::from(pallet_lending::LongCollateralTotal::<Runtime>::get(n))
         - owed
 }
 
@@ -958,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn alpha_outside_takes_off_the_protocol_alpha_the_burned_the_pending_and_the_gamma_the_subnet_owes() {
+    fn alpha_outside_takes_off_the_protocol_alpha_the_burned_the_pending_the_gamma_owed_and_the_longs_collateral() {
         sp_io::TestExternalities::default().execute_with(|| {
             let n = |x: u16| NetUid::from(x);
             let a = |x: u64| AlphaBalance::from(x);
@@ -976,23 +978,26 @@ mod tests {
             st::UnconvertedGammaEmission::<Runtime>::insert(n(8), n(7), a(512));
             assert_eq!(alpha_outside(n(7)), 10_000 - 511);
             assert_eq!(alpha_outside(n(8)), -512);
+            pallet_lending::LongCollateralTotal::<Runtime>::insert(n(8), 88);
+            assert_eq!(alpha_outside(n(8)), -600);
             st::SubnetAlphaOut::<Runtime>::insert(n(7), a(500));
             assert_eq!(alpha_outside(n(7)), -11);
         });
     }
 
-    /// 9,000 alpha are outside the pool, 5,400 of them on stake: S0 is the 5,400, and the 3,600 that a long
-    /// position holds (its collateral of 3,000 and the 600 it lifted) are on no stake.
+    /// 9,000 alpha are outside the pool, 5,400 of them on stake: S0 is the 5,400. A long position holds the other
+    /// 3,600, on no stake: its collateral of 3,000, which alpha_outside leaves out, and the 600 it lifted.
     #[test]
     fn s0_is_the_chains_own_total_and_a_long_position_is_on_no_stake() {
         sp_io::TestExternalities::default().execute_with(|| {
             let n = NetUid::from(7);
             st::SubnetAlphaOut::<Runtime>::insert(n, AlphaBalance::from(9_000));
             st::TotalAlphaStaked::<Runtime>::insert(n, AlphaBalance::from(5_400));
-            assert_eq!((alpha_outside(n), alpha_on_stake(n), off_stake(n)), (9_000, 5_400, 3_600));
+            pallet_lending::LongCollateralTotal::<Runtime>::insert(n, 3_000);
+            assert_eq!((alpha_outside(n), alpha_on_stake(n), off_stake(n)), (6_000, 5_400, 600));
             // Nothing on stake is 0, not what is outside the pool.
             st::TotalAlphaStaked::<Runtime>::remove(n);
-            assert_eq!((alpha_on_stake(n), off_stake(n)), (0, 9_000));
+            assert_eq!((alpha_on_stake(n), off_stake(n)), (0, 6_000));
         });
     }
 

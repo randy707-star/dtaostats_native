@@ -28,8 +28,17 @@ sell it. In `miners_hold` the sum stays above 1 for the whole four weeks. In `mi
 fall, and in the run from block 9,781,145 the sum reaches 1 after about 9 and a half days: from there root is paid
 nothing and sells nothing. `ROOT_SELL_RULE` (below) follows the chain in this by default.
 
+**The interest of open longs.** An open long position of the chain's lending pays interest, 18 % a year on the
+TAO it lifted out of the pool. The chain takes it in alpha: about four times a day it sells a little of the
+position's collateral into the pool, with no swap fee, and burns the TAO. That lowers the price a little all the
+time, with nobody trading, so it belongs in the forecast. At each drain of a subnet the forecast sells what its
+longs owe since the last one, by the chain's own code (`src/longs.rs`). Over four weeks from block 9,783,529 it
+lowers the price of 11 of the 139 subnets by 0.05 points or more, most on SN13 (0.25), SN22 (0.24), SN3 (0.23)
+and SN17 (0.20), and burns 337 TAO in all. It moves no yield by more than 0.0002 points: the collateral is on no
+stake.
+
 **What is held fixed.** Held fixed in every forecast: no outside buying or selling, no lending
-position opens, closes or expires, and every chain setting stays as it is at the start block. The
+position opens, closes or ends, and every chain setting stays as it is at the start block. The
 file names the settings that weigh most (`meta.forecast.chain_settings`), and one log line shows
 them at the start and again whenever one has changed. On 22 December 2026, at block 9,778,360:
 

@@ -339,8 +339,8 @@ REFUND_BLOCK = "0x" + prefix("SubtensorModule", "TaoInRefundDeploymentBlock").he
 BLOCK_EMISSION_API = "SubnetInfoRuntimeApi_get_block_emission"
 SUBNET_TO_PRUNE_API = "SubnetInfoRuntimeApi_get_subnet_to_prune"
 # The Lending pallet's three switches (SCALE bool, false until root turns one on) and its count of open
-# positions on all subnets (SCALE u32). The forecast has no lending trades; the loop reads these four at
-# every block to say when the chain makes them. An absent switch is off.
+# positions on all subnets (SCALE u32). The forecast opens and closes no position; the loop reads these four
+# at every block to say when the chain can. An absent switch is off.
 LENDING_ITEMS = ("IsShortingEnabled", "IsLongingEnabled", "IsBuyLongingEnabled", "TotalPositions")
 LENDING_KEYS = {item: "0x" + prefix("Lending", item).hex() for item in LENDING_ITEMS}
 

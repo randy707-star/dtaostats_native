@@ -673,7 +673,7 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     node's runtime spec, this build's, the block since when and the fix, while they differ. version_change =
     meta.version_change (version_change above): only in the file of the block in which the chain's code changed.
     lending_active: the Lending pallet's switches or TotalPositions read on at this block; then
-    meta.lending_active is true (the forecast leaves out lending trades); off, the key is absent, so
+    meta.lending_active is true (the forecast opens and closes no position); off, the key is absent, so
     a file of a chain without lending has no new key. yield_null: whether some row has no
     yield_4wpct; model_pending then lists it. root_only = meta.root_only (terms.root_only: the
     rule, the flagged netuids, their count, the state and its reason; always there); None (no terms

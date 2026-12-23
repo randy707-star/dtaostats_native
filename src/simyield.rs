@@ -14,10 +14,12 @@
 //!       - PendingOwnerCut[n] - PendingServerEmission[n] - PendingGammaEmission[n]
 //!         - PendingValidatorEmission[n] - PendingRootAlphaDivs[n]
 //!       - the sum over targets of UnconvertedGammaEmission(n, target)
+//!       - Lending.LongCollateralTotal[n]
 //!   S = S0 + (O now) - (O at B)
-//! O itself is no divisor: the alpha of an open long position (pallets/lending: its collateral and the
-//! alpha it lifted out of the pool) is outside the pool and on no stake, so no payout goes to it. The
-//! forecast makes no lending trades and leaves that alpha as it is at B.
+//! O itself is no divisor: the alpha that an open long position (pallets/lending) lifted out of the pool is
+//! in it and on no stake, so no payout goes to it. It stays as it is at B: no position opens or closes. The
+//! collateral of the longs is on no stake either, and falls as they pay their interest (longs.rs): it is
+//! taken off in O.
 //!
 //! The payouts of n are its drains in blocks (B, B+h]: the validator alpha a drain pays, and the S it
 //! pays on, read just before the drain. Pending alpha not drained by B+h is in no payout. Root, owner and miner pay is in

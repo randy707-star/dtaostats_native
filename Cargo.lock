@@ -1881,6 +1881,7 @@ dependencies = [
  "pallet-commitments",
  "pallet-crowdloan",
  "pallet-drand",
+ "pallet-lending",
  "pallet-multisig",
  "pallet-scheduler",
  "pallet-subtensor",

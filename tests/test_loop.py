@@ -577,11 +577,12 @@ def items(path):
 class Seeder(unittest.TestCase):
     def test_the_decls_copies_keep_the_recorder_items(self):
         # decls-counters.txt is a byte copy; decls.txt has five comments rewritten in plain words and, after the
-        # golden-2 fixture's items, items of its own: the dividend maps of 4b, then the 36 items of subtensor 601.
+        # golden-2 fixture's items, items of its own: the dividend maps of 4b, the 36 items of subtensor 601, then the 4 of the
+        # open longs' interest.
         self.assertEqual(sha12_of(seeder.COUNTER_DECLS), "f2aef9779f5e")
-        self.assertEqual(sha12_of(seeder.DECLS), "13dba3875588")
+        self.assertEqual(sha12_of(seeder.DECLS), "5c4ad8e9bf05")
         ours, fixture = items(seeder.DECLS), items(os.path.join(FIX, "golden2", "decls.txt"))
-        self.assertEqual(len(ours), 151)
+        self.assertEqual(len(ours), 155)
         self.assertEqual(ours[:len(fixture)], fixture)
         self.assertEqual(items(seeder.COUNTER_DECLS)[:20], items(os.path.join(FIX, "golden2", "decls-counters.txt")))
 
@@ -606,7 +607,7 @@ class Seeder(unittest.TestCase):
         c = rpc.counters
         # the head read + 6 info reads + 4 first key pages (NetworksAdded and the 3 DMAP items; 4b: the two
         # dividend maps, empty here) + K2's one request for the 4 Lending items, then 27 storage reads (24
-        # before the 36 items of subtensor 601)
+        # before the 36 items of subtensor 601; the 4 of the open longs' interest fit in)
         self.assertEqual((c.calls, c.requests), (3, 39))
         for post in node.posts[1:]:  # every read after the head read names the head hash
             for method, params in post:
@@ -622,7 +623,7 @@ class Seeder(unittest.TestCase):
 
 # The Lending pallet's three switches (SCALE bool) and its open positions (SCALE u32), as subtensor names them.
 LENDING = ("IsShortingEnabled", "IsLongingEnabled", "IsBuyLongingEnabled", "TotalPositions")
-LENDING_WARN = "LENDING_ACTIVE: {}: the forecast leaves out lending trades (shorts, longs) that this chain makes"
+LENDING_WARN = "LENDING_ACTIVE: {}: the forecast opens and closes no position (shorts, longs), the open longs pay their interest in it"
 INFO_METHODS = ["chain_getHeader", "state_getRuntimeVersion", "state_getStorage", "state_getStorage", "state_call",
                 "state_call"]  # the info post's fixed requests, before its key pages
 

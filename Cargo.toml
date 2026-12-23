@@ -16,6 +16,7 @@ pallet-alpha-assets = { git = "https://github.com/opentensor/subtensor", rev = "
 pallet-commitments = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 pallet-crowdloan = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 pallet-drand = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
+pallet-lending = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 subtensor-runtime-common = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 # spec 500+: the runtime's Aura AuthorityId is subtensor_pq_consensus::PqAuthorityId (runtime/src/lib.rs:89 at v601).
 subtensor-pq-consensus = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }

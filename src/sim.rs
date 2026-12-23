@@ -76,9 +76,10 @@
 //!    extrinsic writes (subnets/tao_usd_price.rs:38-51), re-sent every block with the start
 //!    block's feed value. `frozen` writes nothing, so the start record ages out.
 //!
-//! Only SubtensorModule's hook runs. The Lending pallet's hook (interest, expiry and default of long
-//! and short positions, which can trade in a pool) is left out: a seed holds no position, and a
-//! forecast assumes that none opens, closes or expires. The chain's own settings (the flow ranking,
+//! Only SubtensorModule's hook runs. Of the Lending pallet's hook one part is taken in, at each drain of a
+//! subnet: the interest of its open longs, which the chain takes by selling their collateral into the
+//! pool (longs.rs). The rest is left out: the interest of a short trades in no pool, and a forecast
+//! assumes that no position opens, closes or ends. The chain's own settings (the flow ranking,
 //! the discount for recent buying, the pool liquidity tax) stay as they are at B; the run prints them
 //! in one line and writes them to meta.chain_settings.
 //!
@@ -644,7 +645,7 @@ fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario, root_sell:
         "gamma conversion runs as chain code inside the step, on the seeded inputs",
         "runtime code is pinned at the compiled spec version; no upgrade inside the horizon",
         "the chain's settings stay as at the start block: the flow ranking switch, the discount for recent buying and the pool liquidity tax (chain_settings)",
-        "no outside buying or selling; no lending position opens, closes or expires, and the lending hook is not run",
+        "no outside buying or selling; no lending position opens, closes or ends; the open longs pay their interest at each drain, by a sale of their collateral into the pool",
     ];
     a.push(match oracle {
         Oracle::Maintained => "the TAO/USD feed is re-sent after every block's subtensor hook with the start block's feed value",
@@ -722,6 +723,9 @@ struct Corr {
     miner_carried: u64,
     miner_sold_rao: u128,
     miner_sold_tao_rao: u128,
+    /// The interest of the open longs: the collateral sold for it and the TAO burned.
+    long_alpha_sold_rao: u128,
+    long_tao_burned_rao: u128,
     /// Blocks with the chain's root sell flag off (root and root-miner, either rule).
     root_flag_off_blocks: u64,
     /// Subnet-blocks whose flag-off root recycle was undone (rule all, r > 0).
@@ -750,6 +754,8 @@ impl Corr {
             "drain_block_recycle_kept": s(self.drain_recycle_kept_rao),
             "miner_share_recycled": s(self.miner_recycled_rao),
             "miner_share_burned": s(self.miner_burned_rao),
+            "long_interest_alpha_sold": s(self.long_alpha_sold_rao),
+            "long_interest_tao_burned": s(self.long_tao_burned_rao),
             "server_held": s(self.server_held_rao),
             "root_held": s(self.root_held_rao),
         })
@@ -1337,6 +1343,8 @@ struct Run<'a> {
     /// MinerBurned of each subnet as it stands (U96F32 bits): its value at B, then each drain's write.
     mb_now: BTreeMap<u16, u128>,
     epochs: BTreeMap<u16, u64>,
+    /// The block of each subnet's last long interest charge.
+    long_paid: BTreeMap<u16, u32>,
     tots: [drain::RunTotals; 3],
     /// The validator payouts, for the yield.
     payouts: Vec<Payout>,
@@ -1997,6 +2005,12 @@ impl Run<'_> {
             }
         }
 
+        // The longs of the subnet pay their interest since the last drain.
+        let since = self.long_paid.insert(d, t).unwrap_or(self.p.b0);
+        let paid = crate::longs::charge(dn, u64::from(t.saturating_sub(since)));
+        self.corr.long_alpha_sold_rao += u128::from(paid.alpha);
+        self.corr.long_tao_burned_rao += u128::from(paid.tao);
+
         // Root held: the bucket is alpha held, unsold; no write (unless root basket paid it above).
         if !rb_paid {
             let rb = self.root_bucket.remove(&d).unwrap_or(0);
@@ -2234,6 +2248,7 @@ pub fn cmd_simulate(argv: &[String]) {
         miner_x: BTreeMap::new(),
         mb_now: p.mb_bits.clone(),
         epochs: BTreeMap::new(),
+        long_paid: BTreeMap::new(),
         tots: Default::default(),
         payouts: Vec::new(),
         corr: Corr::default(),

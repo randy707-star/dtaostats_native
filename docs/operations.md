@@ -170,7 +170,8 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
   although the owners of the chain change them: between runtime 502 and 601 the flow ranking, the
   discount for recent buying and the pool tax came in.
 - Validators keep setting weights in every forecast: a validator that stops setting weights and goes
-  inactive (the activity cutoff) is not modelled.
+  inactive (the activity cutoff) is not modelled. It moves a payout from one validator to the others and not the
+  sum that a subnet's validators get, unless none is left; on 23 December 2026 no subnet was without one.
 - Yields count aggregate drains: individual validator payouts, changes in activity and user trades
   can make a realized return differ. The miners' sale is one lot per subnet and drain, not one per
   miner.
@@ -180,11 +181,24 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - Every positive root drain in the forecast goes to the root bucket (correction 10 undoes the
   epoch's recycle), and is then sold, less what validators keep. The chain recycles a subnet's root share when no root earner
   qualifies (`coinbase/run_coinbase.rs`, `distribute_emission`); the forecast has no rule for a subnet that
-  really has none. That is future work.
+  really has none. That is future work; on 23 December 2026 all 139 had one.
 - The loop's seed does not read the basket queue, so a forecast starts with it empty; the basket
   recycle check could reject a correct block if a starting state held basket entries.
-- Lending is not in the forecast: no position opens, closes or expires. The loop reads the Lending
-  pallet's three switches and `TotalPositions` at every block (absent = off); when any is on, one `WARN LENDING_ACTIVE` line and `meta.lending_active: true`.
+- Of the chain's lending only the interest of the open longs is in the forecast ([how](forecast.md#the-forecast)).
+  No position opens or closes. None reaches its end within the forecast: of those open on 23 December 2026 the
+  first ends in 357 days. The interest of shorts trades in no pool. The loop reads the Lending pallet's three
+  switches and `TotalPositions` at every block (absent = off); when any is on, one `WARN LENDING_ACTIVE` line and
+  `meta.lending_active: true`.
+- Rules of the chain that can act within four weeks and are not in the forecast. We went through all that the chain
+  runs by itself at the start of a block and in an epoch, and read what each would move today (23 December 2026,
+  block 9,783,529):
+  - *A new owner by conviction.* A subnet that is a year old goes to another holder whose locks reach 18 % of its
+    alpha. 90 subnets are old enough. None is near: the highest of them, SN43, stands at 1.7 % and comes to 9.6 % in
+    four weeks if nobody changes a lock.
+  - *New subnets.* 6 came in the 11 days before, and 142 of the 160 places are taken. A new one shares in the TAO of
+    all. At that pace the places last for more than four weeks, so no subnet is removed to make room.
+  - *Shorts, the collateral of miners, leases, planned calls and waiting queues* moved no pool and no payout: no
+    position ends, nothing is left to take, or none is there.
 - A restart publishes the last complete forecast it saved if it was made by the same build of the engine
   at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old; rows
   stop showing a forecast more than 21,600 blocks old, even while new runs keep failing.
@@ -203,7 +217,6 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - A backtest: forecasts from past blocks compared with what the chain did next.
 - A consensus branch in the fast engine (the chain's non-Yuma epoch rules) and the per-block epoch
   cap.
-- Lending positions in the forecast.
 - A rehearsal of moving down one subtensor release.
 - Faster cold starts: prefix reads on the owner's own node, and a seed of the full state.
 - The payee side (who receives each payout).
