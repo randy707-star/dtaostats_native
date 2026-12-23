@@ -209,7 +209,7 @@ struct FastRun<'a> {
     next_epoch: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
     unsold_s: BTreeMap<u16, u128>,
-    /// The validator payouts, each with the staked alpha base it is paid on, for the yield.
+    /// The validator payouts, each with the alpha on stake that it is paid on, for the yield.
     payouts: Vec<Payout>,
     prices: BTreeMap<u32, BTreeMap<u16, f64>>,
     f: Fast,
@@ -324,10 +324,10 @@ impl FastRun<'_> {
         let take = alpha_u64;
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(e).unwrap_or(u32::MAX));
 
-        // Validator: drained into nobody; it stays outstanding. Recorded for the yield, with the staked
-        // alpha base as it stands before the drain. A root-only subnet recycles it instead
+        // Validator: drained into nobody; it stays outstanding. Recorded for the yield, with the alpha on
+        // stake as it stands before the drain. A root-only subnet recycles it instead
         // (run_coinbase.rs distribute_emission) and records 0.
-        let base_rao = crate::terms::stake_base(d);
+        let base_rao = self.p.on_stake_now(d);
         let v = take(PendingValidatorEmission::<Runtime>::take(d));
         let root_only = self.f.root_only_subnets.contains(&n);
         if root_only {

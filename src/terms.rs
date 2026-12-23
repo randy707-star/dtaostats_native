@@ -32,11 +32,9 @@
 //! transaction, after the values above: PendingValidatorEmission after it less before it. Its guard:
 //! the hook logs "pending_validator_alpha: <amount>" once per emit-set subnet, in the order of the
 //! emit set; each amount must equal a. A failed guard nulls a.
-//! stake_base_rao (S0): the staked alpha base at B, read from the seed state: SubnetAlphaOut less
-//! SubnetProtocolAlpha, AlphaAssets.AlphaBurned, the five pending amounts (PendingOwnerCut,
-//! PendingServerEmission, PendingGammaEmission, PendingValidatorEmission, PendingRootAlphaDivs)
-//! and the gamma the subnet has allotted to other subnets and not yet converted
-//! (UnconvertedGammaEmission of the subnet, summed over its targets). It can be 0 or below.
+//! stake_base_rao (S0): the alpha on stake at B, read from the seed state: TotalAlphaStaked, the chain's
+//! own total over all hotkeys. It is 0 when nothing is on stake. Alpha that is outside the pool and on
+//! no stake, as that of an open long position, is not in it, and no payout goes to that alpha.
 //!
 //! emission_share_bits and gate_bits (U64F64 bits): the share is the one the chain pays on, after
 //! every stage and the enable switch; the gate is the price gate's Hill factor of a subnet whose share
@@ -311,8 +309,21 @@ fn signed(a: AlphaBalance) -> i128 {
     i128::from(u64::from(a))
 }
 
-/// S0 of one subnet at the current state (see the module doc).
-pub(crate) fn stake_base(n: NetUid) -> i128 {
+/// The alpha on stake in one subnet at a state read from the chain (S0, see the module doc).
+pub(crate) fn alpha_on_stake(n: NetUid) -> i128 {
+    signed(st::TotalAlphaStaked::<Runtime>::get(n))
+}
+
+/// What alpha_outside counts and no stake holds, at a state read from the chain: the alpha of the open long
+/// positions (pallets/lending: their collateral and the alpha they lifted out of the pool), and leftovers.
+pub(crate) fn off_stake(n: NetUid) -> i128 {
+    alpha_outside(n) - alpha_on_stake(n)
+}
+
+/// The alpha of one subnet outside the pool at the current state: SubnetAlphaOut less the protocol's alpha,
+/// the burned, the five pending amounts and the gamma that the subnet has allotted to other subnets and not
+/// yet converted. A forecast adds to it what goes on stake (simyield.rs).
+pub(crate) fn alpha_outside(n: NetUid) -> i128 {
     let owed: i128 = st::UnconvertedGammaEmission::<Runtime>::iter_prefix_values(n).map(signed).sum();
     signed(st::SubnetAlphaOut::<Runtime>::get(n))
         - signed(st::SubnetProtocolAlpha::<Runtime>::get(n))
@@ -378,7 +389,7 @@ pub fn compute(seed_hash: &str, b1: u32, root_only_read: bool) -> Pre {
         // At B, before the block starts: S0 and PendingValidatorEmission of every subnet but root.
         let all: Vec<NetUid> =
             SubtensorModule::get_all_subnet_netuids().into_iter().filter(|n| *n != NetUid::ROOT).collect();
-        let base_rao: BTreeMap<u16, i128> = all.iter().map(|n| (u16::from(*n), stake_base(*n))).collect();
+        let base_rao: BTreeMap<u16, i128> = all.iter().map(|n| (u16::from(*n), alpha_on_stake(*n))).collect();
         let root_only: BTreeMap<u16, Option<bool>> = all.iter().map(|n| (u16::from(*n), root_only_last_epoch(*n, root_only_read))).collect();
         let pv_before: BTreeMap<u16, u64> =
             all.iter().map(|n| (u16::from(*n), u64::from(st::PendingValidatorEmission::<Runtime>::get(*n)))).collect();
@@ -698,7 +709,7 @@ pub fn document(label: &str, seed_block: u64, seed_sha12: &str, netuids: &[u16],
             "tao_emission_rao": "the block emission times the subnet's share from the chain's public view of its emission gate (get_all_emission_gate_info), floored to rao",
             "etao_rao": "get_subnet_terms alpha_out in whole rao, divided over the emission-weight slots and the summed SubnetGammaEmission shares by the largest remainder, as emit_to_subnets divides it; validator is the whole slot. Checked: alpha_out against SubnetAlphaOutEmission, and owner, validator and miner against the hook's owner_cut_alpha, total_validator_alpha and pending_server_alpha lines; burn, recycle and gamma have no hook line and are checked only through alpha_out",
             "validator_pending_rao": "what emit_to_subnets, run with the block's credit and the root sell flag after the values above, adds to PendingValidatorEmission: the validator slot less root's part",
-            "stake_base_rao": "S0 at B: SubnetAlphaOut - SubnetProtocolAlpha - AlphaAssets.AlphaBurned - PendingOwnerCut - PendingServerEmission - PendingGammaEmission - PendingValidatorEmission - PendingRootAlphaDivs - the summed UnconvertedGammaEmission of the subnet; can be 0 or below",
+            "stake_base_rao": "S0 at B: TotalAlphaStaked, all alpha on stake by the chain's own total; 0 when nothing is on stake",
             "emission_share_bits": "the share the chain pays on, after the discount for recent buying, the price gate, the flow ranking when it is on, and the enable switch, U64F64 bits; run on the state at B+1; 0 outside the emit set",
             "gate_bits": "the price gate's Hill factor 1 / (1 + safe_pow(theta / share, h)) of a subnet whose share before the gate is above 0, U64F64 bits (subnet_emissions.rs apply_emission_gate_with_bar); null where the hook computes none",
             "root_only_last_epoch": "the root-only rule at B (the chain recycles the whole validator alpha of a root-only epoch, run_coinbase.rs distribute_emission): true when AlphaDividendsPerSubnet(netuid, *) sums to 0 and RootAlphaDividendsPerSubnet(netuid, *) sums above 0, the last epoch's maps; null on every row unless the seed marks both maps read in full (paged_prefixes; a seed recorded before 4b has no mark)",
@@ -947,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn s0_takes_off_the_protocol_alpha_the_burned_the_pending_and_the_gamma_the_subnet_owes() {
+    fn alpha_outside_takes_off_the_protocol_alpha_the_burned_the_pending_and_the_gamma_the_subnet_owes() {
         sp_io::TestExternalities::default().execute_with(|| {
             let n = |x: u16| NetUid::from(x);
             let a = |x: u64| AlphaBalance::from(x);
@@ -963,10 +974,25 @@ mod tests {
             st::UnconvertedGammaEmission::<Runtime>::insert(n(7), n(8), a(128));
             st::UnconvertedGammaEmission::<Runtime>::insert(n(7), n(9), a(256));
             st::UnconvertedGammaEmission::<Runtime>::insert(n(8), n(7), a(512));
-            assert_eq!(stake_base(n(7)), 10_000 - 511);
-            assert_eq!(stake_base(n(8)), -512);
+            assert_eq!(alpha_outside(n(7)), 10_000 - 511);
+            assert_eq!(alpha_outside(n(8)), -512);
             st::SubnetAlphaOut::<Runtime>::insert(n(7), a(500));
-            assert_eq!(stake_base(n(7)), -11);
+            assert_eq!(alpha_outside(n(7)), -11);
+        });
+    }
+
+    /// 9,000 alpha are outside the pool, 5,400 of them on stake: S0 is the 5,400, and the 3,600 that a long
+    /// position holds (its collateral of 3,000 and the 600 it lifted) are on no stake.
+    #[test]
+    fn s0_is_the_chains_own_total_and_a_long_position_is_on_no_stake() {
+        sp_io::TestExternalities::default().execute_with(|| {
+            let n = NetUid::from(7);
+            st::SubnetAlphaOut::<Runtime>::insert(n, AlphaBalance::from(9_000));
+            st::TotalAlphaStaked::<Runtime>::insert(n, AlphaBalance::from(5_400));
+            assert_eq!((alpha_outside(n), alpha_on_stake(n), off_stake(n)), (9_000, 5_400, 3_600));
+            // Nothing on stake is 0, not what is outside the pool.
+            st::TotalAlphaStaked::<Runtime>::remove(n);
+            assert_eq!((alpha_on_stake(n), off_stake(n)), (0, 9_000));
         });
     }
 

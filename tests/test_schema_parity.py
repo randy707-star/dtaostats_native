@@ -260,10 +260,9 @@ V2_KEY = re.compile(r"[a-z][a-z0-9_]*")
 V2_SUBNET_KEY = re.compile(r"sn[0-9]+")
 V2_HORIZONS = (7200, 50400, 201600)
 V2_FORECAST = {"step_k": 7200, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"]}
-# The simulation's null reasons as src/sim.rs readout writes them (the S0 one with made-up amounts).
-SIM_NO_S0_TEXT = ("alpha_yield_pct: the outstanding alpha base at the start block is not positive "
-                  "(SubnetAlphaOut 5 rao, subtracted 6 rao)")
-SIM_NO_BASE_TEXT = "alpha_yield_pct: the outstanding alpha base at a payout is not positive"
+# The simulation's null reasons as src/sim.rs readout writes them.
+SIM_NO_S0_TEXT = "alpha_yield_pct: the alpha on stake at the start block is not positive (TotalAlphaStaked 0 rao)"
+SIM_NO_BASE_TEXT = "alpha_yield_pct: the alpha on stake at a payout is not positive"
 SIM_NO_PRICE_TEXT = "price_drop_pct: no positive pool price at the start block (price {})"
 V2_OMIT_WORDS = ("dissolving", "vanished")  # the reason words of "omitted" (tools/loop/v2.py, OMIT)
 _V2_OUTPUT = {}
@@ -754,7 +753,7 @@ class V2Unit(unittest.TestCase):
         with open(os.path.join(REPO, "src", "sim.rs")) as f:
             sim_rs = f.read()
         start, payout = v2.SIM_NO_BASE
-        self.assertIn('"' + start + " (SubnetAlphaOut {alpha_out} rao, subtracted {subtracted} rao)\"", sim_rs)
+        self.assertIn('"' + start + " (TotalAlphaStaked 0 rao)\"", sim_rs)
         self.assertIn(f'"{payout}"', sim_rs)
         self.assertIn('"price_drop_pct: no positive pool price at the start block (price {pb})"', sim_rs)
         groups, _ = document.sim_groups({"sim_block": 77, "subnets": {"1": {"root": {}}}}, [2], (7200,), 78)

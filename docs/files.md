@@ -51,7 +51,7 @@ The emission terms of H+1 in `observed`, and how each one is checked:
 - `yield_per_day`, `yield_per_week`, `yield_per_4week` and `yield_per_year`, placed after
   `alpha_burned_pct`: 100 x 7200 x a x days / S0 for 1, 7, 28 and 365 days. a is the validator
   alpha that the hook of H+1 adds to `PendingValidatorEmission` (runtime public-function output,
-  checked against the hook's lines), and S0 is the staked alpha base at H.
+  checked against the hook's lines), and S0 is the alpha on stake at H (`TotalAlphaStaked`).
 - `emission_share` and `emission_share_bits`: the subnet's share of the block emission of H+1, after
   the gate and the enable switch. A line-for-line port of the runtime's private share code
   (`subnet_emissions.rs`), checked against the hook's own shares line.
@@ -65,15 +65,20 @@ with that reason.
 
 Definitions that differ between teams, and this program's choice:
 
-- **The yield.** `alpha_yield_pct` is the validators' alpha per outstanding alpha over the horizon, as
+- **The yield.** `alpha_yield_pct` is the validators' alpha per alpha on stake over the horizon, as
   the site counts it: at each payout, the alpha paid over the alpha staked just before it, compounded.
-  In a formula: y' = y + (paid / S) x (1 + y), with S = `SubnetAlphaOut` less protocol alpha, burned
-  alpha, the five pending amounts and the unconverted gamma the subnet owes. S grows, because the
+  In a formula: y' = y + (paid / S) x (1 + y), with S = all alpha on stake: at the start block the chain's
+  own total, `TotalAlphaStaked`, and from then on that total and what the forecast adds. S grows, because the
   owner's and the miners' new alpha is staked too, so a later payout of the same size is a smaller
   share. An example: 1,000 alpha are staked and 100 are paid, 10 %. Then new alpha brings the stake to
   2,000, and the next 100 are 5 %. The yield is 1.10 x 1.05 - 1 = 15.5 %. It is an average over all
-  outstanding alpha, before any validator's take: who stakes with a validator gets more than this
+  staked alpha, before any validator's take: who stakes with a validator gets more than this
   where much alpha lies on keys that earn no dividends, and less by that validator's take.
+- **Alpha on no stake.** Not all alpha outside the pool is staked. An open long position of the chain's
+  lending holds alpha, its collateral and what it lifted out of the pool, and the chain keeps that on no stake,
+  so it gets no part of a payout and is not in S. At block 9,781,083, 24 such positions on 21 subnets held
+  up to 59 % of the alpha outside the pool (SN97; SN13 41 %, SN3 31 %). Everything else on no stake is under 1 %
+  of it on every subnet but one (SN134, 3.2 %).
   `YIELD_BASE` is recorded only; it sets the base of the Python program's CSV yield columns, which this
   file does not have.
 - **Which miners sell.** `miners_hold`: none. `miners_sell`: all of them, at each drain: the
@@ -294,18 +299,16 @@ formulas, and `yield_4wpct` comes from this program's own forecast. For the nati
 | Key | How to read the native value |
 |---|---|
 | `next` | Balances after the next block's start hook, including any epoch payout. A pending balance can shrink on a block that also accrues new emissions. |
-| `sim.<scenario>.<horizon>.alpha_yield_pct` | The validators' alpha per outstanding alpha, as the site counts it: at each simulated payout, the alpha paid over the alpha staked just before it, compounded (**The yield**, above). The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
+| `sim.<scenario>.<horizon>.alpha_yield_pct` | The validators' alpha per alpha on stake, as the site counts it: at each simulated payout, the alpha paid over the alpha staked just before it, compounded (**The yield**, above). The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
 | `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain gives its stakers at each drain, an upper bound on root sales; the validators' share of a root payout stays staked; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
 | `drain_note` | Set on every subnet with Null epoch consensus: there, if no UID holds stake, the drain goes to miners. The note does not check the stake itself. This matters when a drained balance is read as validator yield. |
 
 A worked example, from a 720-block exact forecast run by hand, scenario `none`, that starts at block
 9,631,888, for subnet 17:
 
-- `alpha_yield_pct`: the opening staked base is 2,323,145,544,962,832 rao (`SubnetAlphaOut`
-  2,956,684,214,504,077 less protocol alpha, burned alpha and the five pending amounts; this
-  subnet owes no unconverted gamma). Two
+- `alpha_yield_pct`: the alpha on stake at the start is 2,325,320,943,052,644 rao (`TotalAlphaStaked`). Two
   validator drains in the 720 blocks total 256,177,146,779 rao, and 100 x 256,177,146,779 /
-  2,323,145,544,962,832 = 0.011027 %, the value `simulate` writes.
+  2,325,320,943,052,644 = 0.011017 %, the value `simulate` writes.
 - `price_drop_pct`: the pool's spot price (its TAO and alpha reserves, weighted by the pool's weight,
   close to 0.5) goes from 0.0057136275 to 0.0057143148 TAO per alpha, so 100 x (1 - 0.0057143148 /
   0.0057136275) = -0.0120 %, the value `simulate` writes.

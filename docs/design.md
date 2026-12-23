@@ -136,10 +136,12 @@ one-block verification replay runs without these adjustments.
 | Validator dividends | Subtensor 601 recycles drained validator alpha that has no recipient. With no neuron state that would be all of it, so the forecast undoes that recycle exactly, and the alpha stays outstanding, as it does on the chain with real validators. The yield counts aggregate validator alpha drained after root's share. The amount an individual validator receives depends on the epoch's payouts. |
 | Owner cut and gamma | The owner cut stays outstanding. The runtime attempts gamma conversion using the seeded arrears, limits, fees and feed. A failed conversion can leave alpha for a later epoch. |
 
-`alpha_yield_pct` is the validators' alpha per outstanding alpha, as the site counts it: at each drain, the
-validator alpha it pays over the staked alpha base just before it, compounded over the horizon. The base is
-outstanding alpha less protocol holdings, burned alpha, the pending emissions and unconverted gamma
-owed by the subnet at that moment. For `price_drop_pct`, the
+`alpha_yield_pct` is the validators' alpha per alpha on stake, as the site counts it: at each drain, the
+validator alpha it pays over the alpha on stake just before it, compounded over the horizon. At the start
+block that is `TotalAlphaStaked`, the chain's own total over all hotkeys. During the forecast it is that total
+and what the forecast adds to the alpha outside the pool (`SubnetAlphaOut` less protocol holdings, burned
+alpha, the pending emissions and unconverted gamma owed by the subnet). The alpha of open long positions is
+outside the pool and on no stake: it gets no payout, on the chain as in the forecast. For `price_drop_pct`, the
 percentage fall in pool spot price is `100 x (1 - final / opening)`; a fall is positive. For
 example, `sn<netuid>.sim.miners_hold.d1.price_drop_pct` is the drop at 7,200 blocks. The horizon keys are
 `d1`, `w1` and `w4` for 7,200, 50,400 and 201,600 blocks, and `b<blocks>` for any other horizon.

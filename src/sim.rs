@@ -471,16 +471,14 @@ pub fn readout(
                 S0::Rao(_) => {
                     let y = simyield::alpha_yield_pct(payouts, n, b, h);
                     match y {
-                        None => reasons.push("alpha_yield_pct: the outstanding alpha base at a payout is not positive".into()),
+                        None => reasons.push("alpha_yield_pct: the alpha on stake at a payout is not positive".into()),
                         Some(y) if !y.is_finite() => reasons.push("alpha_yield_pct: too large for a number".into()),
                         Some(_) => {}
                     }
                     y.filter(|y| y.is_finite())
                 }
-                S0::Null { alpha_out, subtracted, .. } => {
-                    reasons.push(format!(
-                        "alpha_yield_pct: the outstanding alpha base at the start block is not positive (SubnetAlphaOut {alpha_out} rao, subtracted {subtracted} rao)"
-                    ));
+                S0::Null => {
+                    reasons.push("alpha_yield_pct: the alpha on stake at the start block is not positive (TotalAlphaStaked 0 rao)".into());
                     None
                 }
             };
@@ -1068,6 +1066,7 @@ struct AtB {
     open_server: BTreeMap<u16, u64>,
     open_root: BTreeMap<u16, u64>,
     root_parts: RootParts,
+    off_stake: BTreeMap<u16, i128>,
     block_number: u32,
 }
 
@@ -1085,6 +1084,7 @@ fn read_at_b(netuids: &[u16], root_sells: bool) -> AtB {
         open_server: pend(pallet_subtensor::PendingServerEmission::<Runtime>::get),
         open_root: pend(pallet_subtensor::PendingRootAlphaDivs::<Runtime>::get),
         root_parts: if root_sells { root_parts(netuids, u64::from(System::block_number())) } else { RootParts::default() },
+        off_stake: netuids.iter().map(|n| (*n, crate::terms::off_stake(NetUid::from(*n)))).collect(),
         block_number: System::block_number(),
     }
 }
@@ -1115,6 +1115,8 @@ struct Plan {
     rob_raw: BTreeMap<u16, Option<Vec<u8>>>,
     disposal: BTreeMap<u16, Disposal>,
     s0: BTreeMap<u16, S0>,
+    /// The alpha that is outside the pool at B and on no stake (terms::off_stake), per subnet.
+    off_stake: BTreeMap<u16, i128>,
     queues: Value,
     queue_flag: Value,
     /// 4b: the seed marks both dividend maps as read in full (terms::root_only_read_in_full); without
@@ -1127,6 +1129,14 @@ struct Plan {
     basket_hot: Vec<[u8; 32]>,
     /// The last root payouts (root_parts); empty in a scenario where root sells nothing.
     root_parts: RootParts,
+}
+
+impl Plan {
+    /// The alpha on stake in subnet n on the running state: S0 and what the run has added to the alpha outside
+    /// the pool since B (simyield.rs).
+    fn on_stake_now(&self, n: NetUid) -> i128 {
+        crate::terms::alpha_outside(n) - self.off_stake[&u16::from(n)]
+    }
 }
 
 fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) -> Plan {
@@ -1188,7 +1198,7 @@ fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) 
             Ok(v) => {
                 s0.insert(n, v);
             }
-            Err(e) => refuse(format!("the outstanding alpha base of netuid {n} needs an input the seed did not read: {e:?}")),
+            Err(e) => refuse(format!("the alpha on stake of netuid {n} needs an input the seed did not read: {e:?}")),
         }
     }
     // The queues at B (logged, never run): Scheduler.Agenda[B+1] and the encrypted-extrinsic count.
@@ -1250,6 +1260,7 @@ fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) 
         root_split,
         basket_hot,
         root_parts: at.root_parts,
+        off_stake: at.off_stake,
     }
 }
 
@@ -1462,15 +1473,15 @@ impl Run<'_> {
         // Before the step, for the alpha check of the subnets that will drain.
         let gap0: BTreeMap<u16, i128> =
             if self.a.corrections { self.non_root.iter().map(|n| (*n, issuance_gap(*n))).collect() } else { BTreeMap::new() };
-        // The stake a payout of this block is paid on, just before the block, for each subnet whose epoch is due:
-        // the staked alpha base (terms.rs) less the miners' and root's alpha in this run's buckets, which the
-        // chain would still hold as pending.
+        // The alpha on stake that a payout of this block is paid on, just before the block, for each subnet whose
+        // epoch is due, less the miners' and root's alpha in this run's buckets, which the chain would still hold
+        // as pending.
         let held = |m: &BTreeMap<u16, u128>, n: u16| i128::try_from(m.get(&n).copied().unwrap_or(0)).unwrap_or(i128::MAX);
         let due: BTreeMap<u16, i128> = self
             .non_root
             .iter()
             .filter(|n| SubtensorModule::should_run_epoch(NetUid::from(**n), tb))
-            .map(|n| (*n, crate::terms::stake_base(NetUid::from(*n)) - held(&self.server_bucket, *n) - held(&self.root_bucket, *n)))
+            .map(|n| (*n, self.p.on_stake_now(NetUid::from(*n)) - held(&self.server_bucket, *n) - held(&self.root_bucket, *n)))
             .collect();
 
         self.on(true, t);
@@ -2563,7 +2574,6 @@ fn unseeded_report(rl: &ReadLog) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simyield::NullReason;
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -2840,7 +2850,7 @@ mod tests {
         let b = 1000;
         let mut s0 = BTreeMap::new();
         s0.insert(7u16, S0::Rao(1_000_000));
-        s0.insert(9u16, S0::Null { reason: NullReason::S0NotPositive, alpha_out: 5, subtracted: 6 });
+        s0.insert(9u16, S0::Null);
         // Nothing but the payouts is added to netuid 7's stake, so its yield is their sum over S0.
         let d = |block: u32, netuid: u16, paid_rao: u64, base_rao: i128| Payout { block, netuid, paid_rao, base_rao };
         let drains = [

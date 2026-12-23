@@ -95,7 +95,7 @@ the site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-diffe
 | The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,778,360: price drop 0.006 points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nobody traded a subnet between two blocks, its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. None of the 139 had a payout between these blocks. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
-| Tests | 427 Python and shell tests with the network cut and 82 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
+| Tests | 427 Python and shell tests with the network cut and 83 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 
 ## Moving to a new runtime
 

@@ -27,7 +27,7 @@ NO-NULL RULE: no null anywhere and every number finite. A null of dtaostats.json
 O-rule that covers it, and the rule's flag on the row:
   O2 no_price       a cell's price_drop_pct null because the start price is not above 0 (the
                     simulation's reason, src/sim.rs readout): price_drop_pct 0, est = the alpha part only
-  O4 no_stake_base  a cell's alpha_yield_pct null because the staked alpha base is not positive, at the
+  O4 no_stake_base  a cell's alpha_yield_pct null because the alpha on stake is not positive, at the
                     start block or at a payout (the simulation's reason): alpha_yield_pct 0, est = the
                     price part only
   O8 not_emitting   a row the forecast has no result for (outside its emit set at the base block:
@@ -70,8 +70,8 @@ NO_PRICE, NO_STAKE_BASE, NOT_EMITTING = "no_price", "no_stake_base", "not_emitti
 DISSOLVING, VANISHED = "dissolving", "vanished"  # the omitted reason words
 # The texts of the nulls the O-rules cover, as their writers word them:
 NO_RESULT = "the simulation from block {block} has no result for this subnet"  # document.sim_groups
-SIM_NO_BASE = ("alpha_yield_pct: the outstanding alpha base at the start block is not positive",
-               "alpha_yield_pct: the outstanding alpha base at a payout is not positive")  # src/sim.rs readout
+SIM_NO_BASE = ("alpha_yield_pct: the alpha on stake at the start block is not positive",
+               "alpha_yield_pct: the alpha on stake at a payout is not positive")  # src/sim.rs readout
 SIM_NO_PRICE = re.compile(r"price_drop_pct: no positive pool price at the start block \(price ([^)]*)\)")  # same
 NO_FORECAST = ("no forecast is carried (no meta.forecast: SIM_CMD is not the forecast, no forecast run has finished "
                "yet, or the carried one is stale)")

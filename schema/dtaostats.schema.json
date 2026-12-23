@@ -614,7 +614,7 @@
     },
     "alphaYieldPct": {
       "type": "number",
-      "description": "P2 addition: percent. The SIMULATED alpha yield over the horizon: the validators' alpha per outstanding alpha, each payout on the stake just before it, compounded. Under sim.root, horizons 50400 / 201600 = csv yield_per_week% / yield_per_4week%. Its sell_scenario is the scenario key of its sim path."
+      "description": "P2 addition: percent. The SIMULATED alpha yield over the horizon: the validators' alpha per alpha on stake: each payout on the stake just before it, compounded. Under sim.root, horizons 50400 / 201600 = csv yield_per_week% / yield_per_4week%. Its sell_scenario is the scenario key of its sim path."
     },
     "priceDropPct": {
       "type": "number",

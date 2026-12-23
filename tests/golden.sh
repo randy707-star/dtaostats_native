@@ -56,9 +56,9 @@ seed_spec() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])
 # fixture | s3-terms file pin | s3-runtime log pin (sha12s): the terms pin checks the emission terms'
 # values with no outside file; the log pin checks that the terms leave the runtime log as it was
 # (they run with the log off). A fixture with no line here is checked without them.
-STEP_PINS="golden601a|cce922ca57da|68902ba8b3e3
-golden601b|7333b55f67bc|25e4189bebc9
-golden601c|a8df9a7a899d|80986e256a31"
+STEP_PINS="golden601a|fdb0371a38f1|68902ba8b3e3
+golden601b|0a06c6f50e83|25e4189bebc9
+golden601c|d8a3cf73fb72|80986e256a31"
 
 # The three blocks were recorded from the chain at spec 601, and each one holds an epoch: one subnet's in
 # golden601a and golden601c, two subnets' in golden601b (golden601c also refreshes the price gate's bar).

@@ -1,19 +1,26 @@
 //! The alpha_yield_pct read-out: the validators' alpha paid over a horizon per alpha staked, compounded.
 //! Integers in rao, sums u128.
 //!
-//! S, the staked alpha base of netuid n. At block B, from the seed of B:
-//!   S0 = SubnetAlphaOut[n]
-//!        - SubnetProtocolAlpha[n]
-//!        - AlphaAssets.AlphaBurned[n]
-//!        - PendingOwnerCut[n] - PendingServerEmission[n] - PendingGammaEmission[n]
-//!          - PendingValidatorEmission[n] - PendingRootAlphaDivs[n]
-//!        - the sum over targets of UnconvertedGammaEmission(n, target)
-//! S0 <= 0 gives null with a named reason. An input the seed did not read is a named error, never
-//! a silent 0 (an absent ValueQuery key reads as 0).
+//! S, the alpha on stake in netuid n. At block B, from the seed of B:
+//!   S0 = TotalAlphaStaked[n], the chain's own total over all hotkeys.
+//! S0 = 0 gives null with a named reason. An input the seed did not read is a named error, never a
+//! silent 0 (an absent ValueQuery key reads as 0).
+//!
+//! The forecast pays no single hotkey, so that total stands still in it. What the forecast adds to the
+//! stake is read from the alpha outside the pool (terms.rs alpha_outside):
+//!   O = SubnetAlphaOut[n]
+//!       - SubnetProtocolAlpha[n]
+//!       - AlphaAssets.AlphaBurned[n]
+//!       - PendingOwnerCut[n] - PendingServerEmission[n] - PendingGammaEmission[n]
+//!         - PendingValidatorEmission[n] - PendingRootAlphaDivs[n]
+//!       - the sum over targets of UnconvertedGammaEmission(n, target)
+//!   S = S0 + (O now) - (O at B)
+//! O itself is no divisor: the alpha of an open long position (pallets/lending: its collateral and the
+//! alpha it lifted out of the pool) is outside the pool and on no stake, so no payout goes to it. The
+//! forecast makes no lending trades and leaves that alpha as it is at B.
 //!
 //! The payouts of n are its drains in blocks (B, B+h]: the validator alpha a drain pays, and the S it
-//! pays on: the same sum on the running state just before the drain (terms.rs stake_base), which both
-//! engines read there. Pending alpha not drained by B+h is in no payout. Root, owner and miner pay is in
+//! pays on, read just before the drain. Pending alpha not drained by B+h is in no payout. Root, owner and miner pay is in
 //! no payout either (the drain observer sees PendingValidatorEmission only), but what of it stays
 //! outstanding is part of the next S.
 //!
@@ -34,7 +41,7 @@ pub enum Hasher {
     Twox64Concat,
 }
 
-/// A per-netuid MAP input of S0 (value: AlphaBalance, a SCALE u64).
+/// A per-netuid MAP input of S (value: AlphaBalance, a SCALE u64).
 #[derive(Clone, Copy, Debug)]
 pub struct MapItem {
     pub pallet: &'static str,
@@ -46,9 +53,12 @@ const fn subtensor(item: &'static str) -> MapItem {
     MapItem { pallet: "SubtensorModule", item, hasher: Hasher::Identity }
 }
 
+/// S0: the chain's own total of the alpha on stake.
+pub const STAKED: MapItem = subtensor("TotalAlphaStaked");
+
 pub const ALPHA_OUT: MapItem = subtensor("SubnetAlphaOut");
 
-/// The MAP subtrahends of S0, in the order of the formula.
+/// The MAP subtrahends of O, in the order of the formula.
 pub const SUBTRAHENDS: &[MapItem] = &[
     subtensor("SubnetProtocolAlpha"),
     MapItem { pallet: "AlphaAssets", item: "AlphaBurned", hasher: Hasher::Twox64Concat },
@@ -124,15 +134,10 @@ pub enum ReadError {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum NullReason {
-    /// The subtrahends reach or exceed SubnetAlphaOut, so S0 <= 0.
-    S0NotPositive,
-}
-
-#[derive(Debug, PartialEq, Eq)]
 pub enum S0 {
     Rao(u128),
-    Null { reason: NullReason, alpha_out: u128, subtracted: u128 },
+    /// TotalAlphaStaked is 0: nothing is on stake.
+    Null,
 }
 
 fn read_map(seed: &SeedView, it: &MapItem, netuid: u16) -> Result<u128, ReadError> {
@@ -168,22 +173,21 @@ pub fn unconverted_gamma_sum(seed: &SeedView, netuid: u16) -> Result<u128, ReadE
     Ok(sum)
 }
 
-/// S0 of `netuid` at the seed's block B.
+/// S0 of `netuid` at the seed's block B. The inputs of O must have been read too: S is made with them.
 pub fn s0_at_b(seed: &SeedView, netuid: u16) -> Result<S0, ReadError> {
-    let alpha_out = read_map(seed, &ALPHA_OUT, netuid)?;
-    let mut subtracted = 0u128;
+    read_map(seed, &ALPHA_OUT, netuid)?;
     for it in SUBTRAHENDS {
-        subtracted += read_map(seed, it, netuid)?;
+        read_map(seed, it, netuid)?;
     }
-    subtracted += unconverted_gamma_sum(seed, netuid)?;
-    if subtracted >= alpha_out {
-        return Ok(S0::Null { reason: NullReason::S0NotPositive, alpha_out, subtracted });
-    }
-    Ok(S0::Rao(alpha_out - subtracted))
+    unconverted_gamma_sum(seed, netuid)?;
+    Ok(match read_map(seed, &STAKED, netuid)? {
+        0 => S0::Null,
+        staked => S0::Rao(staked),
+    })
 }
 
-/// One payout: the validator alpha a drain of `netuid` pays in `block`, and the staked alpha base it
-/// pays on (S just before the drain).
+/// One payout: the validator alpha a drain of `netuid` pays in `block`, and the alpha on stake it pays
+/// on (S just before the drain).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Payout {
     pub block: u32,
@@ -241,7 +245,8 @@ mod tests {
 
     const N: u16 = 93;
 
-    /// The S0 inputs of netuid 93, written out by hand (rao). Two UnconvertedGammaEmission
+    /// The inputs of S for netuid 93, written out by hand (rao): 4,000 alpha outside the pool, of which
+    /// 3,000 are on stake and 1,000 in open long positions. Two UnconvertedGammaEmission
     /// targets (93 -> 28 has the shape of pair 3's SN93 -> 28 entry, 539,999,846 rao), plus
     /// entries of other sources that must not count (28 -> 93, and 349 -> 28: 349 = 0x015d shares
     /// its first byte with 93 = 0x005d).
@@ -265,8 +270,12 @@ mod tests {
             (uge(93, 64), Some(60_000_154)),
             (uge(28, 93), Some(777_777)),
             (uge(349, 28), Some(888_888)),
+            (id("TotalAlphaStaked", N), Some(3_000_000_000_000)),
         ]
     }
+
+    /// Where TotalAlphaStaked is in `inputs`.
+    const AT_STAKED: usize = 12;
 
     fn view(entries: &[(Vec<u8>, Option<u64>)], paged: bool) -> SeedView {
         let mut v = SeedView::default();
@@ -299,12 +308,9 @@ mod tests {
     /// The test vector: S0, the payouts and the yield over 2 epochs, the expected numbers written by hand.
     #[test]
     fn test_vector_two_epochs() {
-        // S0 = 4,515,600,000,000 - (400,000,000,000 + 100,000,000,000 + 1,000,000,000
-        //      + 2,000,000,000 + 3,000,000,000 + 4,000,000,000 + 5,000,000,000
-        //      + 539,999,846 + 60,000,154) = 4,515,600,000,000 - 515,600,000,000
-        //    = 4,000,000,000,000 rao.
+        // The chain's own total. The 4,000 alpha outside the pool are 1,000 more: those are on no stake.
         let s0 = s0_at_b(&view(&inputs(), true), N).unwrap();
-        assert_eq!(s0, S0::Rao(4_000_000_000_000));
+        assert_eq!(s0, S0::Rao(3_000_000_000_000));
 
         // The drain trail (PendingValidatorEmission writes), B = 1000, h = 360:
         //   1000 = B:     0 -> 7,000, drain 7,000            (at B: not in (B, B+h])
@@ -340,13 +346,13 @@ mod tests {
         assert_eq!(rows.len(), 5);
         // In (B, B+h] netuid 93 pays 2,000,000,000 (epoch 1) and 1,000,000,000 rao (epoch 2). The rows at B,
         // of netuid 28 and after B+h must not count: their base of 1 rao would show at once.
-        const S: i128 = 4_000_000_000_000;
+        const S: i128 = 3_000_000_000_000;
         // Nothing but the payouts is added to the stake: the second one is paid on S0 + 2,000,000,000, and
-        // the yield is the sum over S0: 100 x 3,000,000,000 / 4,000,000,000,000 = 0.075.
-        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, S + 2_000_000_000, 1]), N, 1000, 360), 0.075);
-        // The stake doubles in between (others' alpha came in): 0.0005, then 0.000125 of a stake of 1.0005:
-        // 0.0005 + 0.0001250625 = 0.0006250625, so 0.06250625 percent.
-        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, 2 * S, 1]), N, 1000, 360), 0.06250625);
+        // the yield is the sum over S0: 100 x 3,000,000,000 / 3,000,000,000,000 = 0.1.
+        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, S + 2_000_000_000, 1]), N, 1000, 360), 0.1);
+        // At the second payout the stake is 4,000 alpha (others' alpha came in): 2/3000, then 1/4000 of a
+        // stake grown by 2/3000: 0.000666... + 0.00025 x 1.000666... = 0.00091683333..., in percent:
+        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, 4_000_000_000_000, 1]), N, 1000, 360), 0.091683333333333333);
     }
 
     /// The rule by hand, in whole alpha: 1,000 staked, and a payout of 100: 10 percent. Then the owner and
@@ -385,7 +391,7 @@ mod tests {
         let all = inputs();
         let names = ["SubnetAlphaOut", "SubnetProtocolAlpha", "AlphaBurned", "PendingOwnerCut", "PendingServerEmission",
             "PendingGammaEmission", "PendingValidatorEmission", "PendingRootAlphaDivs"];
-        for (i, name) in names.iter().enumerate() {
+        for (i, name) in names.iter().enumerate().chain([(AT_STAKED, &"TotalAlphaStaked")]) {
             let mut e = all.clone();
             e.remove(i);
             assert_eq!(s0_at_b(&view(&e, true), N), Err(ReadError::ItemNotRead { item: *name, netuid: N }), "{name}");
@@ -395,23 +401,17 @@ mod tests {
             s0_at_b(&view(&all, false), N),
             Err(ReadError::PrefixNotRead { item: "UnconvertedGammaEmission" })
         );
-        // A key read and absent (null) is a real 0: SubnetProtocolAlpha null adds 400,000,000,000.
-        assert_eq!(s0_at_b(&view(&with(&all, 1, None), true), N), Ok(S0::Rao(4_400_000_000_000)));
+        // A key read and absent (null) is a real 0, and what is outside the pool does not move S0.
+        assert_eq!(s0_at_b(&view(&with(&all, 1, None), true), N), Ok(S0::Rao(3_000_000_000_000)));
     }
 
+    /// Nothing on stake, the chain's total at 0 or without a key: no yield, whatever is outside the pool.
     #[test]
-    fn s0_not_positive_is_null() {
-        let all = inputs();
-        // SubnetAlphaOut = the subtrahends exactly: S0 = 0.
-        assert_eq!(
-            s0_at_b(&view(&with(&all, 0, Some(515_600_000_000)), true), N),
-            Ok(S0::Null { reason: NullReason::S0NotPositive, alpha_out: 515_600_000_000, subtracted: 515_600_000_000 })
-        );
-        // SubnetAlphaOut below them.
-        assert_eq!(
-            s0_at_b(&view(&with(&all, 0, Some(1)), true), N),
-            Ok(S0::Null { reason: NullReason::S0NotPositive, alpha_out: 1, subtracted: 515_600_000_000 })
-        );
+    fn nothing_on_stake_is_null() {
+        for none in [Some(0), None] {
+            assert_eq!(s0_at_b(&view(&with(&inputs(), AT_STAKED, none), true), N), Ok(S0::Null));
+        }
+        assert_eq!(s0_at_b(&view(&with(&inputs(), AT_STAKED, Some(1)), true), N), Ok(S0::Rao(1)));
     }
 
     #[test]
@@ -429,6 +429,7 @@ mod tests {
             pallet_subtensor::PendingRootAlphaDivs::<Runtime>::hashed_key_for(n),
         ];
         assert_eq!(ALPHA_OUT.key(N), pallet_subtensor::SubnetAlphaOut::<Runtime>::hashed_key_for(n));
+        assert_eq!(STAKED.key(N), pallet_subtensor::TotalAlphaStaked::<Runtime>::hashed_key_for(n));
         assert_eq!(SUBTRAHENDS.len(), typed.len());
         for (it, k) in SUBTRAHENDS.iter().zip(typed.iter()) {
             assert_eq!(&it.key(N), k, "{}", it.item);
@@ -441,6 +442,7 @@ mod tests {
         // The test vector's hand-built keys are the runtime's keys too.
         let e = inputs();
         assert_eq!(e[0].0, ALPHA_OUT.key(N));
+        assert_eq!(e[AT_STAKED].0, STAKED.key(N));
         for (i, it) in SUBTRAHENDS.iter().enumerate() {
             assert_eq!(e[i + 1].0, it.key(N), "{}", it.item);
         }
@@ -475,8 +477,6 @@ mod tests {
     /// pays it together with the accruals after B (the trail starts at the seed's 4,000,000,000).
     #[test]
     fn opening_pending_carried_over_counts() {
-        let s0 = s0_at_b(&view(&inputs(), true), N).unwrap();
-        assert_eq!(s0, S0::Rao(4_000_000_000_000));
         let w = |old: u64, new: u64| Ev::Write { item: crate::drain::VALIDATOR, netuid: N, old, new, removed: false };
         let m = Ev::PhaseMark;
         // B = 1000. PendingValidatorEmission[93] at B = 4,000,000,000 (the seed value above).
@@ -494,7 +494,7 @@ mod tests {
             assert!(r.errors.is_empty(), "{:?}", r.errors);
             rows.extend(r.drains);
         }
-        // One payout of 4,200,000,000 rao on S0: 100 x 4.2e9 / 4e12 = 0.105.
-        near(alpha_yield_pct(&paid(&rows, &[4_000_000_000_000]), N, 1000, 3), 0.105);
+        // One payout of 4,200,000,000 rao on S0: 100 x 4.2e9 / 3e12 = 0.14.
+        near(alpha_yield_pct(&paid(&rows, &[3_000_000_000_000]), N, 1000, 3), 0.14);
     }
 }

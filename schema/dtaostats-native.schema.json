@@ -296,7 +296,7 @@
         },
         "yield_per_day": {
           "type": "number",
-          "description": "Percent: 100 x 7200 x a / S0, the per-block validator alpha yield scaled to one day, from the step's emission terms. a: the validator alpha that the block-start hook of H+1 adds to PendingValidatorEmission (the validator slot less root's part). S0: the staked alpha base at H, SubnetAlphaOut less SubnetProtocolAlpha, AlphaAssets.AlphaBurned, the five pending amounts (owner cut, server, gamma, validator, root alpha) and the gamma allotted to other subnets and not yet converted. Left out when the step could not give a or S0, or on a row whose S0 is not above 0, with its reason in meta.native_null_reasons.observed."
+          "description": "Percent: 100 x 7200 x a / S0, the per-block validator alpha yield scaled to one day, from the step's emission terms. a: the validator alpha that the block-start hook of H+1 adds to PendingValidatorEmission (the validator slot less root's part). S0: the alpha on stake at H, by the chain's own total (TotalAlphaStaked). Left out when the step could not give a or S0, or on a row whose S0 is not above 0, with its reason in meta.native_null_reasons.observed."
         },
         "yield_per_week": {
           "type": "number",
@@ -515,7 +515,7 @@
       "properties": {
         "alpha_yield_pct": {
           "type": "number",
-          "description": "Percent: the validators' alpha per outstanding alpha over the horizon, as the site counts it. At each simulated payout, the alpha paid over the staked alpha base just before it, compounded; an average over all staked alpha, before any validator's take and before the price change."
+          "description": "Percent: the validators' alpha per alpha on stake over the horizon, as the site counts it. At each simulated payout, the alpha paid over the alpha on stake just before it, compounded; an average over all staked alpha, before any validator's take and before the price change."
         },
         "price_drop_pct": {
           "type": "number",
