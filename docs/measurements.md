@@ -4,30 +4,35 @@ Part of the [dtaostats native backend](../README.md).
 
 ## Measured
 
-Measured on this version, on a rented server with 8 cores at 2 GHz. The timings use a stand-in node on the
-same machine that serves recorded blocks of the main network, runtime 602, one block every 12 s.
+Measured on this version, on a rented server with 8 cores at 2 GHz and 16 GB of memory, with a node of the main
+network on the same machine, runtime 602.
 
 | Measured | Result |
 |---|---|
 | Next block, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759, 22 December 2026): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them; one value, the root proportion of a subnet that paid out in that block, is shown and not counted |
-| Next block, in the running service | 389 blocks in a row (9,781,142 to 9,781,530, 22 December 2026), none left out, the change from runtime 601 to 602 among them: `meter=139/139` in 383 of the 388 comparisons, 141 payouts of 137 subnets in the row; the five others, each with its cause: [How we check it](checks.md#how-we-check-it-against-the-chain) |
+| Whole blocks, with their transactions | 1,350 finalized blocks in a row (9,784,639 to 9,785,988), with all their 24,865 transactions: every one ends in the state root of the chain's own header. |
+| Next block, in the running service | 606 blocks in a row (9,785,391 to 9,785,996), 2.0 hours beside a live node, none left out, no restart: all 13 counters equal on all 139 subnets in 597 of 606 blocks; in the other 9 only the root proportion of some subnets, by at most 1.9 parts in a million |
+| The version before this one, 13.9 hours beside the same node, from 00:07 UTC on 23 December 2026 | 4,169 blocks in a row (9,781,664 to 9,785,832), none left out, no restart, healthy at each of 833 looks, one a minute; at most 212 MB of memory; at most 18.1 s between two files. Next block equal on all 139 subnets in 4,129 of 4,168. In 38 of the others only the root proportion of some subnets, by at most 0.0004 %; in one, 9,781,675, what was waiting in `PendingGammaEmission` of SN118 was 0 at the end of the block. Both kinds stand under [How we check it](checks.md#how-we-check-it-against-the-chain) |
 | Next block, recorded | 6 of 6 recorded pairs of blocks, at runtimes 601 and 602 and at the change between them: all 13 counters bit-equal on all 139 subnets, 7 epoch payouts among them; one value, the root proportion of a subnet that paid out in that block, is shown and not counted |
-| Fast engine against the exact engine | The largest gap on any of the 139 subnets, block 9,781,145: price drop 0.008 percentage points at 1 day, 0.023 at 1 week, 0.138 at 4 weeks (tables under [Fast and exact](forecast.md#fast-and-exact)) |
-| One forecast on 2 cores, side by side | 11.2 s |
-| One forecast on one core, one after the other | 21.9 s |
-| Exact engine, one scenario to 4 weeks | 1 h 54 min on one core |
-| Start to the first complete file, image already built | 12.6 s after `docker compose up -d` on 2 cores, 23.4 s on one core: almost all of it is the first forecast |
+| Fast engine against the exact engine | From 6 start blocks, both scenarios, all 139 subnets: at most 0.008 points apart after a day, 0.013 after a week, 0.053 after four weeks; half of the four-week numbers within 0.0025 (tables under [Fast and exact](forecast.md#fast-and-exact)) |
+| One forecast on 2 cores, side by side | 7.2 s |
+| One forecast on one core, one after the other | 14.0 s |
+| From reading a block to its file, with the forecast of that block | 8.4 s in the median on 2 cores, 12.5 s at 95 of 100 |
+| Exact engine, both scenarios to 4 weeks, side by side on 2 cores | 27 to 31 minutes |
+| Start to the first complete file, image already built | 9.3 s after `docker compose up -d` on 2 cores, 15.6 s on one core: almost all of it is the first forecast |
+| A move from runtime 601 to 602, one command | In service after 15 minutes, the build of all crates included; 39 minutes to the end of the four-week comparison: [What it takes](upgrade.md#one-command) |
 | Node use | 12 HTTP posts for a block, one more when a forecast starts; 10.5 MB a block |
-| Cold build, base images already pulled | 11 minutes with 4 compile jobs, the download of the crates included |
-| Tests | 442 Python and shell tests with the network cut, 88 Rust tests, all pass |
+| Cold build, base images already pulled | 8 to 10 minutes, the download of the crates included |
+| Tests | 487 Python and shell tests with the network cut, 100 Rust tests, all pass |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,781,476 to 9,781,490), replayed from kept answers of a main-network node, default settings, 2 cores; the next block came when the forecast from the one before was ready: 14 pairs of forecasts one block apart, 1,946 changes of a subnet's 4-week estimate (`yield_4wpct`). With no payout and no trade in between, 1,930 of them: 0.00001 percentage points in the median, 0.0001 at 9 of 10, 0.0077 at most. With a trade in the subnet's pool, 15 of them: 0.0001 in the median, 0.0046 at most, after a trade of 0.06 % of the pool. With a payout, one of them (SN139): 0.016. |
-| Build from a clean checkout on a second server, 4 cores, the base images already there | The names it asked the resolver for: github.com, index.crates.io, static.crates.io, registry-1.docker.io and auth.docker.io. The binary came out byte-equal to the first server's. The first file came 15.7 s after the start; the first forecast took 14.7 s beside another build. |
+| Build from a clean checkout on a second server, 4 cores, the base images already there (the version before this one) | The names it asked the resolver for: github.com, index.crates.io, static.crates.io, registry-1.docker.io and auth.docker.io. The binary came out byte-equal to the first server's. The first file came 15.7 s after the start; the first forecast took 14.7 s beside another build. |
 | An earlier commit of this backend, the rules of that day | Block 9,693,197 (10 December 2026), steps of 360 blocks: 4-week estimate of SN58 -33.23 |
 
 Not in this version:
 
 - A backtest of the forecast over several days against what the chain did.
-- Outside buying and selling, and new lending positions: see **What is held fixed** under [The forecast](forecast.md#the-forecast).
+- Outside buying and selling, and new lending positions: see **What is held fixed** under [The
+  forecast](forecast.md#the-forecast).
 - A bundled node: the loop reads a full or archive node that you run or can reach.
 
 ## Resources and node use
@@ -42,10 +47,10 @@ A post is one HTTP round trip and can carry several JSON-RPC requests.
 | A missed block within the catch-up limit | 1 + R + S posts (no head read); 1 more post of 1 request only when the block's own hash was not carried | From the code: each block read at its own hash; the first missed block's hash comes in the head's block-information post |
 | A block that starts a forecast | one more post with one request | From the code: the gamma add-on, when the start state has gamma targets |
 | A poll with no new block | 1 post | From the code: the finalized head read again |
-| One forecast, default steps | 11.2 s on 2 cores; 21.9 s on one core | Both scenarios to 4 weeks, beside the block reads |
-| One forecast, `FORECAST_STEP=1800` | 7.3 s on one core | The same |
-| One forecast, exact engine | 1 h 54 min for one scenario on one core | `FORECAST_STEP=1`, block 9,781,145 to 4 weeks |
-| Memory | 208 MB on 2 cores, 139 MB on one | The whole service while a forecast runs |
+| One forecast, default steps | 7.2 s on 2 cores; 14.0 s on one core | Both scenarios to 4 weeks |
+| One forecast, `FORECAST_STEP=1800` | 5.2 s on one core | The same |
+| One forecast, exact engine | 27 to 31 minutes on 2 cores | `FORECAST_STEP=1`, both scenarios to 4 weeks |
+| Memory | 188 MB on 2 cores, 119 MB on one | The most the whole service used |
 
 Compose limits the service's memory to `2g`; the in-memory `/tmp` can use `256m` of it. The
 container runs as a non-root user, with a read-only root filesystem, no capabilities and no new

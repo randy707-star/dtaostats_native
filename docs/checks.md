@@ -4,18 +4,17 @@ Part of the [dtaostats native backend](../README.md).
 
 ## How we check it against the chain
 
-- **The next block.** `next` comes from running subtensor's own block-start code on the finalized
-  state of H. Six recorded pairs from the main network, each a block and its child, all of 22 December
-  2026, are replayed by `tests/run.sh <binary>`: blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601,
-  and 9,781,144, 9,781,199 and 9,781,200 at spec 602. Block 9,781,144 is the one in which the chain changed
-  from 601 to 602. The check compares the raw bytes of the 13 counters (emissions, pending payouts, the
-  price gate's bar, moving price and root proportion) and skips a value that is absent or zero on
-  both sides. All 139 subnets are bit-equal on each pair, and every pin holds (the candidate's bytes, the
-  emission terms and the runtime log). The child blocks pay out 7 subnet epochs, so the pairs also test
-  the payout rules, and two of them, 9,778,320 and 9,781,200, move the price gate's bar. On a subnet whose epoch ran in the block, the root proportion follows from the
-  epoch's payout per neuron, which our light state does not hold: there `tools/verify/verify.py`
-  prints that one value and does not count it. The replay uses the parent's stored price feed and a
-  fixed stand-in block author.
+- **The next block.** `next` comes from running subtensor's own block-start code on the finalized state of H. Six
+  recorded pairs from the main network, each a block and its child, all of 22 December 2026, are replayed by
+  `tests/run.sh <binary>`: blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601, and 9,781,144, 9,781,199 and
+  9,781,200 at spec 602. Block 9,781,144 is the one in which the chain changed from 601 to 602. The check compares the
+  raw bytes of the 13 counters (emissions, pending payouts, the price gate's bar, moving price and root proportion)
+  and skips a value that is absent or zero on both sides. All 139 subnets are bit-equal on each pair, and every pin
+  holds (the candidate's bytes, the emission terms and the runtime log). The child blocks pay out 7 subnet epochs, so
+  the pairs also test the payout rules, and two of them, 9,778,320 and 9,781,200, move the price gate's bar. On a
+  subnet whose epoch ran in the block, the root proportion follows from the epoch's payout per neuron, which our light
+  state does not hold: there `tools/verify/verify.py` prints that one value and does not count it. The replay uses the
+  parent's stored price feed and a fixed stand-in block author.
 - **Live blocks in a row.** On 22 December 2026 the engine was fixed first, and then 120 finalized
   blocks in a row were recorded at the head of the chain, 9,778,640 to 9,778,759. The engine stepped
   each of the first 119 once, with the network cut, and `tools/verify/verify.py` compared the result
@@ -24,10 +23,11 @@ Part of the [dtaostats native backend](../README.md).
   this version gives the same bytes on all 119 as the one fixed before the recording. The 120 files are
   not in this repository; the meter below repeats the check on every block you run.
 - **389 blocks in a row, across the change to runtime 602.** Every finalized block from 9,781,142 to 9,781,530
-  was recorded at the head of the chain on 22 December 2026. The service of this version then ran over them with
-  the network cut. It wrote a file for each of the 389, also for 9,781,144, the block of the change. Of the 388
-  comparisons with the next block, 383 were equal on all 139 subnets. In the 388 blocks 137 of the 139 subnets paid
-  out, 141 times in all (SN19 and SN38 have longer tempos, 7,200 and 1,440 blocks, and paid out nothing in that
+  was recorded at the head of the chain on 22 December 2026. The service of this version then ran over the recording
+  alone, without forecasts. (Four items that only the forecast reads, for the interest of open longs, were not
+  recorded and count as absent.) It wrote a file for each of the 389, also for 9,781,144, the block of the change. Of
+  the 388 comparisons with the next block, 383 were equal on all 139 subnets. In the 388 blocks 137 of the 139 subnets
+  paid out, 141 times in all (SN19 and SN38 have longer tempos, 7,200 and 1,440 blocks, and paid out nothing in that
   time). The other five comparisons:
   - *9,781,267, one value of SN44.* Its owner set a new split of the subnet's alpha in that block. With that the
     chain gave what was waiting in `PendingGammaEmission` to the old receivers, so it was 0 at the end of the
@@ -46,17 +46,23 @@ Part of the [dtaostats native backend](../README.md).
   a second look each value that the block wrote is read from the node and compared. From the second block on the run
   starts from the state it has computed itself. The state is too large to load: the program asks the node for the
   pieces of the state tree that a block touches, and each piece proves itself by its hash. So the check needs no copy
-  of the chain, about 80 MB of memory and about a second for a block of 12. Try it on your node, ten blocks in two
-  minutes; it only reads:
+  of the chain, about 80 MB of memory and about a second for a block of 12. Try it on your node, on its last hundred
+  blocks; it only reads:
 
   ```sh
-  docker compose run --rm --entrypoint python3 native tools/loop/follow.py --blocks 10
+  docker compose run --rm --entrypoint python3 native tools/loop/follow.py --from -99 --blocks 100
   ```
 
   A block ends with one line such as
   `block=9783987 same=yes extrinsics=8 values_written=4453 values_differ=0 own_state=yes ms=765`. The parts of the
   forecast that rebuild a chain function (the fast engine) are not in this check: those are held against the exact
   engine, below.
+- **What we wrote ourselves, against the chain's own code.** Both engines take the sale of root's alpha, the miners'
+  sale and the payout of an epoch from our code, so a comparison of the two shows nothing about these. Three Rust
+  tests do, each from one recorded block of the main network. Our sale of root's alpha runs beside a claim by the chain,
+  and our miners' sale beside the chain's `remove_stake`: the same TAO comes out, and every recorded value is the same
+  afterwards, but for the stake itself. The third runs the chain's payout of an epoch and holds what it withholds of
+  the miners' alpha for the subnet's owner against the part that our code takes.
 - **Every block the loop reads.** For consecutive blocks the loop processes, the meter compares the 13
   counters predicted at the earlier block with the values the finalized child holds, which can
   include later writes in that block. There is no comparison for the first block processed, after a
@@ -160,15 +166,21 @@ SKIP_WASM_BUILD=1 cargo test --release --locked
 
 `tests/run.sh` runs the offline Python and shell suites with the network cut (`unshare -rn`, or
 inside a namespace that has only loopback; where neither is possible it runs nothing and exits 2),
-and with a binary also the six recorded pairs: 9 suites and 442 tests. The binary can be the
-image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded pairs and the tests that run the
-binary are skipped. The Rust tests run separately: 88 with `cargo test` (65 unit
-tests; in `tests/`, 6 for the fast engine, 11 refusals, 3 for the root scenarios, 1 for the basket
-scenario and 2 for the root sell flag off); they need the Rust toolchain of the pinned build image and the network for the
-crates. `cargo fetch --locked` comes first, for a fresh machine: one test reads the package list of all
-platforms without the network, and a build fetches only the packages of its own platform.
-`SKIP_WASM_BUILD=1` skips the runtime's WebAssembly blob, which the binary does
-not use, as the Dockerfile and `tools/bump.sh` do. The version drill
-([Update for new chain logic](upgrade.md#update-for-new-chain-logic)) runs against a prebuilt image.
+and with a binary also the six recorded pairs: 12 suites and 487 tests. The binary can be the
+image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded
+pairs and the tests that run the binary are skipped. `SKIP_SUITES="<name> <name>"` leaves suites out.
+
+The Rust tests run separately: 100 with `cargo test` (76 unit tests in `src/`; those in `tests/`
+run the finished program: the fast engine, the refusals, the root scenarios). They need the Rust toolchain
+of the pinned build image and the network for the crates. `cargo fetch --locked` comes first, for a fresh
+machine: one test reads the package list of all platforms without the network, and a build fetches only the
+packages of its own platform. `SKIP_WASM_BUILD=1` skips the runtime's WebAssembly blob, which the binary does
+not use, as the Dockerfile and `tools/bump.sh` do.
+
+`tools/upgrade.sh` runs them all in containers, but for the two suites that check files you may have changed
+(`compose` and `no-node-address`). It must know which failures a new rule of the chain explains, so a unit test
+that replays a recorded block has a name that ends in `_on_a_recorded_block`, and one that runs the chain's payout of an
+epoch a name that ends in `_in_the_chains_own_payout`; a test holds that too. The version drill
+([Rehearse a node that moves first](upgrade.md#rehearse-a-node-that-moves-first)) runs against a prebuilt image.
 The stand-in never renews the TAO/USD price feed, so on it a forecast refuses to start once the
 recorded feed is older than the chain's limit of 300 blocks; the drill stays shorter than that.

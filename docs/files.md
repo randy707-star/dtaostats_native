@@ -87,11 +87,11 @@ Definitions that differ between teams, and this program's choice:
 - **Which miners sell.** `miners_hold`: none. `miners_sell`: all of them, at each drain: the
   miners' alpha held after the withheld share, as one unstake per subnet and drain (one swap with
   the swap fee). There is no split between individual miners.
-- **Root-sell timing.** In both scenarios root's dividends, all that the chain gives root's stakers, are
-  sold at each drain, through the runtime's own fee-free root-claim sale, as the Python program's root
-  mode does; no hotkey's root stake changes. What validators keep of a root payout stays staked (see
-  [What validators keep of a root payout](#2-what-validators-keep-of-a-root-payout)). The binary's other scenarios hold it (`none`) or pay it into baskets
-  (`root-basket`); the loop runs neither.
+- **Root-sell timing.** In both scenarios root's dividends, all that the chain gives root's stakers, are sold at each
+  drain, through the runtime's own fee-free root-claim sale, as the Python program's root mode does; no hotkey's root
+  stake changes. What validators keep of a root payout stays staked (see [What validators keep of a root
+  payout](#2-what-validators-keep-of-a-root-payout)). The binary's other scenarios hold it (`none`) or pay it into
+  baskets (`root-basket`); the loop runs neither.
 - **Shares frozen or moving.** Moving: the exact engine runs the runtime every block, and the fast
   engine recomputes moving prices, emission shares and the root proportion once per step by the
   chain's own code and its closed form.
@@ -342,8 +342,8 @@ by it.
 
 - At block 9,781,083, 24 such positions were open on 21 subnets. They held 59 % of that alpha on SN97, 41 % on
   SN13 and 31 % on SN3.
-- On SN97, at block 9,781,490, the version before this one gave a 4-week yield of 5.43 %. This version gives 11.88 %, and the
-  site's file of the same block has 11.89 %.
+- On SN97, at block 9,781,490, the version before this one gave a 4-week yield of 5.43 %. This version gives 11.88 %,
+  and the site's file of the same block has 11.89 %.
 - All of the alpha is accounted for. At block 9,781,083 the alpha on stake, the alpha in lending positions and
   the alpha that waits in `PendingBasketDeposits` to be staked add up to the whole, to the last unit, on each of
   the 139 subnets.

@@ -14,13 +14,14 @@ results.
 |---|---|
 | Link the pinned runtime | Coinbase, epoch scheduling, pool swaps, rounding and fees follow subtensor's own code and production constants. Each release needs a matching binary. |
 | Read selected storage at one hash | Reading pools, emission settings, pendings, clocks and prices lets the service start without copying the whole node. It repeats these reads for each block it follows. A recorded block of spec 601 holds about 29,500 keys, keys recorded as absent included; about 15,300 of them are the two maps of the last epoch's dividends. |
-| Run blocks in local memory | The forecast carries writes forward to the next simulated block. It uses a flat store and skips computing a per-block state root. Chain amounts use integer rao and the runtime's fixed-point prices and shares. |
+| Run blocks in local memory | The forecast carries writes forward to the next simulated block. It uses a store of our own (`src/flat.rs`): keys and values in memory, no trie, so it is fast and gives no state root. The check of whole blocks needs that root and does not use it. `run --store trie` steps the same blocks on Substrate's own store, for a comparison key by key. Chain amounts use integer rao and the runtime's fixed-point prices and shares. |
 | Keep the loop outside the runtime | Python handles node access, file publication and process restarts. Rust handles state transitions. After the first complete forecast, the loop keeps publishing new blocks while a forecast runs. |
 
 The starting storage includes subnet totals and clocks. It leaves out the per-neuron hotkeys,
 stakes, weights and last-update blocks needed to rebuild who earned a payment. A read of a key the
 start did not include gets the storage item's default or absent value; `simulate --unseeded-log
-<file>` lists such reads by item, and the loop does not ask for that list. This matters when an
+<file>` lists such reads by item. `tools/loop/unread.txt` names them, each group with the reason why it moves no
+number, and every upgrade looks for new ones ([Moving to a new runtime](upgrade.md)). This matters most when an
 epoch distributes or clears the alpha held for payout, an operation called a drain.
 
 The replay commands are `step`, `dump`, `roundtrip`, `run` and `rawkeys`. To follow the chain and
@@ -54,23 +55,21 @@ reading of the finalized child cannot recover an intermediate balance overwritte
 block, so a later hook or transaction can make a correct prediction show as a mismatch, and the meter
 alone cannot tell which part of the block changed a counter.
 
-The six recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601 and blocks 9,781,144,
-9,781,199 and 9,781,200 at spec 602, each with its child. One epoch drained in each of the child blocks
-9,778,320, 9,778,361 and 9,781,200, two in 9,778,363 and in 9,781,201, and none in 9,781,145. So the pairs prove the 13 counters on
-blocks with and without a payout for a given subnet. The gate's bar moves every 360 blocks; 9,778,320 and
-9,781,200 are two of those, so the pairs cover that too.
-The replay uses the parent's stored price feed and a fixed stand-in block author (a synthetic Aura
-digest for slot H+1 and one stand-in authority), for the recorded pairs as for live blocks; it does
+The six recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601 and blocks 9,781,144, 9,781,199 and
+9,781,200 at spec 602, each with its child. One epoch drained in each of the child blocks 9,778,320, 9,778,361 and
+9,781,200, two in 9,778,363 and in 9,781,201, and none in 9,781,145. So the pairs prove the 13 counters on blocks with
+and without a payout for a given subnet. The gate's bar moves every 360 blocks; 9,778,320 and 9,781,200 are two of
+those, so the pairs cover that too. The replay uses the parent's stored price feed and a fixed stand-in block author
+(a synthetic Aura digest for slot H+1 and one stand-in authority), for the recorded pairs as for live blocks; it does
 not read the real child's author.
 
 ## What the forecast assumes
 
-The native forecast accepts the scenarios `none` (the binary's default), `root-basket`, `root` and
-`root-miner`; another scenario name is refused with exit code 2. The loop's forecast runs `root`
-(filed as `miners_hold`) and `root-miner` (filed as `miners_sell`). Under `none` nobody sells or claims: miners keep their alpha, and with the corrections on
-the root share is held as alpha before it reaches a basket. The chain's own trades still run:
-protocol buys, gamma conversion (which pays the pool fee) and queued clean-up work can still
-change pool prices.
+The native forecast accepts the scenarios `none` (the binary's default), `root-basket`, `root` and `root-miner`;
+another scenario name is refused with exit code 2. The loop's forecast runs `root` (filed as `miners_hold`) and
+`root-miner` (filed as `miners_sell`). Under `none` nobody sells or claims: miners keep their alpha, and with the
+corrections on the root share is held as alpha before it reaches a basket. The chain's own trades still run: protocol
+buys, gamma conversion (which pays the pool fee) and queued clean-up work can still change pool prices.
 
 | Selling scenario | Assumption |
 |---|---|
@@ -178,18 +177,24 @@ with 257 nonzero server drains and 257 nonzero root drains, and gamma converted 
 
 The loop catches up missed finalized blocks one by one, reading each at its own hash. If the gap
 exceeds `CATCHUP_MAX_BLOCKS`, it reports the gap and resumes at the head. It writes each JSON file
-in full before renaming it into place. While no complete forecast is carried (a cold start), the
-block that starts the loop's forecast (`SIM_CMD` empty) waits for it, so the first file carries
-every forecast cell. After that, block files never wait for a forecast run, only for the gamma
-add-on read of a block that starts one.
+in full before renaming it into place.
+
+**The forecast of the block itself.** The file of a block waits up to 18 s for the forecast that starts from
+it, so everything in the file is of one block. `dtaostats.json` and `dtaostats.csv` get the chain's numbers of
+the new block at once, beside the last forecast, and are written again when the new forecast is there. The
+chain makes a block every 12 s. When forecasts take a little longer, on one core or on a busy machine, the loop
+falls behind and makes it up with a block that does not wait: its file carries the forecast before. When one
+takes more than 18 s, as with the exact engine, it runs beside the blocks: no file waits, and each carries the
+newest complete forecast with its age. The first file of a cold start waits for the fast engine as long as it
+takes, so it carries every forecast cell.
 
 At most one forecast run goes at a time, from the block where it starts. One run serves all
 configured horizons. As it passes each horizon it saves a checkpoint, and it saves none once a
 check has failed. Its end checks (drains against epochs, bucket conservation) come after the last checkpoint;
 a run that fails them leaves no final result.
 
-- The loop's forecast (`forecast.py`, both scenarios) writes no checkpoint: it is published only
-  complete. The rest of this list applies to a `simulate` command given in `SIM_CMD`.
+- The fast forecast writes no checkpoint: it is published only complete. The rest of this list applies
+  to the exact engine (`FORECAST_STEP=1`) and to a `simulate` command given in `SIM_CMD`.
 - At a cold start, with no complete result held, rows have no `sim` until the first checkpoint.
   Each horizon is then published from the running forecast's checkpoint in the next block file
   after it is reached (files already written are not changed); a horizon not reached yet has no values,
@@ -221,8 +226,8 @@ process stays alive. `meta.stale_reason` gives the cause and `meta.stale_fix` th
 | The binary's `version` answer is missing or broken. | No block is read. The loop asks the binary again at every poll and logs one recovery line when it gets a usable answer. |
 
 A runtime spec change on the chain is not a stale case: the loop keeps writing files, each flagged
-with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `git pull`, then
-`docker compose up -d --build` (see
+with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `tools/upgrade.sh` with the new
+number, or nothing when this build is the newer one (see
 [Logs, and when something goes wrong](operations.md#logs-and-when-something-goes-wrong)).
 
 **The block of the change.** When the chain changes its code in block H, the node names the new spec for H,
@@ -235,4 +240,4 @@ That block is one of the recorded pairs. An earlier version of this program left
 
 `dtaostats-v2.json` carries no stale mark: a kept v2 file shows its age by its `block` and `time`.
 
-For the release procedure, see [Update for new chain logic](upgrade.md#update-for-new-chain-logic).
+For the release procedure, see [Moving to a new runtime](upgrade.md).

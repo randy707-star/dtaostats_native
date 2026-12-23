@@ -1,0 +1,2 @@
+# subtensor's own sources, which the tests of the upgrade read: folded in a diff view, not counted as our code
+tests/fixtures/mirror/** linguist-vendored linguist-generated

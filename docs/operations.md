@@ -6,29 +6,27 @@ Part of the [dtaostats native backend](../README.md).
 
 | When | What appears |
 |---|---|
-| At start | The loop reads the newest finalized block, then runs the first forecast from it before it writes any file, so the first file is complete: every row carries both scenarios at every horizon. The log says `block <H>: computing the forecast before the file (FORECAST_STEP=<k>)`, then `block <H>: the forecast finished in <s> s`. Measured: 12.6 s from `docker compose up -d` to the first `data/dtaostats.json` on 2 cores, 23.4 s on one core. If that run fails or passes `SIM_MAX_SECONDS`, the file is written without `sim` (`meta.model_pending` lists `sim`), with one `WARN` line, and the next block that starts a forecast waits for it the same way. |
+| At start | The loop reads the newest finalized block, then runs the first forecast from it before it writes any file, so the first file is complete: every row carries both scenarios at every horizon. The log says `block <H>: computing the forecast before the file (FORECAST_STEP=<k>)`, then `block <H>: the forecast finished in <s> s`. Measured: 9.3 s from `docker compose up -d` to the first `data/dtaostats.json` on 2 cores, 15.6 s on one core. If that run fails or passes `SIM_MAX_SECONDS`, the file is written without `sim` (`meta.model_pending` lists `sim`), with one `WARN` line, and the next block that starts a forecast waits for it the same way. |
 | Every finalized block the loop reads (the chain makes one about every 12 s; whether the loop keeps up depends on the node: see **Keeping up** under [For the owners](#for-the-owners-refresh-node-use-install-logs)) | A new `blocks/dtaostats-<block>.json`, `dtaostats.json` and `dtaostats.csv`, then `dtaostats-v2.json` once a forecast is carried. Everything that describes the current state (the 14 original keys, `observed`, `next`, the top-level keys, `meta`) is new in each file. |
-| After the first complete forecast | A new forecast starts from the block being read when the previous one ends, or from the next block if that block has already passed its start decision; it runs from that block's state, in the background. Block files never wait for it again, only for the one gamma add-on read of a block that starts one. Rows keep the last complete forecast until the next one is complete; `meta.sim_age_blocks` says how old it is. |
+| After the first complete forecast | The file of each block waits up to 18 s for the forecast that starts from it: `meta.sim_age_blocks` is 0. `dtaostats.json` and `dtaostats.csv` have the block's own numbers at once, beside the last forecast, and are written again when the new one is there. When forecasts take longer than the 12 s of a block (one core, a busy machine), the loop falls behind a little and makes it up with a block that does not wait: that file carries the forecast before, age 1. When one takes more than 18 s (the exact engine), it runs beside the blocks and each file carries the newest complete one with its age. |
 | After a restart | The saved complete forecast is published at once if it was made by the same build of the engine at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old, and the first file does not wait. Any other saved forecast (one from before an update, or a fast one when you start the verify mode, `FORECAST_STEP=1`, on the same volume) is not carried: the first file waits for a new forecast, with one `INFO` line. |
-| With `FORECAST_STEP=1` | The same, with the exact engine. The first file waits for both exact scenarios to 4 weeks, side by side on 2 or more usable cores, else one after the other (`FORECAST_PARALLEL`; one scenario takes 1 h 54 min on one core). On a new volume the health check fails until that file is written. On a volume with files from an earlier run, the old `dtaostats.json` and `dtaostats.csv` stay the latest files until then, unmarked, and the health check passes until the old `dtaostats.json` is 300 s old. If both together need more than 6 h on your machine, raise `SIM_MAX_SECONDS`. |
+| With `FORECAST_STEP=1` | The exact engine, beside the blocks: no file waits for it. A run takes 27 to 31 minutes to 4 weeks with both scenarios side by side on 2 cores (`FORECAST_PARALLEL`), twice that on one. At a cold start the horizons come one by one, 1 day after about a minute, 1 week after about 7 minutes; from then on each file carries the last complete run, and the status line says `by the exact engine`. If a run needs more than 6 h on your machine, raise `SIM_MAX_SECONDS`. |
 
 ## For the owners: refresh, node use, install, logs
 
-**Update frequency.** The current-state fields refresh with every finalized block the loop reads
-(in order; it can fall behind the chain: see **Keeping up** below). The forecast
-refreshes when a run ends; the next run starts from the block being read then, or from the next block if
-that block has already passed its start decision. One run takes both
-scenarios to the largest horizon: 11 s on 2 cores, side by side, and 22 s on one core, one after
-the other. So the forecast in a block's file is 1 or 2 blocks old on 2 cores and mostly 2 or 3 on one
-(`sim_age` in the block's log line). With `FORECAST_STEP=1` a run takes over an hour.
+**Update frequency.** Everything is new in every finalized block the loop reads (in order; it can fall
+behind the chain: see **Keeping up** below), the forecast included. One forecast takes both scenarios to the
+largest horizon: 7.2 s on 2 cores, side by side. That is less than the chain needs for a block, so the
+file of a block waits for the forecast that starts from it, and is written 8.4 s after the block is read.
+On one core a forecast takes 14.0 s, a little more than a block: 76 % of the files carry their own, the others
+the one before (`sim_age` in the block's log line). With `FORECAST_STEP=1` it takes 27 to 31 minutes on 2 cores.
 
-**A faster or slower refresh.** `FORECAST_STEP` trades time for accuracy: larger steps are faster
-and further from the exact engine (see [Fast and exact](forecast.md#fast-and-exact)). `HORIZONS` (default `7200,50400,201600`, in
-blocks) sets the horizons; a run goes to the largest one, so leaving out a smaller one saves no
-time. For more exact numbers set `FORECAST_STEP=60`, which takes four times as long;
-for the fastest refresh `FORECAST_STEP=1800`: 7.3 s for both scenarios on one core. `yield_4wpct`,
-`net_yield_pct` and `est_yield_pct` need 201600 as the last horizon. `SIM_CMD=off` turns the forecast
-off.
+**A faster or slower refresh.** `FORECAST_STEP` trades time for accuracy: larger steps are faster and further from the
+exact engine (see [Fast and exact](forecast.md#fast-and-exact)). `HORIZONS` (default `7200,50400,201600`, in blocks)
+sets the horizons; a run goes to the largest one, so leaving out a smaller one saves no time. For more exact numbers
+set `FORECAST_STEP=60`, which takes four times as long; for the forecast of every block on one core
+`FORECAST_STEP=1800`: 5.2 s for both scenarios. `yield_4wpct`, `net_yield_pct` and `est_yield_pct` need 201600
+as the last horizon. `SIM_CMD=off` turns the forecast off.
 
 **Node use.** Only the loop talks to the node; the binary has no network code. Per new block at
 the head, with the default batching, the loop sends HTTP posts for the finalized head, the block
@@ -48,8 +46,8 @@ stops a second loop from reading the same node.
 
 **Keeping up.** The chain makes a block about every 12 s, and the loop reads every finalized block in
 order. It keeps up only while reading one block (`read_s` in the log) stays under the block time less
-the loop's other work on that block (`compute_s`, median 0.6 s in our runs; the forecast runs beside it):
-about 11 s. The read time depends on the node:
+the loop's other work on that block, 0.6 s: about 11 s. When reading and forecast together take more than 18 s,
+the forecast runs beside the blocks. The read time depends on the node:
 
 - Your own node (the default, no wait between posts): the node's time to answer the block's 12 posts
   (10.5 MB), plus the loop's own share, 0.2 s against a stand-in node that answers from memory. We
@@ -64,13 +62,11 @@ up to `CATCHUP_MAX_BLOCKS` (100) behind; at 24 s a block it falls one more block
 block it reads. Further behind, it jumps to the head with one `WARN`, and the blocks it skipped are
 never read. So the newest file can be up to about 20 minutes (100 blocks) old.
 
-On your own node, the loop's own lines show whether it keeps up. Each block's `INFO` line gives `s=`,
-the block's whole time, which must stay under 12; for example:
-`block=9781477 rows=139 calls=13 MB=10.456 s=0.689 read_s=0.162 compute_s=0.527 sim_age=1 meter=139/139 flags=lending_active,sim_started`.
-A block read in catch-up has `catch_up` in `flags=`, after one `INFO` line `catching up: blocks <first>
-to <last> (<n> blocks) before the head`. A jump is one `WARN` line `gap: blocks <first> to <last> were
-not read (<n> blocks, more than CATCHUP_MAX_BLOCKS=100 behind); jumping to block <H>`, and that block's
-`flags=` has `gap`. When `<n>` is 1, the text reads `1 block`.
+On your own node, the loop's own lines show whether it keeps up. Each block's `INFO` line gives `read_s=`, the time
+for reading the block, `s=`, the time to its file with the wait for its forecast, and `sim_age=0` when that forecast
+is its own; for example: `block=9785693 rows=139 calls=13 MB=10.734 s=9.464 read_s=0.252 compute_s=9.212 sim_age=0 meter=139/139 flags=lending_active`. A block read in catch-up has `catch_up` in `flags=`, after one `INFO` line `catching up: blocks <first> to <last> (<n> blocks) before the head`. A jump is one
+`WARN` line `gap: blocks <first> to <last> were not read (<n> blocks, more than CATCHUP_MAX_BLOCKS=100 behind);
+jumping to block <H>`, and that block's `flags=` has `gap`. When `<n>` is 1, the text reads `1 block`.
 
 **Install.** `docker compose up -d --build` builds one image from the `Dockerfile`, in two stages from two
 base images pinned by digest: `rust` (`rust@sha256:948f9b08a66e...`, the build) and
@@ -87,9 +83,10 @@ step and no requirements file.
 `block=<H> rows=<subnets> calls=<posts> MB=<sent + received> s=<seconds> read_s=<reading the node>
 compute_s=<the rest> sim_age=<blocks since the forecast's start block> meter=<equal>/<compared>
 flags=<gap, catch_up, sim_started, sim_finished, sim_updated, spec_mismatch>` (`-` where there is no value).
-Now and then one block has a lower `meter`, and the next one is whole again: 5 of 388 in our longest row. Something
-happened in that block that the block before does not show, such as a new setting by a subnet's owner. The file is
-right all the same: it holds the chain's values of its own block. The two causes we have seen:
+Now and then one block has a lower `meter`, and the next one is whole again: 9 of 606 in our last run.
+A transaction in that block did something that the block before does not show: it moved a validator's waiting root
+dividends, or a subnet's owner changed a setting. The file is right all the same: it holds the chain's values of its
+own block. The two causes we have seen:
 [How we check it](checks.md#how-we-check-it-against-the-chain). `meta.native_meter.mismatch` names the subnet and the value.
 At start there is one `start` line with the node, the request spacing, the output folder, the
 retention, the horizons, whether the forecast is on and the six modelling choices, with the
@@ -116,7 +113,7 @@ cause is fixed). Once the node has served a block nothing stops the loop: faults
 | `/data` cannot be written | `ERROR STOP DATA_NOT_WRITABLE`: `chmod a+rwx ./data` on the host, or `sudo chown -R 1000:1000 ./data`, the stricter way. |
 | `--block N` with a block made by another runtime's rules | `ERROR STOP OTHER_RULES`: use a build of that runtime, an earlier or later commit of this repository. |
 | `--block N` with a block that is not final yet | `ERROR STOP BLOCK_NOT_FINAL`: ask for a block up to the finalized head, which the line names. |
-| The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or `tools/bump.sh N` with that spec as N, then rebuild. |
+| The binary is given a seed of another runtime spec (by hand: the loop sets `NATIVE_NODE_SPEC` itself) | `ERROR STOP SPEC_MISMATCH` from the binary, exit 2: set `NATIVE_NODE_SPEC` to the seed's spec to replay it with this build's rules, or move to that runtime: `tools/upgrade.sh N`. |
 
 In three cases the loop marks the latest file stale (`meta.stale`, with `stale_reason`,
 `stale_since` and `stale_fix`); the health check then fails and the process stays up. With no
@@ -130,7 +127,7 @@ on the missing file. A runtime upgrade of the chain is not one of them: see the 
 | The node is lost after a block was read | One `WARN NODE_UNREACHABLE: <url> lost after block B; retrying`; a backoff that doubles up to 60 s; one `INFO NODE_BACK at block B` when blocks come again, and the files are current from then on. |
 | Reading a block needs more HTTP posts than `MAX_CALLS_PER_BLOCK` | Not stale: that block is skipped, with one `WARN <what>: call cap <N> reached; the block is skipped: MAX_CALLS_PER_BLOCK is <N>, raise it`, where `<what>` names the read, for example `the seed of block <B>`. If every block needs more, no file is written, and the health check fails on the file's age (300 s). Raise `MAX_CALLS_PER_BLOCK` (see **Settings**, which also gives the gamma add-on case). |
 | A forecast finds no usable root payout on record at its start block, so what validators keep of one is not known | Not stale: root sells its whole payout in that forecast. `meta.forecast.validators_keep_pct` is left out, never written as 0, and `meta.native_null_reasons.meta` says why under the same name. The status line says it, and there is one `WARN ROOT_PAYOUTS_MISSING` line with the reason. Nothing to do while the chain pays root nothing (its root sell flag is off): it ends within about 72 minutes after the chain pays root again, with one `INFO` line. If it stays while the chain pays root, a new release may have moved that record: `git pull`, then `docker compose up -d --build`. |
-| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (since block B); output continues with the spec M rules; fix: the image is older than this kit or the chain moved: git pull, then docker compose up -d --build` (not a stop; again only when the node's spec changes); `since` is the block of the change; a service that starts later, or missed blocks, says `first seen at` instead. Every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, that block, and `change_seen`) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
+| The node runs another runtime spec (the chain upgraded) | Not stale: the files keep coming. One `ERROR SPEC_MISMATCH: node spec N, build spec M (since block B); output continues with the spec M rules; fix: ...` with the command to run: `tools/upgrade.sh N` when the chain moved ahead, a rebuild when the image is older than this checkout (not a stop; again only when the node's spec changes); `since` is the block of the change; a service that starts later, or missed blocks, says `first seen at` instead. Every block file carries `meta.native_spec_mismatch` (the node's spec, this build's, that block, and `change_seen`) and the flag `spec_mismatch` in the log line. This build's runtime replays the newer state, and `meta.native_meter` shows, block by block, whether its next values still equal the chain's. The health check stays healthy and names both specs. One `INFO` line when the node runs this build's spec again. If the new runtime dropped a runtime API the loop reads, those blocks are skipped with a `WARN` each, and the health check fails on the file's age. |
 
 A stop signal (`docker compose stop`) ends the loop between two blocks. The block being read is finished
 first, and its posts keep their spacing (`REQUEST_SPACING`, or the 2 s floor of a public endpoint): a
@@ -164,8 +161,8 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
   leaves out the sale floor, the purchase ceiling and the author fee settlement.
 - The step-1 pin is a tolerance (0.05 percentage points, 0.001 % relative), not a byte match.
 - The default steps are not the exact engine: the tables under [Fast and exact](forecast.md#fast-and-exact) show
-  the distance, also for a subnet right after a crash. The comparison covers one start block with
-  both scenarios and one crash block with one.
+  the distance, also for a subnet right after a crash. The comparison covers 6 start blocks
+  and one right after a crash, each with both scenarios.
 - A forecast starts from what the chain stores at one block. Every setting is held as it is there,
   although the owners of the chain change them: between runtime 502 and 601 the flow ranking, the
   discount for recent buying and the pool tax came in.
@@ -178,10 +175,10 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - What validators keep of root's payouts is the part they kept of each subnet's last one, held for the
   whole forecast (see [Why our numbers differ](files.md#why-our-numbers-differ)). A validator that
   changes its take, or a new child key, shows in the first forecast after the subnet's next payout.
-- Every positive root drain in the forecast goes to the root bucket (correction 10 undoes the
-  epoch's recycle), and is then sold, less what validators keep. The chain recycles a subnet's root share when no root earner
-  qualifies (`coinbase/run_coinbase.rs`, `distribute_emission`); the forecast has no rule for a subnet that
-  really has none. That is future work; on 23 December 2026 all 139 had one.
+- Every positive root drain in the forecast goes to the root bucket (correction 10 undoes the epoch's recycle), and is
+  then sold, less what validators keep. The chain recycles a subnet's root share when no root earner qualifies
+  (`coinbase/run_coinbase.rs`, `distribute_emission`); the forecast has no rule for a subnet that really has none.
+  That is future work; on 23 December 2026 all 139 had one.
 - The loop's seed does not read the basket queue, so a forecast starts with it empty; the basket
   recycle check could reject a correct block if a starting state held basket entries.
 - Of the chain's lending only the interest of the open longs is in the forecast ([how](forecast.md#the-forecast)).
@@ -205,12 +202,11 @@ the next one waits 60 s, doubling after each further failure up to 1 h.
 - After an outage the loop reads the missed blocks in order (up to `CATCHUP_MAX_BLOCKS`; further
   behind, it jumps to the head), and each forecast run starts from the block being read when the
   previous one ends. So after a long outage, run after run starts from an older block until the
-  loop reaches the head; nothing bounds that lag. The `CatchUp` tests in `tests/test_loop.py` pin
-  the catch-up.
+  loop is near the head. The last 15 missed blocks start none, so the newest block gets its own. The
+  `CatchUp` tests in `tests/test_loop.py` pin the catch-up.
 - A plain `docker compose up -d` after a `git pull` starts the image built before, with the old
   binary and loop: nothing inside the image can see that the checkout is newer. Start with
-  `docker compose up -d --build`. When the node runs another runtime spec than the image, the log
-  names the same fix (see [Logs](#logs-and-when-something-goes-wrong)).
+  `docker compose up -d --build`.
 
 ## Next steps
 
