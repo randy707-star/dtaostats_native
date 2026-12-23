@@ -1,40 +1,96 @@
-# The subtensor functions that src/ff.rs, src/emission.rs, src/sim.rs and src/longs.rs rebuild instead of calling: every
-# piece docs/upgrade.md names ("Where the chain logic is"), and the 2 per-block drivers whose order FastRun::step
-# re-creates (block_step_for and run_coinbase_for: ff.rs calls neither, so a step a release adds to a block,
-# or a new order, changes their bodies). tools/bump.sh step b hashes each one at the new release
-# (tools/bump/mirror.py check) and stops if one changed or is gone.
+# The subtensor functions whose rules our own code holds. src/ff.rs, src/emission.rs, src/terms.rs, src/sim.rs,
+# src/longs.rs and the Python files in tools/loop rebuild them, or lean on what they do: the order of a block that
+# FastRun::step re-creates, a call once a step that the chain makes in every block, a part that is left out for a stated
+# reason. docs/upgrade.md has them by module ("Where the chain logic is"). tools/bump.sh step b hashes each one at the new
+# release (tools/bump/mirror.py check) and stops if one changed or is gone.
 # One a line: <path in subtensor's tree> <fn> <sha12 of its body at the pinned release> <where ours mirrors it>.
-# The sha12s are those of subtensor 2b776f21d01e (tag v602, the commit Cargo.toml pins); the files are
-# byte copies in tests/fixtures/mirror-v602. After a bump stops here: read the function against the new
-# release, change ours to match, then put its new sha12 here (mirror.py hash --tree <tree> <path> <fn>).
+# [exact engine] at the end: the exact engine uses our copy too, and no test holds that copy against the chain's own
+# function. A comparison of the two engines cannot show all that changed in it: a person must read it.
+# The sha12s are those of the files in tests/fixtures/mirror, byte copies of subtensor's (blobs.txt there has their git
+# blob ids). When a release changes one: read it against ours (mirror.py diff), change ours to match, and
+# `mirror.py accept --tree <tree>` writes the new sha12s and copies.
+pallets/subtensor/src/macros/hooks.rs on_initialize e6d33d97286d src/ff.rs FastRun::step: a block's work is block_step_for; what the hook does before and after it (burn rates, key swaps, the beta index sweep) is left out
 pallets/subtensor/src/coinbase/block_step.rs block_step_for 720482aac798 src/ff.rs FastRun::step: a block's order (the coinbase, the pool tax, the moving prices, then the root proportion; the hook's other per-block work is left out, as meta.fast.left_out lists)
-pallets/subtensor/src/coinbase/block_step.rs update_root_prop_for b5f78ce68976 src/emission.rs refresh_root_prop: RootProp of the emit set after a step and after a corrected drain
-pallets/subtensor/src/coinbase/run_coinbase.rs run_coinbase_for 6f803fa33318 src/ff.rs FastRun::terms and FastRun::step: a block's order (the emit set, the block emissions, the root sell flag and the terms, then each subnet's accrue and drain)
+pallets/subtensor/src/coinbase/block_step.rs update_moving_prices_for 392406a23e3b src/ff.rs FastRun::move_prices: which subnets' moving prices move, and towards which price (move_fast_prices the same)
+pallets/subtensor/src/coinbase/block_step.rs update_root_prop_for b5f78ce68976 src/emission.rs refresh_root_prop: RootProp of the emit set after a step and after a corrected drain (no rule of the chain reads it; the file shows it)
+pallets/subtensor/src/coinbase/block_emission.rs get_block_emission 6fb9bd34201c src/ff.rs FastRun::terms: the block emission is calculate_block_emission, and all of it is minted for the coinbase
+pallets/subtensor/src/coinbase/run_coinbase.rs run_coinbase_for 6f803fa33318 src/ff.rs FastRun::terms and FastRun::step: a block's order (the emit set, the block emissions, the root sell flag and the terms, then each subnet's accrue and drain); src/sim.rs drain_recycles: a block accrues before it drains
+pallets/subtensor/src/coinbase/run_coinbase.rs inject_and_maybe_swap 51c598ddd41d src/ff.rs FastRun::accrue: called once a step with the sum of its blocks, so a limit per block would act once
 pallets/subtensor/src/coinbase/run_coinbase.rs apportion_largest_remainder 95b60839859c src/emission.rs apportion: whole rao by the largest remainder
 pallets/subtensor/src/coinbase/run_coinbase.rs root_sell_flag_for_total_price b24ea749e6e1 src/emission.rs GateView::root_sell_flag: the moving prices' sum above 1
-pallets/subtensor/src/coinbase/run_coinbase.rs emit_to_subnets 390aa22507cc src/ff.rs FastRun::accrue: the alpha-out split (src/emission.rs alpha_slots), then the mint, then root's part of the validator slot (root_part), and the chain-flag root sell rule
-pallets/subtensor/src/coinbase/run_coinbase.rs drain_pending_weighing 2e79cf8ae8cd src/ff.rs FastRun::drain: the epoch bookkeeping writes LastEpochBlock, PendingEpochAt, BlocksSinceLastStep
-pallets/subtensor/src/coinbase/run_coinbase.rs distribute_emissions_to_subnets f39c23da6b37 src/ff.rs FastRun::drain: LastMechansimStepBlock
-pallets/subtensor/src/coinbase/run_coinbase.rs distribute_emission 7561feb619e9 src/ff.rs validator_drained: a root-only epoch's validator alpha recycled; src/sim.rs undo_recycle: the one recycle of all that no neuron takes, undone at each drain
-pallets/subtensor/src/coinbase/run_coinbase.rs calculate_dividend_and_incentive_distribution_inner a26d1103c28a src/sim.rs undo_recycle: what is left of the validator and root budgets with no recipient, the amount recycled
-pallets/subtensor/src/coinbase/subnet_emissions.rs get_subnet_block_emissions_with_total_price 7d82fe1e78ca src/emission.rs GateView::emissions: the block emission times the shares, the enable switch
+pallets/subtensor/src/coinbase/run_coinbase.rs emit_to_subnets 390aa22507cc src/ff.rs FastRun::accrue: the alpha-out split (src/emission.rs alpha_slots), then the mint, then root's part of the validator slot (root_part), and the chain-flag root sell rule; src/sim.rs root_parts: the same split, for what validators keep of root's payout [exact engine]
+pallets/subtensor/src/coinbase/run_coinbase.rs should_run_epoch_with_tempo e216fa3695a5 src/ff.rs FastRun::step: an epoch every tempo blocks after the last one; src/sim.rs root_parts: the last epoch was one tempo long [exact engine]
+pallets/subtensor/src/coinbase/subnet_emissions.rs get_subnets_to_emit_to d4af9d4199de tools/loop/legacy.py demand_shares: which subnets take part in the emission; tools/verify/verify.py derive_sets: the same for the offline check
+pallets/subtensor/src/coinbase/run_coinbase.rs epoch_schedule_for_block cd30037ce40d src/ff.rs FastRun::step: left out, the cap on the epochs of one block (meta.fast.left_out)
+pallets/subtensor/src/coinbase/run_coinbase.rs drain_pending_weighing 2e79cf8ae8cd src/ff.rs FastRun::drain: the epoch bookkeeping writes LastEpochBlock, PendingEpochAt, SubnetEpochIndex, BlocksSinceLastStep; src/drain.rs: the first write of BlocksSinceLastStep begins the drains, and each pending amount is written to 0; tools/verify/verify.py derive_sets
+pallets/subtensor/src/coinbase/run_coinbase.rs distribute_emissions_to_subnets f39c23da6b37 src/ff.rs FastRun::drain: LastMechansimStepBlock; src/sim.rs root_parts: it names the block of the last payout
+pallets/subtensor/src/coinbase/run_coinbase.rs distribute_emission 7561feb619e9 src/ff.rs validator_drained: a root-only epoch's validator alpha recycled (tools/loop/terms.py the same for the next block); src/sim.rs undo_recycle: the one recycle of all that no neuron takes, undone at each drain. What an epoch does not pay of the miners' budget goes to the validators on the chain, and stays with the miners in ours [exact engine]
+pallets/subtensor/src/coinbase/run_coinbase.rs calculate_dividend_and_incentive_distribution_inner a26d1103c28a src/sim.rs undo_recycle: what is left of the validator and root budgets with no recipient, the amount recycled; root_parts: what a payout of root leaves on record; src/ff.rs validator_drained and src/terms.rs root_only_last_epoch: a root-only epoch [exact engine]
+pallets/subtensor/src/coinbase/run_coinbase.rs distribute_dividends_and_incentives 7f98d9fe2430 src/sim.rs at_drain (and src/ff.rs FastRun::drain), held by a test of the chain's own payout: the part of the miners' alpha that is withheld, recycled or burned as RecycleOrBurn says, and MinerBurned written from it; src/terms.rs root_only_last_epoch: which of the two dividend maps a payout is written to
+pallets/subtensor/src/subnets/mechanism.rs epoch_with_mechanism_budgets 9755861c567b src/sim.rs at_drain (and src/ff.rs FastRun::drain): each budget of an epoch is paid to the group it is named for, under both consensus rules (our state holds no neuron) [exact engine]
+pallets/subtensor/src/subnets/mechanism.rs epoch_per_mechanism_with_budgets 6faf58cc917e src/sim.rs at_drain (and src/ff.rs FastRun::drain): the same, Yuma [exact engine]
+pallets/subtensor/src/epoch/null_epoch.rs null_epoch_with_mechanism_budgets 965f2d8ce8d5 src/sim.rs at_drain (and src/ff.rs FastRun::drain): the same, Null [exact engine]
+pallets/subtensor/src/coinbase/subnet_emissions.rs get_subnet_block_emissions_with_total_price 7d82fe1e78ca src/emission.rs GateView::emissions: the block emission times the shares, the enable switch; src/terms.rs enable_switch and emission: the same for the next block's terms, null where they are not the chain's
+pallets/subtensor/src/coinbase/subnet_emissions.rs evaluate_emission_gate 42a11baaba63 src/emission.rs demand_shares: the shares before the price gate, for the bar; src/terms.rs shares: the order of the gates
+pallets/subtensor/src/coinbase/subnet_emissions.rs effective_emission_gate_bar d9fbb5cdfb09 src/terms.rs gate_bar: the bar the price gate reads, a new one on its grid; src/emission.rs GateView::store_bar writes it
 pallets/subtensor/src/coinbase/subnet_emissions.rs maybe_update_emission_gate_bar d4254ade045f src/emission.rs GateView::store_bar, called by src/ff.rs FastRun::step's terms on the gate bar's grid (EMISSION_BAR_UPDATE_INTERVAL)
+pallets/subtensor/src/coinbase/subnet_emissions.rs apply_emission_gate_with_bar c70315cd92bb src/terms.rs apply_emission_gate: the gate factor of each subnet for the next block's terms, null where they are not the chain's
+pallets/subtensor/src/coinbase/subnet_emissions.rs safe_pow d092a188ea72 src/terms.rs safe_pow: the power in the gate factor
 pallets/subtensor/src/coinbase/pool_liquidity_tax.rs apply_pool_liquidity_tax c4b3e26c875a src/ff.rs FastRun::pool_tax: every subnet but root, the same fraction of both reserves
 pallets/subtensor/src/coinbase/pool_liquidity_tax.rs tax_subnet_pool a7c095c6e27a src/ff.rs FastRun::pool_tax: the TAO burned, the alpha recycled, the reserves and TotalStake lowered
 pallets/subtensor/src/coinbase/pool_liquidity_tax.rs matched_burns 88e29c03cd76 src/ff.rs tax_burns: both reserves cut in the same proportion, the floor
+pallets/subtensor/src/coinbase/pool_liquidity_tax.rs mul_q64_floor ff01ff8627ac src/ff.rs tax_burns: the fraction of a reserve, rounded down
+pallets/subtensor/src/coinbase/pool_liquidity_tax.rs match_alpha_to_tao c45cbf36d93b src/ff.rs tax_burns: the alpha that goes with a burn of TAO, in the reserves' proportion
+pallets/subtensor/src/coinbase/pool_liquidity_tax.rs match_tao_to_alpha 50d3aaf74186 src/ff.rs tax_burns: the other way round
 pallets/subtensor/src/coinbase/credited_flow.rs flow_gamma e900df543031 src/ff.rs flow_gamma: the TAO of a gamma purchase and the burn bonus added to FlowNet
+pallets/subtensor/src/coinbase/credited_flow.rs flow_registration 45fe291ab661 src/ff.rs flow_gamma: what the chain's flow_gamma calls: the TAO and the bonus, in one amount
+pallets/subtensor/src/coinbase/credited_flow.rs bonus_rao 01ba245e1828 src/ff.rs flow_gamma: the burn bonus, FlowBurnBonusBps of the TAO
 pallets/subtensor/src/coinbase/credited_flow.rs flow_borrow_repay 7ddca9358b99 src/ff.rs flow_gamma: the chain's own function that adds an amount to FlowNet and nothing else
+pallets/subtensor/src/coinbase/credited_flow.rs flow_sell 9577e647881d src/sim.rs root_sell and miner_sell: a sale is a flow_out and nothing else (held by the tests of both sales)
+pallets/subtensor/src/coinbase/alpha.rs recycle_subnet_alpha 9eca81c1d6d1 src/sim.rs undo_recycle: what one recycle writes (SubnetAlphaOut, and the counters of alpha-assets), taken back at each drain; the exact engine alone [exact engine]
 pallets/subtensor/src/rpc_info/flow_info.rs get_all_emission_gate_info eda03c3e500a src/emission.rs view: the chain's shares after every stage, read without storing the bar
-pallets/subtensor/src/staking/claim_root.rs root_claim_for_hotkey_into 2568b86b84a0 src/sim.rs root_sell, called by src/ff.rs FastRun::drain and src/sim.rs at_drain: a claim; ours starts at the sale of a holding (execute_basket_redemption)
-pallets/subtensor/src/staking/claim_root.rs execute_basket_redemption 649163d39514 src/sim.rs root_sell: the sale and SubnetRootSellTao (the chain first takes the alpha from the stake and sells what it really took; ours starts at the sale)
+pallets/subtensor/src/staking/claim_root.rs root_claim_for_hotkey_into 2568b86b84a0 src/sim.rs root_sell, called by both engines and held by a test against the chain's own claim: a claim; ours starts at the sale of a holding (execute_basket_redemption)
+pallets/subtensor/src/staking/claim_root.rs execute_basket_redemption 649163d39514 src/sim.rs root_sell: the sale and SubnetRootSellTao (the chain first takes the alpha from the stake and sells what it really took; ours starts at the sale); at_drain (and src/ff.rs FastRun::drain): a holding that the pool cannot take is written off, a burn (without the chain's flow_burn, which finds no price there either)
 pallets/subtensor/src/staking/claim_root.rs sell_basket_alpha_for_root_tao c0cb27d38571 src/sim.rs root_sell: the sale of root's lot, in one transaction, booked as a flow out (on a removed subnet the chain also keeps TotalStake as it was; the forecast sells on none)
 pallets/subtensor/src/staking/claim_root.rs swap_basket_alpha_for_tao_chunks df612707a664 src/sim.rs swap_alpha_chunks: fee-free, at the minimum price, in chunks of at most 1000 x the alpha reserve
-pallets/subtensor/src/staking/claim_root.rs credit_root_reserves c7aa620108b7 src/ff.rs FastRun::drain and src/sim.rs at_drain: root's SubnetTAO, SubnetAlphaOut and TotalStake credited
-pallets/subtensor/src/subnets/gamma.rs allot_gamma_emission 00a22d807a7b src/ff.rs FastRun::accrue: the gamma share of alpha out
+pallets/subtensor/src/staking/claim_root.rs credit_root_reserves c7aa620108b7 src/sim.rs root_sell: root's SubnetTAO, SubnetAlphaOut and TotalStake credited
+pallets/subtensor/src/staking/claim_root.rs get_beta_escrow_account_id 5af110088cb3 tools/loop/seeder.py pot_accounts: the accounts whose TAO the start state holds [exact engine]
+pallets/subtensor/src/subnets/subnet.rs get_subnet_account_id 4a584ab3d9e8 tools/loop/seeder.py pot_accounts: the same, each subnet's own account [exact engine]
+pallets/subtensor/src/subnets/gamma.rs allot_gamma_emission 00a22d807a7b src/ff.rs FastRun::gamma: the pending gamma alpha allotted to the subnet's gamma shares, the remainder left pending
 pallets/subtensor/src/subnets/gamma.rs mint_gamma_emission 754c0b219958 src/ff.rs FastRun::gamma: the pending gamma alpha converted at the drain
 pallets/subtensor/src/subnets/gamma.rs mint_gamma_emission_share db44cde55622 src/ff.rs FastRun::gamma: sold on the subnet's pool, the TAO buys and burns the target's alpha
-pallets/subtensor/src/staking/stake_utils.rs update_moving_price 78a0b56fec18 src/ff.rs FastRun::move_prices: the moving price in closed form
-pallets/subtensor/src/staking/stake_utils.rs update_fast_moving_price 6db6dcd2e64d src/ff.rs FastRun::move_prices: the fast moving price in closed form
-pallets/subtensor/src/staking/stake_utils.rs fast_moving_price_weight ce6de234b4f7 src/ff.rs FastRun::move_prices: the fast moving price's weight
-pallets/lending/src/longs.rs settle_long_interest b558c6150387 src/longs.rs charge: the interest since the last charge, and the collateral that pays it
-pallets/lending/src/longs.rs sell_and_burn fa9b8eda22c5 src/longs.rs charge: the sale, the credited flow's outflow, the unsold rest into the pool, the burn
+pallets/subtensor/src/subnets/gamma.rs buy_and_burn_alpha bcec7d4e31cf src/ff.rs FastRun::gamma: that purchase and burn; the author's fee settlement is left out (meta.fast.left_out)
+pallets/subtensor/src/subnets/gamma.rs gamma_emission_price_limits 87c6a4bf9b27 src/ff.rs FastRun::gamma: left out, the sale floor and the purchase ceiling (meta.fast.left_out)
+pallets/subtensor/src/subnets/gamma.rs ensure_gamma_mintable 15fdfdc675fe src/ff.rs FastRun::gamma: left out, the settings under which a share is not converted
+pallets/subtensor/src/subnets/gamma.rs gamma_for_alpha f04189dfcd7f src/ff.rs FastRun::gamma: left out, a TAO price in dollars that is too old and an amount that is too small stop a conversion
+pallets/subtensor/src/subnets/tao_usd_price.rs tao_usd_price_at a620be61e837 src/sim.rs price_at: the TAO price in dollars that a gamma conversion takes [exact engine]
+pallets/subtensor/src/subnets/tao_usd_price.rs do_feed_tao_usd_price 8c13d9b70999 src/sim.rs feed_transition: how that price follows its feed [exact engine]
+pallets/subtensor/src/staking/stake_utils.rs update_moving_price_with_spot 960f48def6e6 src/ff.rs FastRun::move_prices: the moving price in closed form
+pallets/subtensor/src/staking/stake_utils.rs moving_price_step_with c253abfefe5e src/ff.rs FastRun::move_prices: the weight of one block's price, from the subnet's age and halving time
+pallets/subtensor/src/staking/stake_utils.rs update_fast_moving_price_with_spot 695d40f24961 src/ff.rs FastRun::move_fast_prices: the fast moving price in closed form
+pallets/subtensor/src/staking/stake_utils.rs fast_moving_price_weight ce6de234b4f7 src/ff.rs FastRun::move_fast_prices: the fast moving price's weight
+pallets/subtensor/src/staking/stake_utils.rs get_alpha_issuance b32231f850ab src/ff.rs root_part_behind: root's part at an earlier issuance, read by lowering SubnetAlphaOut for a moment [exact engine]
+pallets/subtensor/src/staking/remove_stake.rs do_remove_stake 12e5c763cecd src/sim.rs miner_sell, held by a test against it: a miner's sale pays the fee and takes any price
+pallets/subtensor/src/staking/stake_utils.rs unstake_from_subnet_with_flush_work_and_prepared 1a0f97d65705 src/sim.rs miner_sell, called by both engines and held by a test against the chain's own remove_stake: one swap with the fee, the TAO paid out, its outflow
+pallets/subtensor/src/staking/stake_utils.rs settle_alpha_fee_to_author 13757c204f8e src/sim.rs miner_sell, held by the same test: the author's part of the fee, sold and paid, or burned when the block has no author, as in the fast engine
+pallets/subtensor/src/staking/remove_stake.rs dissolution_counts_pool_alpha cd220a18d8d5 tools/loop/legacy.py site_metrics: liq_price, whether the pool's own alpha takes part in a dissolution
+pallets/subtensor/src/staking/remove_stake.rs destroy_alpha_in_out_stakes_get_total_alpha_value 92b509b85406 tools/loop/legacy.py site_metrics: liq_price, the alpha that shares the TAO of a dissolved subnet
+pallets/subtensor/src/subnets/emission_weights.rs get_subnet_emission_weights fada1b7fb36b tools/loop/legacy.py own_miner_share: burnpct, a subnet's own split of its emission
+pallets/subtensor/src/subnets/emission_weights.rs default_emission_weights 17b1d249092d tools/loop/legacy.py canonical_weights: the split of a subnet that has set none
+pallets/swap/src/pallet/mod.rs effective_fee_rate 5693e77524ba tools/loop/document.py rows_at_h: fee_rate, a subnet's own or the one for all
+pallets/swap/src/pallet/mod.rs DefaultFeeRate d244427ba02b tools/loop/document.py rows_at_h: the fee for all when root has set none
+pallets/swap/src/pallet/mod.rs DefaultBalancer 61d5122c41c5 tools/loop/document.py rows_at_h: equal weights of a pool's two sides when none are stored
+pallets/swap/src/pallet/impls.rs current_price af727164f967 tools/loop/legacy.py spot: price, from the two reserves and their weights
+pallets/swap/src/pallet/balancer.rs calculate_price 322f49eee4af tools/loop/legacy.py spot: the same, in fixed point
+pallets/swap/src/pallet/impls.rs classify_failure d4911889fd05 src/sim.rs at_drain (and src/ff.rs FastRun::drain): only ReservesTooLow writes a lot off, any other failure keeps it for the next drain [exact engine]
+pallets/swap/src/pallet/impls.rs max_swap_input 8a9e522e3e4a src/sim.rs swap_alpha_chunks: the largest sale in one swap, 1,000 x the alpha reserve [exact engine]
+pallets/swap/src/pallet/impls.rs min_price_inner a6672b7e5359 src/sim.rs swap_alpha_chunks and miner_sell: the lowest price a sale takes [exact engine]
+pallets/subtensor/src/migrations/migrate_reconcile_alpha_accounting.rs live_claims_per_subnet eb59babf92b8 src/terms.rs alpha_outside: the chain's own list of who holds a subnet's alpha outside the pool; every yield divides by what is on stake of it [exact engine]
+pallets/lending/src/hooks.rs alpha_held_per_subnet 9f7b57e89767 src/terms.rs alpha_outside: the alpha that open longs hold [exact engine]
+pallets/lending/src/lib.rs on_initialize 20ad342dd997 src/longs.rs charge: of the pallet's work in a block only the long interest is in a forecast; no position opens, closes or ends (meta.fast.left_out) [exact engine]
+pallets/lending/src/interest.rs step_debt_index 595a433b3995 src/longs.rs charge: a long's rate in one block, long_base_rate_bps up to the cap [exact engine]
+pallets/lending/src/types.rs LongPosition::accrue_to e81af90363c2 src/longs.rs charge: one charge for all longs of a subnet stands for the charge of each [exact engine]
+pallets/lending/src/types.rs LongPosition::rate_bps 5e05c845e371 src/longs.rs charge: one rate for all of them, equal while the lowest rate and the cap are [exact engine]
+pallets/lending/src/positions.rs burn_short_interest 99ca49e6a147 src/longs.rs charge: left out, for the interest of a short trades in no pool [exact engine]
+pallets/lending/src/longs.rs settle_long_interest b558c6150387 src/longs.rs charge: the interest since the last charge, and the collateral that pays it [exact engine]
+pallets/lending/src/longs.rs sell_and_burn fa9b8eda22c5 src/longs.rs charge: the sale, the credited flow's outflow, the unsold rest into the pool, the burn [exact engine]

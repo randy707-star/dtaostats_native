@@ -42,6 +42,7 @@ for _p in (LOOP_DIR, os.path.join(REPO, "tools", "verify")):
 import compare  # noqa: E402
 import config  # noqa: E402
 import document  # noqa: E402
+import engines  # noqa: E402
 import fake_node  # noqa: E402
 import forecast  # noqa: E402
 import gamma  # noqa: E402
@@ -1882,7 +1883,6 @@ def capture_log():
     return capture
 
 
-SPEC_FIX = loop.SPEC_FIX  # one text for every node spec
 
 
 
@@ -1980,7 +1980,8 @@ class SpecChange(unittest.TestCase):
     runs the step and the simulation with NATIVE_NODE_SPEC set to the node's spec."""
 
     def mismatch(self, node, build, since, seen=True):
-        return {"node_spec": node, "build_spec": build, "since_block": since, "change_seen": seen, "fix": SPEC_FIX}
+        return {"node_spec": node, "build_spec": build, "since_block": since, "change_seen": seen,
+                "fix": loop.spec_fix(node, build)}
 
     def test_the_test_chain_changes_its_spec_as_the_real_one_does(self):
         seed = golden_seed("golden2")
@@ -2017,11 +2018,11 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(h.capture.lines("WARN"), [])
         self.assertEqual(h.capture.lines("ERROR"), [
             f"SPEC_MISMATCH: node spec {other}, build spec {ours} (since block {B + 2}); output continues with the "
-            f"spec {ours} rules; fix: {SPEC_FIX}"])
+            f"spec {ours} rules; fix: tools/upgrade.sh {other}, in the folder of docker-compose.yml"])
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 1)
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
-        self.assertIn(f"; the node runs runtime spec {other}, since block {B + 2}; this build has spec {ours}: ", line)
+        self.assertIn(f"; the node runs runtime spec {other}, since block {B + 2}; this build has spec {ours}; fix: tools/upgrade.sh {other},", line)
         # the same spec on: no second warning, the flag stays, since the first block
         h.at(3)
         self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2))
@@ -2083,7 +2084,7 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, other - 1, B, seen=False))
         code, line = health.check(h.out)
         self.assertEqual(code, 0)  # the block of the change is not known: the service was not there
-        self.assertIn(f"; the node runs runtime spec {other}, first seen at block {B}; this build has spec {other - 1}: ", line)
+        self.assertIn(f"; the node runs runtime spec {other}, first seen at block {B}; this build has spec {other - 1}; fix: ", line)
         self.assertEqual(len(h.capture.lines("ERROR", f"(first seen at block {B})")), 1)
         self.assertEqual(h.bin_calls().count("step"), 1)
 
@@ -2927,15 +2928,14 @@ class SetupFaults(unittest.TestCase):
         flags = []
         for theirs, block in ((498, 10), (498, 11), (499, 12)):
             h.loop._check_spec({"block": block, "spec_version": theirs}, flags)
-        # the fix text, the same for every node spec
-        fix = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
-        self.assertEqual(loop.SPEC_FIX, fix)
+        fix = "tools/upgrade.sh {n}, in the folder of docker-compose.yml"
         line = ("SPEC_MISMATCH: node spec {n}, build spec 497 ({s} block {b}); output continues with the spec 497 "
                 "rules; fix: " + fix)
         self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, s="first seen at", b=10),
                                                     line.format(n=499, s="since", b=12)])
         self.assertEqual(h.loop._mismatch_meta(), {"node_spec": 499, "build_spec": 497, "since_block": 12,
-                                                   "change_seen": True, "fix": fix})
+                                                   "change_seen": True, "fix": fix.format(n=499)})
+        self.assertTrue(loop.spec_fix(496, 497).startswith("none needed: this build is ahead"))
         h.loop._check_spec({"block": 13, "spec_version": 497}, flags)
         self.assertEqual(flags, ["spec_mismatch"] * 3)
         self.assertEqual((h.capture.lines("WARN"), len(h.capture.lines("INFO", "again, this build's"))), ([], 1))
@@ -4843,6 +4843,111 @@ class ForecastSideBySide(unittest.TestCase):
             self.assertEqual(forecast.usable_cores(none), 1)
 
 
+class Engines(unittest.TestCase):
+    """engines.py, the fast forecast against the exact one: what counts as a difference, and one whole call of it."""
+
+    HORIZONS = [7200, 50400, 201600]
+
+    @staticmethod
+    def numbers(moved=()):
+        """The published numbers of 9 subnets; moved: (netuids, scenario, horizon key, key of the cell, by how much)."""
+        cell = {"alpha_yield_pct": 1.0, "net_yield_pct": None, "price_drop_pct": -2.0}
+        out = {n: {s: {h: dict(cell) for h in ("d1", "w1", "w4")} for s in ("miners_hold", "miners_sell")} for n in range(1, 10)}
+        for netuids, scenario, h, key, by in moved:
+            for n in netuids:
+                out[n][scenario][h][key] = None if by is None else out[n][scenario][h][key] + by
+        return out
+
+    def test_what_counts_as_a_difference(self):
+        for h, moved, far, differ in ((7200, (), [], False),
+                                      (50400, ([4], "miners_sell", "w1", "price_drop_pct", 0.09), [], False),
+                                      (50400, ([4], "miners_sell", "w1", "price_drop_pct", 0.2), ["SN4"], True),
+                                      (201600, ([4], "miners_sell", "w1", "price_drop_pct", 0.2), [], False),  # another horizon
+                                      (7200, ([4], "miners_hold", "d1", "alpha_yield_pct", None), ["SN4"], True),  # only one has it
+                                      (201600, (range(1, 10), "miners_hold", "w4", "alpha_yield_pct", 0.03), [], True)):  # each a little
+            with self.subTest(moved=moved):
+                lines, found = engines.row(h, engines.distances(self.numbers([moved] if moved else []), self.numbers(), h))
+                self.assertEqual((" ".join(lines[1:]).split()[::2], found), (far, differ))
+                self.assertTrue(lines[0].endswith(f"{len(far)} of 9 subnets: {'they differ' if differ else 'the same'}"), lines[0])
+
+    def call(self, *args, moved=(), reads=("SubtensorModule.Keys",), reads_exit=0, env=None, **kw):
+        """engines.main with the given results of the two engines: (exit code, the output, [(step, state file)] it ran)."""
+        ran, out = [], io.StringIO()
+
+        def run(cfg, step, seed, folder, horizons, at_horizon=None):
+            ran.append((step, seed))
+            for h in horizons[:-1] if step == "1" else ():  # the last one comes with the end of the run
+                at_horizon(h)
+            return True
+
+        def numbers(folder, horizons, upto=None):
+            return self.numbers() if os.path.basename(folder) == "exact" else self.numbers(moved)
+
+        def start_reads(cfg, seed, folder):
+            os.mkdir(folder)
+            with open(os.path.join(folder, "reads.txt"), "w") as f:
+                f.writelines(f"ITEM {name} reads=1 distinct_keys=1\nRANGE {name} blocks=1..2 reads=1\n" for name in reads)
+            with open(os.path.join(folder, "stderr.log"), "w") as e:
+                return subprocess.Popen(["sh", "-c", f"echo no such state >&2; exit {reads_exit}"], stderr=e)
+
+        set_env(self, NATIVE_NODE_SPEC="")
+        with mock.patch.multiple(engines, run=run, numbers=numbers, start_reads=start_reads), contextlib.redirect_stdout(out):
+            code = engines.main(["--out", os.path.join(self.dir, "out"), *args], env or {}, **kw)
+        return code, out.getvalue(), ran
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="engines-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.seed = os.path.join(self.dir, "seed.json")
+        with open(self.seed, "w") as f:
+            json.dump({"block": 7, "spec_version": 602}, f)
+
+    def test_both_run_on_one_state_and_the_table_names_who_differs(self):
+        moved = [([4], "miners_sell", "w4", "price_drop_pct", 1.5)]
+        code, out, ran = self.call("--seed", self.seed, "--days", "28", moved=moved, env={"FORECAST_STEP": "60:7200,1800"})
+        self.assertEqual((code, ran), (3, [("60:7200,1800", self.seed), ("1", self.seed)]))
+        self.assertEqual(os.environ["NATIVE_NODE_SPEC"], "602")  # the state may be older than the build's rules
+        self.assertEqual([ln.split()[0] for ln in out.splitlines()[2:]], ["1", "1", "4", "SN4"])
+        with open(os.path.join(self.dir, "out", "engines.csv")) as f:
+            self.assertEqual(f.read().splitlines()[:5], ["netuid,1 day,1 week,4 weeks"] + [
+                f"{n},0.000000,0.000000,{1.5 if n == 4 else 0:.6f}" for n in (1, 2, 3, 4)])
+        self.assertEqual(self.call("--seed", self.seed)[0], 1)  # the folder is there already: nothing runs over it
+
+    def test_it_ends_at_the_first_horizon_where_they_differ(self):
+        code, out, _ = self.call("--seed", self.seed, "--days", "28", moved=[(range(1, 10), "miners_hold", "d1", "price_drop_pct", 0.7)])
+        self.assertEqual(code, 3)
+        self.assertRegex(out, r"(?s)  1 day .* 9 of 9 subnets: they differ\n    SN1 0\.7000  SN2 .*\n    SN7 0\.7000  SN8 0\.7000  SN9 0\.7000\n$")
+        with open(os.path.join(self.dir, "out", "engines.csv")) as f:
+            self.assertEqual(f.readline(), "netuid,1 day\n")
+
+    def test_a_storage_item_that_the_state_lacks_and_the_list_does_not_name_is_to_read(self):
+        code, out, _ = self.call("--seed", self.seed, reads=("SubtensorModule.Keys", "SubtensorModule.NetworksAdded", "Swap.New", "SubtensorModule.NewRule"))
+        self.assertEqual(code, 0)
+        self.assertRegex(out.splitlines()[-1], r"^to read: .* does not hold: SubtensorModule\.NewRule, Swap\.New; ")
+        self.dir = os.path.join(self.dir, "2")
+        os.mkdir(self.dir)
+        code, out, _ = self.call("--seed", self.seed, reads_exit=3)
+        self.assertEqual((code, out.splitlines()[-1]), (1, "engines: the run that logs the reads failed: no such state"))
+
+    def test_a_service_on_the_exact_engine_is_measured_with_the_default_steps(self):
+        code, _, ran = self.call("--seed", self.seed, env={"FORECAST_STEP": "1"})
+        self.assertEqual((code, [step for step, _ in ran]), (0, [config.DEFAULTS["FORECAST_STEP"], "1"]))
+
+    def test_without_a_file_the_state_is_the_nodes_newest_block(self):
+        node = fake_node.FakeNode(fake_node.chain_from_seed(golden_seed("golden602b"), 2), head=1)
+        code, out, ran = self.call(transport=fake_node.InProcessTransport(node))
+        self.assertEqual(code, 0, out)
+        state = read_json(ran[0][1])
+        self.assertEqual((state["block"], state["spec_version"]), (GOLDEN602["golden602b"] + 1, 602))
+        self.assertGreater(len(state["kv"]), 9000)
+        self.dir = os.path.join(self.dir, "2")
+        os.mkdir(self.dir)
+        code, out, ran = self.call(env={"NODE_URL": "127.0.0.1:1"})
+        self.assertEqual((code, ran), (1, []))
+        self.assertIn("engines: no state to start from: ", out)
+
+
 class Comparison(unittest.TestCase):
     """compare.py, one block counted once more by two rules of the site's file: it writes only into a new folder that is
     named, and no result made by those rules gets into a file of the service."""
@@ -5216,3 +5321,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 0, out)
         self.assertIn(" INFO stopped by a signal after block ", out)
         self.assertEqual([n for n in os.listdir(os.path.join(self.dir, "out")) if n.startswith(".tmp-")], [])
+
+
+def load_tests(loader, tests, pattern):
+    """All tests, or with LOOP_TEST_HALF=1 or 2 every other one: tests/run.sh runs the two halves at the same time."""
+    half = os.environ.get("LOOP_TEST_HALF")
+    each = [t for case in tests for t in case]
+    return unittest.TestSuite(each[int(half) - 1::2] if half else each)

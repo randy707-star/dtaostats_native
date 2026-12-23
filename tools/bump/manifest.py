@@ -17,9 +17,10 @@ the new revision; every other line, comment and section stays as it is.
    FORK_PIN_DROPPED line). A fork that our graph reaches with no line of ours stays a person's
    edit: after the lock step, forkcheck names it.
 2. The [patch] tables, from the marker comment line to the end of the file. They follow
-   subtensor's own [patch] tables, with two changes:
+   subtensor's own [patch] tables, with three changes:
    - an entry that points at a path inside subtensor's repo (its vendor/ crates) points at
      subtensor's repo by git at the new revision instead (cargo finds the crate by name there);
+   - an entry of ours, with a path in our own vendor/, stays, after subtensor's of the same table;
    - an entry our crate graph does not use is left out. Which entries are unused comes from a
      trial: a Cargo.toml with every entry, resolved by cargo against subtensor's Cargo.lock,
      records the unused ones as [[patch.unused]] in the lock it writes.
@@ -221,13 +222,15 @@ def subtensor_url(ours):
     return spec["git"]
 
 
-def plan_deps(ours, up, sha):
-    """-> {name: (url, pin kind, pin value)} for every git dependency, and note lines."""
+def plan_deps(ours, up, lock, sha):
+    """-> {name: (url, pin kind, pin value)} for every git dependency, and note lines. A crate of subtensor's repo is one
+    of its [workspace.dependencies] with a path, or a package of its Cargo.lock that names no source (a vendored crate)."""
     st_url = subtensor_url(ours)
     ws = up.get("workspace", {}).get("dependencies", {})
     by_pkg = {}
     for k, v in ws.items():
         by_pkg.setdefault(v.get("package", k) if isinstance(v, dict) else k, k)
+    own = {p["name"] for p in lock.get("package", []) if "source" not in p}
     new, follow, notes, deferred = {}, {}, [], []
     for table, deps in dep_tables(ours):
         for name, spec in deps.items():
@@ -243,8 +246,8 @@ def plan_deps(ours, up, sha):
                 continue
             old = (spec["git"], *pin_of(spec))
             if norm_url(spec["git"]) == norm_url(st_url):
-                if not isinstance(u, dict) or "path" not in u:
-                    raise Refuse(f"our dependency {name} is not a crate of subtensor's workspace at "
+                if not (isinstance(u, dict) and "path" in u) and pkg not in own:
+                    raise Refuse(f"our dependency {name} is not a crate of subtensor's repository at "
                                  f"{sha[:12]}: it was renamed or removed; find its new name")
                 new[name] = (spec["git"], "rev", sha)
             elif isinstance(u, dict) and "git" in u:
@@ -410,12 +413,12 @@ def upstream_patches(up, st_url, sha, vendor):
     return out
 
 
-def render_patches(tables, comments, sha, keep):
+def render_patches(tables, comments, sha, keep, own):
     lines = [f"# ---- subtensor/Cargo.toml (rev {sha[:8]}) [patch] entries that our graph uses ----"]
     first = True
-    for table, rows in tables:
+    for table, rows in tables + [(t, []) for t in own if t not in dict(tables)]:
         rows = [r for r in rows if keep(table, r)]
-        if not rows:
+        if not rows and table not in own:
             continue
         if not first:
             lines.append("")
@@ -427,6 +430,7 @@ def render_patches(tables, comments, sha, keep):
         lines += cmt
         lines.append(f"[patch.{toml_key(table)}]")
         lines += [entry_line(r[0], r[1]) for r in rows]
+        lines += [f"{entry_line(k, s)}  # ours: {s['path']}/VENDORED.md" for k, s in own.get(table, [])]
     return "\n".join(lines) + "\n"
 
 
@@ -442,12 +446,16 @@ def build(a, mode):
     up = load_toml(a.upstream)
     if not re.fullmatch(r"[0-9a-f]{40}", a.sha):
         raise Refuse("the subtensor revision must be a full 40-hex commit id")
-    st_url, new, notes = plan_deps(ours, up, a.sha)
-    forks = lock_forks(load_toml(a.upstream_lock))
+    lock = load_toml(a.upstream_lock)
+    st_url, new, notes = plan_deps(ours, up, lock, a.sha)
+    forks = lock_forks(lock)
     head, tail = split_marker(text)
     head, pins, dropped = rewrite_deps(head, ours, new, st_url, forks)
     tables = upstream_patches(up, st_url, a.sha, a.vendor)
     comments = old_comments(tail)
+    # The only paths in our tables: subtensor's own path entries were written with its git source.
+    own = {t: [(k, s) for k, s in entries.items() if "path" in s] for t, entries in tomllib.loads("\n".join(tail)).get("patch", {}).items()}
+    own = {t: entries for t, entries in own.items() if entries}
     if mode == "trial":
         keep = lambda table, r: True  # noqa: E731
     else:
@@ -457,7 +465,7 @@ def build(a, mode):
             pkg = r[1].get("package", r[0])
             return not any(n == pkg and s.split("#", 1)[0] == r[2] and (r[3] is None or v == r[3])
                            for n, v, s in unused)
-    out = head + render_patches(tables, comments, a.sha, keep)
+    out = head + render_patches(tables, comments, a.sha, keep, own)
     tomllib.loads(out)
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(out)

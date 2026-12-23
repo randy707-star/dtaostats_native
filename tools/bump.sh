@@ -74,7 +74,10 @@
 #                     Empty (BUMP_LOCK=): no lock. A bump that already runs under the lock
 #                     (flock <lock file> tools/bump.sh ...) finds the open file it inherited and
 #                     does not wait for the lock a second time.
-#   BUMP_CPUS, BUMP_MEM, BUMP_TIMEOUT   container limits (default 4 cores, 16g, 3600 s)
+#   BUMP_CPUS, BUMP_MEM, BUMP_TIMEOUT   container limits (default 4 cores, or all when there are fewer; 16g; 3600 s)
+#   BUMP_UNTIL=d or e   end after that step, with the new Cargo.toml and Cargo.lock in place
+#   BUMP_CHANGED=go-on  name the functions of the mirrored code that changed, and go on. Only for a caller that then
+#                     measures the fast engine against the exact one, as tools/upgrade.sh does.
 #   BUMP_DOCKER       the docker command (default docker; the tests put a stand-in here)
 # Work files go to target/bump/<sha12>/ (ignored by git). The Cargo.toml and Cargo.lock from
 # before the bump are kept there in before/. A later run to the same commit never overwrites
@@ -102,7 +105,7 @@ elif [ -f "$HOME/coldev/.heavy.lock" ]; then
 else
   LOCKF=""
 fi
-CPUS=${BUMP_CPUS:-4}
+CPUS=$(nproc); CPUS=${BUMP_CPUS:-$((CPUS < 4 ? CPUS : 4))}
 MEM=${BUMP_MEM:-16g}
 TIMEOUT=${BUMP_TIMEOUT:-3600}
 DOCKER=${BUMP_DOCKER:-docker}
@@ -159,6 +162,12 @@ trap 'stop "its output has no reader any more (the command reading it quit)"' PI
 # Python with no network where the kernel allows it (a new network namespace with no route).
 if unshare -rn true 2>/dev/null; then NONET="unshare -rn"; else NONET=""; fi
 py() { $NONET python3 -I -B "$@"; }
+# manifest.py reads TOML with Python's own tomllib, which is there from 3.11 on. A host with an older Python runs it in
+# the pinned image.
+manifest() {
+  if python3 -I -c 'import tomllib' 2> /dev/null; then py "$HERE/manifest.py" "$@"
+  else "$DOCKER" run --rm --network none --user "$IDS" -v "$ROOT:$ROOT" -w "$ROOT" "$IMAGE" python3 -I -B "$HERE/manifest.py" "$@"; fi
+}
 # Reads of subtensor's clone never fetch a missing object.
 sgit() { GIT_NO_LAZY_FETCH=1 $SGIT_NONET git -C "$SRC" "$@"; }
 SGIT_NONET=""; [ "$OFFLINE" = 1 ] && SGIT_NONET=$NONET
@@ -218,8 +227,7 @@ fi
 # the lock when there is one.
 container() {
   local tag=$1 dir=$2 rc; shift 2
-  # no --rm (no removal of any kind); each container keeps its unique name and can be removed by a person.
-  local args=(run --name "coldev-p3-bump-$tag-$$" --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM"
+  local args=(run --rm --name "coldev-p3-bump-$tag-$$" --cpus "$CPUS" --memory "$MEM" --memory-swap "$MEM"
     --user "$IDS" -e HOME=/tmp -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/work/target
     -e "CARGO_BUILD_JOBS=${CPUS%.*}" -e SKIP_WASM_BUILD=1)
   if [ "$OFFLINE" = 1 ]; then
@@ -255,6 +263,14 @@ OLD=$(sed -n 's/^node-subtensor-runtime = {.*rev = "\([0-9a-f]*\)".*/\1/p' Cargo
 [ -n "$NAME" ] && [ -n "$ST_URL" ] && [ -n "$OLD" ] \
   || { echo "BUMP STOP at step a: Cargo.toml has no package name or no node-subtensor-runtime git rev"; exit 1; }
 
+# until_here: BUMP_UNTIL names the step that just ended: end here, with the new Cargo.toml and Cargo.lock in place.
+until_here() {
+  [ "${BUMP_UNTIL:-}" = "$STEP" ] || return 0
+  trap '' PIPE
+  say "BUMP_UNTIL $STEP: stopped by request; commit $SHA spec_version $NEW_SPEC work $WD; Cargo.toml $(sha12 Cargo.toml), Cargo.lock $(sha12 Cargo.lock); seconds$SECS total=$(( $(date -u +%s) - T_START ))"
+  exit 0
+}
+
 # ---- a: subtensor's files at the new commit --------------------------------------------------
 if [ -n "$TAGN" ]; then
   # B3 D2: spec N = subtensor's official tag vN. An annotated tag names its commit on its ^{} line.
@@ -280,9 +296,9 @@ else
 fi
 WD=$ROOT/target/bump/${SHA:0:12}
 # before/ is never overwritten: an earlier run's copies are kept when they equal our files now.
-if [ -d "$WD/before" ]; then
+if [ -d "$WD/before" ] && [ "$OLD" != "$SHA" ]; then
   cmp -s "$WD/before/Cargo.toml" Cargo.toml && cmp -s "$WD/before/Cargo.lock" Cargo.lock \
-    || stop "$WD/before/ holds the Cargo.toml and Cargo.lock from an earlier bump to this commit, and ours differ from them. After a bump to this commit that finished, that is expected and nothing is left to do (remove $WD to run it again). Otherwise copy those files back, or remove $WD, then run again; before/ is never overwritten"
+    || stop "$WD/before/ holds the Cargo.toml and Cargo.lock from an earlier bump to this commit, and ours differ from them: they changed since. Copy those files back, or remove $WD, then run again; before/ is never overwritten"
   echo "BUMP NOTE kept $WD/before/ from an earlier run (it equals our Cargo.toml and Cargo.lock)"
 fi
 # No rm here (never one on a target that is a variable). Everything in the work folder except before/ and
@@ -292,7 +308,7 @@ fi
 ASIDE=""
 for x in "$WD"/*; do
   [ -e "$x" ] || continue
-  case $x in "$WD/before" | "$WD"/earlier-*) continue ;; esac
+  case $x in "$WD"/earlier-*) continue ;; "$WD/before") [ "$OLD" = "$SHA" ] || continue ;; esac
   if [ -z "$ASIDE" ]; then
     ASIDE="$WD/earlier-$(date -u +%Y%m%dT%H%M%SZ)-$$"
     mkdir "$ASIDE" || stop "cannot make $ASIDE"
@@ -312,13 +328,13 @@ if [ -z "$SRC" ]; then
 fi
 sgit show "$SHA:Cargo.toml" > "$WD/subtensor-Cargo.toml" || stop "cannot read Cargo.toml at $SHA from $SRC"
 sgit show "$SHA:Cargo.lock" > "$WD/subtensor-Cargo.lock" || stop "cannot read Cargo.lock at $SHA from $SRC"
-py "$HERE/manifest.py" vendor-paths --upstream "$WD/subtensor-Cargo.toml" > "$WD/vendor-paths.log" 2>&1 \
-  || stop "cannot list the vendored patch crates of subtensor's Cargo.toml: $(last "$WD/vendor-paths.log")"
+manifest vendor-paths --upstream "$WD/subtensor-Cargo.toml" > "$WD/vendor-paths.log" 2> "$WD/vendor-paths.err" \
+  || stop "cannot list the vendored patch crates of subtensor's Cargo.toml: $(cat "$WD/vendor-paths.err" "$WD/vendor-paths.log" | tail -n 1)"
 while IFS= read -r p; do
   mkdir -p "$WD/vendor/$p" && sgit show "$SHA:$p/Cargo.toml" > "$WD/vendor/$p/Cargo.toml" \
     || stop "cannot read $p/Cargo.toml at $SHA from $SRC"
 done < "$WD/vendor-paths.log"
-TREE_PATHS="pallets/subtensor/src pallets/swap/src pallets/alpha-assets/src pallets/shield/src runtime/src/lib.rs"
+TREE_PATHS="pallets/subtensor/src pallets/swap/src pallets/alpha-assets/src pallets/shield/src pallets/lending/src runtime/src/lib.rs"
 # shellcheck disable=SC2086
 sgit archive "$SHA" $TREE_PATHS | tar -x -C "$WD/tree" || stop "cannot read $TREE_PATHS at $SHA from $SRC"
 NEW_SPEC=$(sed -n 's/^[[:space:]]*spec_version:[[:space:]]*\([0-9_]*\),.*/\1/p' "$WD/tree/runtime/src/lib.rs" | head -n 1 | tr -d _)
@@ -357,7 +373,8 @@ done_step "subtensor ${SHA:0:12}: Cargo.toml $(sha12 "$WD/subtensor-Cargo.toml")
 
 # ---- b: storage decls, before any file of ours changes -------------------------------------------
 STEP=b
-DECLS_FILES=$(ls tests/fixtures/*/decls.txt tests/fixtures/*/decls-counters.txt tools/fixture/seed-items.txt tools/fixture/counter-items.txt 2>/dev/null)
+DECLS_FILES=$(ls tools/loop/decls.txt tools/loop/decls-counters.txt tests/fixtures/*/decls.txt tests/fixtures/*/decls-counters.txt \
+  tools/fixture/seed-items.txt tools/fixture/counter-items.txt 2>/dev/null)
 [ -n "$DECLS_FILES" ] || stop "no decls or items files found"
 # shellcheck disable=SC2086
 py "$HERE/decls.py" --tree "$WD/tree" --out-dir "$WD/decls" $DECLS_FILES > "$WD/decls.log" 2>&1
@@ -390,14 +407,15 @@ case $rc in
        && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] \
        || stop "the mirrored-code check gave exit 0 but its summary is not every function the same: $MIRROR_SUMMARY" ;;
   1) [ -n "$MIRROR_SUMMARY" ] || stop "the mirrored-code check failed before its result (exit 1): $(last "$WD/mirror.log")"
-     stop "a subtensor function that our code rebuilds changed or is gone (lines above); read it against the new release, change our code to match, then its sha12 in tools/bump/mirror.txt, before this release is used" ;;
+     [ "${BUMP_CHANGED:-}" = go-on ] \
+       || stop "a subtensor function that our code rebuilds changed or is gone (lines above); read it against the new release, change our code to match, then run tools/bump/mirror.py accept --tree $WD/tree, before this release is used" ;;
   *) stop "the mirrored-code check could not finish (exit $rc): it could not read the list or a source, or its reader met a source shape it does not know; check the functions in tools/bump/mirror.txt by hand: $(last "$WD/mirror.log")" ;;
 esac
 done_step "${DECLS_SUMMARY#DECLS_SUMMARY }; re-derived files byte-equal to ours: $DECLS_EQUAL of $DECLS_N (in $WD/decls); mirrored functions: ${MIRROR_SUMMARY#MIRROR_SUMMARY }"
 
 # ---- c: our Cargo.toml -------------------------------------------------------------------------
 STEP=c
-py "$HERE/manifest.py" trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
+manifest trial --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
   --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --out "$WD/trial/Cargo.toml" > "$WD/trial-manifest.log" 2>&1 || stop "the trial manifest could not be written: $(last "$WD/trial-manifest.log")"
 printf 'fn main() {}\n' > "$WD/trial/src/main.rs"
@@ -410,7 +428,7 @@ cp "$WD/subtensor-Cargo.lock" "$WD/trial/Cargo.lock"
 container trial "target/bump/${SHA:0:12}/trial" cargo fetch > "$WD/trial-fetch.log" 2>&1 \
   || stop "the trial resolve failed, see $WD/trial-fetch.log: $(why "$WD/trial-fetch.log" 'error')"
 WAITS="$WAITS c=$(waited "$WD/trial-fetch.log")"
-py "$HERE/manifest.py" final --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
+manifest final --ours Cargo.toml --upstream "$WD/subtensor-Cargo.toml" \
   --upstream-lock "$WD/subtensor-Cargo.lock" --sha "$SHA" \
   --vendor "$WD/vendor" --unused-from "$WD/trial/Cargo.lock" --out "$WD/Cargo.toml.new" > "$WD/manifest.log" 2>&1 \
   || stop "the new Cargo.toml could not be written: $(last "$WD/manifest.log")"
@@ -426,23 +444,25 @@ cp "$WD/subtensor-Cargo.lock" Cargo.lock || stop "cannot write Cargo.lock"
 container lock . cargo fetch > "$WD/lock-fetch.log" 2>&1 \
   || stop "cargo could not resolve the new manifest, see $WD/lock-fetch.log: $(why "$WD/lock-fetch.log" 'error')"
 WAITS="$WAITS d=$(waited "$WD/lock-fetch.log")"
-py "$HERE/manifest.py" unused Cargo.lock > "$WD/lock-unused.log" 2>&1 \
+manifest unused Cargo.lock > "$WD/lock-unused.log" 2>&1 \
   || stop "the new Cargo.lock still lists unused patch entries: $(grep -c '^UNUSED ' "$WD/lock-unused.log") (see $WD/lock-unused.log)"
 # The fork pin: each package that depends on one of subtensor's "-subtensor" forks in subtensor's
 # Cargo.lock must depend on that fork version in ours too; a miss (cargo took another version of the name) stops
 # here with one "ERROR STOP BUMP_FORK_PIN <name>: ..." line per name, before any build.
-py "$HERE/manifest.py" forkcheck --upstream-lock "$WD/subtensor-Cargo.lock" Cargo.lock > "$WD/forkcheck.log" 2>&1; frc=$?
+manifest forkcheck --upstream-lock "$WD/subtensor-Cargo.lock" Cargo.lock > "$WD/forkcheck.log" 2>&1; frc=$?
 if [ "$frc" != 0 ]; then
   grep -E '^(FORKCHECK MISS|ERROR STOP BUMP_FORK_PIN) ' "$WD/forkcheck.log"
   [ "$frc" = 1 ] || stop "the fork check could not finish (exit $frc): $(last "$WD/forkcheck.log")"
   stop "cargo took another version than subtensor's fork of: $(grep '^ERROR STOP BUMP_FORK_PIN ' "$WD/forkcheck.log" | cut -d' ' -f4 | tr -d ':' | tr '\n' ' ' | sed 's/ $//') (see $WD/forkcheck.log)"
 fi
 FORKCHECK=$(head -n 1 "$WD/forkcheck.log")
-py "$HERE/manifest.py" lockdiff "$WD/before/Cargo.lock" Cargo.lock > "$WD/lockdiff.log" 2>&1 \
+manifest lockdiff "$WD/before/Cargo.lock" Cargo.lock > "$WD/lockdiff.log" 2>&1 \
   || stop "cannot compare the old and new Cargo.lock: $(last "$WD/lockdiff.log")"
 LOCKDIFF=$(head -n 1 "$WD/lockdiff.log")
 cat "$WD/lockdiff.log"
 done_step "Cargo.lock $(sha12 "$WD/before/Cargo.lock") -> $(sha12 Cargo.lock) ($LOCKDIFF; $FORKCHECK; $(waited "$WD/lock-fetch.log"))"
+
+until_here
 
 # ---- e: build ------------------------------------------------------------------------------------
 STEP=e
@@ -472,13 +492,7 @@ else
 fi
 echo "VERSION $VERSION"
 done_step "built $NAME ($(waited "$WD/build.log")), binary sha12 $(sha12 "$BIN") ($(grep -m 1 'Finished' "$WD/build.log" | sed 's/^ *//'))"
-# B3 K3 (probe): BUMP_UNTIL=e ends the bump here with the new Cargo.toml / Cargo.lock in place (no restore);
-# the tests (f) and the golden record (g) are left to the gate run.
-if [ "${BUMP_UNTIL:-}" = e ]; then
-  trap '' PIPE
-  say "BUMP_UNTIL e: stopped after the build by request; Cargo.toml $(sha12 Cargo.toml), Cargo.lock $(sha12 Cargo.lock); seconds$SECS total=$(( $(date -u +%s) - T_START ))"
-  exit 0
-fi
+until_here
 
 # ---- f: tests ------------------------------------------------------------------------------------
 STEP=f

@@ -4,10 +4,10 @@ Exit 1 when OUT_DIR/dtaostats.json is missing, is older than MAX_AGE_SECONDS (by
 read as JSON, or has meta.stale true (the node refused requests, or was lost after a block, or the
 binary does not answer); else
 0. A node on another runtime spec than this build is healthy while the files keep coming: the line
-names both specs (meta.native_spec_mismatch). OUT_DIR comes from the environment, with the default of
-config.py. Prints one line: the newest block and its age, the forecast in the file with its age (and that
-root sells its whole payout in it, when its start block had no root payout it can use), the runtime
-whose rules this build runs, and how many subnets the last next-block check found equal.
+names both specs and the fix (meta.native_spec_mismatch). OUT_DIR comes from the environment, with the default of
+config.py. Prints one line: the newest block and its age, the forecast in the file with its age (and
+whether the exact engine made it, and that root sells its whole payout in it, when its start block had no
+root payout it can use), the runtime whose rules this build runs, and how many subnets the last next-block check found equal.
 Run: python3 tools/loop/health.py; in the running container: docker compose exec native status
 """
 import json
@@ -25,8 +25,9 @@ LATEST = "dtaostats.json"
 
 
 def forecast_words(meta):
-    """The forecast part of the line: its start block and age, or that the file carries none; and that root
-    sells its whole payout in it, when what validators keep was not known (simrunner's WARN line)."""
+    """The forecast part of the line: its start block and age, or that the file carries none; the exact engine, when
+    that made it; and that root sells its whole payout in it, when what validators keep was not known (simrunner's
+    WARN line)."""
     left_out = (meta.get("native_null_reasons") or {}).get("meta") or {}
     if meta.get("sim_block") is None:
         return "; no forecast in the file" if "sim_block" in left_out else ""
@@ -34,7 +35,8 @@ def forecast_words(meta):
     whole = (", in which root sells its whole payout: no root payout on record can be used"
              if "validators_keep_pct" in left_out else "")
     when = "this block" if age == 0 else f"block {meta['sim_block']}, {age} block{'' if age == 1 else 's'} old"
-    return f"; forecast from {when}{whole}"
+    by = ", by the exact engine" if (meta.get("forecast") or {}).get("mode") == "exact" else ""
+    return f"; forecast from {when}{by}{whole}"
 
 
 def check(out_dir, now=None):
@@ -59,7 +61,7 @@ def check(out_dir, now=None):
         # "since" only when the service read the block before the change too; else the change may be older
         since = "since" if mismatch.get("change_seen") is True else "first seen at"
         line += (f"; the node runs runtime spec {mismatch.get('node_spec')}, {since} block {mismatch.get('since_block')}; "
-                 f"this build has spec {mismatch.get('build_spec')}: see meta.native_meter")
+                 f"this build has spec {mismatch.get('build_spec')}; fix: {mismatch.get('fix')}")
     elif "spec_version" in meta:
         line += f"; rules of runtime {meta['spec_version']}"
     meter = meta.get("native_meter")

@@ -9,7 +9,7 @@
     hasher changed, lists the items it cannot re-derive as UNCHECKED, and tells an input error
     (exit 2) from a changed item (exit 1);
   - mirror.py hashes each subtensor function that our code rebuilds (tools/bump/mirror.txt) on real
-    v602 bytes (tests/fixtures/mirror-v602): every listed function is the same there; a comment, a
+    subtensor bytes (tests/fixtures/mirror): every listed function is the same there; a comment, a
     blank line or an indent changes no hash, a changed token or a gone function or file is exit 1
     (a new or reordered step in a per-block driver too), a ";" in an array type of a signature is not
     read as no body, and a list or source it cannot read (a bad line, a name found twice, an unclosed
@@ -35,6 +35,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -244,7 +245,7 @@ class ManifestRewrite(unittest.TestCase):
         self.assertIn('[patch."https://github.com/RaoFoundation/polkadot-sdk.git"]', trial)
         self.assertIn("PATCH tables=4 entries=9 kept=9 left_out=0 path_entries_to_git=5", r.stdout)
 
-    def test_final_gives_the_expected_file(self):
+    def final(self):
         write(os.path.join(self.tmp, "trial.lock"), unused_lock([
             ("dup", "1.0.0", f"git+{ST}?rev={NEW}#{NEW}"),
             ("dup", "2.0.0", f"git+{ST}?rev={NEW}#{NEW}"),
@@ -253,6 +254,10 @@ class ManifestRewrite(unittest.TestCase):
         ]))
         r = self.manifest("final", *self.common("final.toml"), "--unused-from", os.path.join(self.tmp, "trial.lock"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r
+
+    def test_final_gives_the_expected_file(self):
+        r = self.final()
         self.assertEqual(self.read("final.toml"), EXPECTED)
         self.assertIn("PATCH tables=4 entries=9 kept=5 left_out=4 path_entries_to_git=5", r.stdout)
         self.assertIn("hex 0.4.3 (subtensor: 0.4)", r.stdout)
@@ -275,8 +280,17 @@ class ManifestRewrite(unittest.TestCase):
         r = self.manifest("trial", *self.common("trial.toml"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("MANIFEST STOP our dependency node-subtensor-runtime is not a crate of subtensor's "
-                      "workspace", r.stdout)
+                      "repository", r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "trial.toml")))
+
+    def test_a_vendored_crate_that_only_subtensors_lock_file_names_is_one_of_its_crates(self):
+        write(os.path.join(self.tmp, "ours.toml"), OURS.replace("hex = ", f'blob = {{ git = "{ST}", rev = "{OLD}" }}\nhex = ', 1))
+        for source, code in ((None, 0), ("registry+https://github.com/rust-lang/crates.io-index", 1)):
+            write(os.path.join(self.tmp, "up.lock"), fork_lock(("blob", "11.0.0", source, [])))
+            r = self.manifest("trial", *self.common("trial.toml"))
+            self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        self.assertIn("our dependency blob is not a crate of subtensor's repository", r.stdout)
+        self.assertIn(f'blob = {{ git = "{ST}", rev = "{NEW}" }}\n', self.read("trial.toml"))
 
     def fork_trial(self, ours, lock):
         """trial on UP_FORK with our manifest `ours` and subtensor's Cargo.lock `lock`: (result, our new
@@ -404,6 +418,19 @@ class ManifestRewrite(unittest.TestCase):
                                    "AttributeError: 'str' object has no attribute 'get'\n")
         self.assertEqual(r.stderr, "")
 
+    def test_a_crate_of_our_own_stays_in_the_table_it_is_in(self):
+        mine = 'wasm-opt = { path = "vendor/wasm-opt" }  # ours: vendor/wasm-opt/VENDORED.md\n'
+        last = '[patch.crates-io]\nw3f-bls = { git = "%s", rev = "%s" }\n' % (ST, OLD)
+        self.assertEqual(OURS.count(last), 1)
+        write(os.path.join(self.tmp, "ours.toml"), OURS.replace(last, last + mine))
+        self.final()
+        zstd = 'zstd-sys = { git = "https://github.com/gztensor/zstd-sys" }\n'
+        self.assertEqual(self.read("final.toml"), EXPECTED.replace(zstd, zstd + mine))
+        # subtensor has no such table any more: ours stays, at the end
+        write(os.path.join(self.tmp, "up.toml"), UPSTREAM.split("[patch.crates-io]")[0])
+        self.final()
+        self.assertTrue(self.read("final.toml").endswith("[patch.crates-io]\n" + mine))
+
     def test_vendor_paths_stay_inside_subtensor_repo(self):
         r = self.manifest("vendor-paths", "--upstream", os.path.join(self.tmp, "up.toml"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -510,7 +537,7 @@ def make_tree(root, hasher):
     write(os.path.join(root, "pallets/subtensor/src/tests/mock.rs"),
           "pub type Foo<T> = StorageValue<_, u64, ValueQuery>;\n")
     write(os.path.join(root, "pallets/shield/src/lib.rs"), SHIELD_RS)
-    for p in ("pallets/swap/src/lib.rs", "pallets/alpha-assets/src/lib.rs"):
+    for p in ("pallets/swap/src/lib.rs", "pallets/alpha-assets/src/lib.rs", "pallets/lending/src/lib.rs"):
         write(os.path.join(root, p), "// no storage read here\n")
 
 
@@ -603,22 +630,8 @@ class DeclsRederive(unittest.TestCase):
                       "pallets/subtensor/src/lib.rs:8", r.stdout)
 
 
-MIRROR_FIX = os.path.join(REPO, "tests", "fixtures", "mirror-v602")
+MIRROR_FIX = os.path.join(REPO, "tests", "fixtures", "mirror")
 MIRROR_LIST = os.path.join(BUMP, "mirror.txt")
-# The nine subtensor files in tests/fixtures/mirror-v602: byte copies at subtensor 2b776f21d01e (tag v602, the
-# commit Cargo.toml pins), each named by the first 12 hex of its git blob id in that commit's tree.
-MIRROR_BLOBS = {
-    "pallets/lending/src/longs.rs": "44305386c3bd",
-    "pallets/subtensor/src/coinbase/block_step.rs": "e8428199d4ba",
-    "pallets/subtensor/src/coinbase/credited_flow.rs": "f4d174f9191c",
-    "pallets/subtensor/src/coinbase/pool_liquidity_tax.rs": "1b640543b793",
-    "pallets/subtensor/src/coinbase/run_coinbase.rs": "2e04b18f2bb9",
-    "pallets/subtensor/src/coinbase/subnet_emissions.rs": "98fab2e08a60",
-    "pallets/subtensor/src/rpc_info/flow_info.rs": "61ea0bad774e",
-    "pallets/subtensor/src/staking/claim_root.rs": "93ec0fc65381",
-    "pallets/subtensor/src/staking/stake_utils.rs": "f7b01bc0a966",
-    "pallets/subtensor/src/subnets/gamma.rs": "380676918c9a",
-}
 MIRROR_READER_RS = r'''
 impl<T: Config> Pallet<T> {
     /// doc { not a brace
@@ -733,11 +746,11 @@ class MirrorReader(unittest.TestCase):
                     self.h("a")
 
 
-class MirrorV602(unittest.TestCase):
-    """tools/bump/mirror.txt on real v602 bytes (tests/fixtures/mirror-v602), and mirror.py check's exits."""
+class Mirror(unittest.TestCase):
+    """tools/bump/mirror.txt on real subtensor bytes (tests/fixtures/mirror), and mirror.py check's exits."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="test-bump-mirror-v602.")
+        self.tmp = tempfile.mkdtemp(prefix="test-bump-mirror.")
         self.tree = os.path.join(self.tmp, "tree")
         shutil.copytree(MIRROR_FIX, self.tree)
 
@@ -750,6 +763,10 @@ class MirrorV602(unittest.TestCase):
 
     def rows(self):
         return [ln.split(None, 3) for ln in read_text(MIRROR_LIST).splitlines() if ln.strip() and not ln.startswith("#")]
+
+    def summary(self, changed=0, gone=0):
+        n = len(self.rows())
+        return f"MIRROR_SUMMARY same {n - changed - gone} changed {changed} gone {gone} of {n}"
 
     def edit(self, path, old, new):
         full = os.path.join(self.tree, path)
@@ -764,25 +781,25 @@ class MirrorV602(unittest.TestCase):
         at = text.index("{", text.index(f"fn {fn}(")) + 1
         write(full, text[:at] + line + text[at:])
 
-    def test_the_fixtures_are_the_v602_bytes_and_the_list_names_only_them(self):
+    def test_the_copies_are_subtensors_bytes_and_the_list_names_only_them(self):
+        blobs = dict(reversed(ln.split()) for ln in read_text(os.path.join(MIRROR_FIX, "blobs.txt")).splitlines())
         found = sorted(os.path.relpath(os.path.join(d, f), MIRROR_FIX).replace(os.sep, "/")
                        for d, _, fs in os.walk(MIRROR_FIX) for f in fs)
-        self.assertEqual(found, sorted(MIRROR_BLOBS))
-        for path, blob in MIRROR_BLOBS.items():
-            self.assertEqual(git_blob12(os.path.join(MIRROR_FIX, path)), blob, path)
-        self.assertEqual(sorted({r[0] for r in self.rows()}), sorted(MIRROR_BLOBS))
+        self.assertEqual(found, ["blobs.txt", *sorted(blobs)])
+        for path, blob in blobs.items():
+            self.assertEqual(git_blob12(os.path.join(MIRROR_FIX, path)), blob[:12], path)
+        self.assertEqual(sorted({r[0] for r in self.rows()}), sorted(blobs))
 
-    def test_every_listed_function_is_the_same_at_v602_and_names_a_function_of_ours(self):
+    def test_every_listed_function_is_the_same_in_the_copies_and_names_a_function_of_ours(self):
         rows = self.rows()
-        self.assertEqual(len(rows), 31)
         r = self.check(MIRROR_FIX)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual(r.stdout.splitlines(), [f"MIRROR SAME {p} {fn} {h}" for p, fn, h, _ in rows]
-                         + ["MIRROR_SUMMARY same 31 changed 0 gone 0 of 31"])
+                         + [f"MIRROR_SUMMARY same {len(rows)} changed 0 gone 0 of {len(rows)}"])
         for _, fn, _, ours in rows:
             src, name = ours.split()[:2]
             name = name.rstrip(":,").rpartition("::")[2]
-            self.assertRegex(read_text(os.path.join(REPO, src)), r"\bfn " + name + r"\b", ours)
+            self.assertRegex(read_text(os.path.join(REPO, src)), r"\b(fn|def) " + name + r"\b", ours)
 
     def test_a_comment_a_blank_line_or_an_indent_in_a_listed_function_changes_no_hash(self):
         rc = "pallets/subtensor/src/coinbase/run_coinbase.rs"
@@ -790,7 +807,7 @@ class MirrorV602(unittest.TestCase):
         full = os.path.join(self.tree, rc)
         write(full, read_text(full).replace("\n    ", "\n      "))
         r = self.check()
-        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, "MIRROR_SUMMARY same 31 changed 0 gone 0 of 31"))
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (0, self.summary()))
 
     def test_a_changed_token_or_a_gone_function_or_file_is_exit_1_and_names_ours(self):
         self.into_body("pallets/subtensor/src/coinbase/run_coinbase.rs", "emit_to_subnets",
@@ -800,13 +817,46 @@ class MirrorV602(unittest.TestCase):
         os.rename(os.path.join(self.tree, "pallets/subtensor/src/subnets/gamma.rs"), os.path.join(self.tmp, "gamma.rs"))
         r = self.check()
         out = r.stdout.splitlines()
-        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 26 changed 1 gone 4 of 31"), r.stdout)
+        gamma = [fn for path, fn, _, _ in self.rows() if path.endswith("/gamma.rs")]
+        self.assertIn("mint_gamma_emission", gamma)
+        self.assertEqual((r.returncode, out[-1]), (1, self.summary(changed=1, gone=1 + len(gamma))), r.stdout)
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/run_coinbase\.rs emit_to_subnets "
-                                   r"390aa22507cc -> [0-9a-f]{12} \(ours: src/ff\.rs FastRun::accrue: ")
+                                   r"[0-9a-f]{12} -> [0-9a-f]{12} \(ours: src/ff\.rs FastRun::accrue: ")
         self.assertIn("MIRROR GONE pallets/subtensor/src/staking/stake_utils.rs fast_moving_price_weight (ours: "
-                      "src/ff.rs FastRun::move_prices: the fast moving price's weight)", out)
+                      "src/ff.rs FastRun::move_fast_prices: the fast moving price's weight)", out)
         self.assertEqual([ln.split()[3] for ln in out if ln.startswith("MIRROR GONE pallets/subtensor/src/subnets/")],
-                         ["allot_gamma_emission", "mint_gamma_emission", "mint_gamma_emission_share"])
+                         gamma)
+
+    def test_a_function_that_subtensor_builds_only_for_its_tests_is_gone(self):
+        """The rule moved into another function and the old name stayed for tests: the chain no longer runs what we list."""
+        su = "pallets/subtensor/src/staking/stake_utils.rs"
+        self.edit(su, "    pub(crate) fn fast_moving_price_weight(", "    #[cfg(test)]\n    // note\n    pub(crate) fn fast_moving_price_weight(")
+        r = self.check()
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1]), (1, self.summary(gone=1)), r.stdout)
+        self.assertIn(f"MIRROR GONE {su} fast_moving_price_weight (ours: ", r.stdout)
+
+    def test_accept_takes_the_sums_and_the_files_of_the_new_tree_and_nothing_when_a_function_is_gone(self):
+        ours = os.path.join(self.tmp, "ours")
+        for d in ("tools/bump", "tests/fixtures/mirror"):
+            shutil.copytree(os.path.join(REPO, d), os.path.join(ours, d))
+        tool, listed = (os.path.join(ours, "tools/bump", n) for n in ("mirror.py", "mirror.txt"))
+        accept = [sys.executable, "-I", "-B", tool, "accept", "--tree", self.tree]
+        gamma = os.path.join(self.tree, "pallets/subtensor/src/subnets/gamma.rs")
+        self.into_body("pallets/subtensor/src/coinbase/run_coinbase.rs", "emit_to_subnets", "\n        let _new = 0;")
+        os.rename(gamma, gamma + ".gone")
+        r = run(accept)
+        self.assertEqual((r.returncode, read_text(listed)), (1, read_text(MIRROR_LIST)), r.stdout)
+        self.assertIn("gamma.rs mint_gamma_emission,", r.stdout)
+        os.rename(gamma + ".gone", gamma)
+        r = run(accept)
+        self.assertEqual((r.returncode, r.stdout), (0, f"MIRROR ACCEPTED {len(self.rows())} functions, 1 of them with a new sum\n"))
+        self.assertEqual(self.check(list_path=listed).returncode, 0)
+        self.assertEqual(sum(a != b for a, b in zip(read_text(listed).splitlines(), read_text(MIRROR_LIST).splitlines())), 1)
+        copies = os.path.join(ours, "tests/fixtures/mirror")
+        for ln in read_text(os.path.join(copies, "blobs.txt")).splitlines():
+            blob, path = ln.split()
+            self.assertEqual(git_blob12(os.path.join(copies, path)), blob[:12])
+            self.assertEqual(read_text(os.path.join(copies, path)), read_text(os.path.join(self.tree, path)))
 
     def test_a_new_or_a_moved_step_in_a_per_block_driver_is_exit_1_and_names_ours(self):
         """src/ff.rs re-creates the order of a block, so a step a release adds to block_step_for,
@@ -821,11 +871,11 @@ class MirrorV602(unittest.TestCase):
                        "\n        Self::a_step_this_release_adds();")
         r = self.check()
         out = r.stdout.splitlines()
-        self.assertEqual((r.returncode, out[-1]), (1, "MIRROR_SUMMARY same 29 changed 2 gone 0 of 31"), r.stdout)
+        self.assertEqual((r.returncode, out[-1]), (1, self.summary(changed=2)), r.stdout)
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/block_step\.rs block_step_for "
                                    r"[0-9a-f]{12} -> [0-9a-f]{12} \(ours: src/ff\.rs FastRun::step: ")
         self.assertRegex(r.stdout, r"MIRROR CHANGED pallets/subtensor/src/coinbase/run_coinbase\.rs "
-                                   r"run_coinbase_for 6f803fa33318 -> [0-9a-f]{12} \(ours: src/ff\.rs "
+                                   r"run_coinbase_for [0-9a-f]{12} -> [0-9a-f]{12} \(ours: src/ff\.rs "
                                    r"FastRun::terms and FastRun::step: ")
 
     def test_a_list_or_a_source_it_cannot_read_is_exit_2_with_one_reason(self):
@@ -833,13 +883,13 @@ class MirrorV602(unittest.TestCase):
         su = "pallets/subtensor/src/staking/stake_utils.rs"
         cr = "pallets/subtensor/src/staking/claim_root.rs"
         cases = (
-            ("a bad line", lambda: write(bad, f"{su} update_moving_price not-a-sha src/ff.rs FastRun::move_prices\n"),
+            ("a bad line", lambda: write(bad, f"{su} a_function not-a-sha src/ff.rs FastRun::move_prices\n"),
              bad, "MIRROR_SUMMARY NOT READ: " + bad + " line 1: want <path> <fn> <sha12> <ours>, got "),
             ("no function", lambda: write(bad, "# only a comment\n"), bad, "MIRROR_SUMMARY NOT READ: " + bad
              + " names no function"),
             ("no list", lambda: None, os.path.join(self.tmp, "none.txt"), "MIRROR_SUMMARY NOT READ: "),
-            ("unclosed (stake_utils.rs is read last)", lambda: write(os.path.join(self.tree, su), read_text(os.path.join(self.tree, su)) + "\n/* open"),
-             MIRROR_LIST, f"MIRROR_SUMMARY NOT READ: {su} update_moving_price: an unclosed /* comment"),
+            ("unclosed (stake_utils.rs is read after the others)", lambda: write(os.path.join(self.tree, su), read_text(os.path.join(self.tree, su)) + "\n/* open"),
+             MIRROR_LIST, f"MIRROR_SUMMARY NOT READ: {su} update_moving_price_with_spot: an unclosed /* comment"),
             ("twice (claim_root.rs is read before stake_utils.rs)", lambda: write(os.path.join(self.tree, cr), read_text(os.path.join(self.tree, cr))
                                     + "\nimpl Other {\n    fn credit_root_reserves(amount: TaoBalance) {}\n}\n"),
              MIRROR_LIST, f"MIRROR_SUMMARY NOT READ: {cr} credit_root_reserves: fn credit_root_reserves is in {cr} 2 "
@@ -880,6 +930,7 @@ case "$*" in
     [ -z "${FAKE_BUILD_FAIL:-}" ] || { echo "error: could not compile (stand-in)"; exit 101; }
     echo "    Finished release profile [optimized] target(s) in 0.01s (stand-in)" ;;
   *"cargo test "*) echo "test result: ok. 3 passed; 0 failed (stand-in)" ;;
+  *" python3 -I -B "*) while [ "$1" != python3 ]; do shift; done; shift; exec "$REAL_PYTHON" "$@" ;;  # the repository is at its own path
 esac
 exit 0
 """
@@ -930,6 +981,23 @@ exec {real} "$@"
 def sha(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
+
+
+class Lists(unittest.TestCase):
+    def test_the_bump_reads_the_source_of_every_function_and_item_on_our_lists(self):
+        with open(os.path.join(REPO, "tools", "bump.sh"), encoding="utf-8") as f:
+            paths = re.search(r'^TREE_PATHS="(.*)"$', f.read(), re.M).group(1).split()
+        with open(os.path.join(BUMP, "mirror.txt"), encoding="utf-8") as f:
+            named = {ln.split()[0] for ln in f if ln.strip() and not ln.startswith("#")}
+        spec = importlib.util.spec_from_file_location("decls_lists", os.path.join(BUMP, "decls.py"))
+        decls = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(decls)
+        named |= {folder for _, folder in decls.PALLETS.values()}
+        self.assertEqual([n for n in sorted(named) if not any(n == p or n.startswith(p + "/") for p in paths)], [])
+        for name in ("decls.txt", "decls-counters.txt"):
+            with open(os.path.join(REPO, "tools", "loop", name), encoding="utf-8") as f:
+                pallets = {ln.split()[0] for ln in f if ln.strip() and not ln.startswith("#")}
+            self.assertEqual(pallets - set(decls.PALLETS) - {"System", "Balances", "Scheduler"}, set())
 
 
 class BumpRun(unittest.TestCase):
@@ -1052,6 +1120,32 @@ class BumpRun(unittest.TestCase):
         with open(self.docker_log) as f:
             return f.read().splitlines()
 
+    def test_a_host_with_an_older_python_and_two_cores(self):
+        self.make()
+        r, out = self.bump(BUMP_UNTIL="d")
+        self.assertEqual(r.returncode, 0, out)
+        self.assertFalse([c for c in self.calls() if "manifest.py" in c])
+
+        def manifest():  # the two synthetic releases have one content; a commit's id holds its time too
+            with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:
+                return f.read().replace(self.sha, "COMMIT").replace(self.sha[:8], "COMMIT")
+
+        toml = manifest()
+        self.assertIn("COMMIT", toml)
+        shutil.rmtree(self.repo), shutil.rmtree(self.st), os.remove(self.docker_log)
+        self.make()
+        old = os.path.join(self.tmp, "old-host")  # a python3 before 3.11 has no tomllib, and manifest.py ends at its import
+        write(os.path.join(old, "python3"), f'#!/bin/sh\ncase "$*" in *tomllib*|*manifest.py*) exit 1 ;; esac\nexec {sys.executable} "$@"\n', 0o755)
+        write(os.path.join(old, "nproc"), "#!/bin/sh\necho 2\n", 0o755)
+        r, out = self.bump(BUMP_UNTIL="d", PATH=old + os.pathsep + os.environ["PATH"], REAL_PYTHON=sys.executable)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(manifest(), toml)
+        ran = [c for c in self.calls() if "manifest.py" in c]
+        self.assertEqual([c.split("/manifest.py ")[1].split()[0] for c in ran], ["vendor-paths", "trial", "final", "unused", "forkcheck", "lockdiff"])
+        self.assertTrue(all(c.startswith("run --rm --network none ") and f" -v {self.repo}:{self.repo} " in c for c in ran), ran)
+        cargo = [c for c in self.calls() if " cargo " in c]
+        self.assertTrue(cargo and all(" --cpus 2 " in c and " CARGO_BUILD_JOBS=2 " in c for c in cargo), cargo)
+
     def assert_unchanged(self):
         for f, h in self.before.items():
             self.assertEqual(sha(os.path.join(self.repo, f)), h, f)
@@ -1096,8 +1190,8 @@ class BumpRun(unittest.TestCase):
         self.assertRegex(out, r"MIRROR CHANGED pallets/subtensor/src/coinbase/demo\.rs Pallet::demo_rule "
                               + MIRROR_SHA + r" -> [0-9a-f]{12} \(ours: src/ff\.rs demo_rule\)")
         self.assert_stopped_at_b(r, out, "a subtensor function that our code rebuilds changed or is gone (lines above); "
-                                         "read it against the new release, change our code to match, then its sha12 in "
-                                         "tools/bump/mirror.txt, before this release is used")
+                                         "read it against the new release, change our code to match, then run "
+                                         f"tools/bump/mirror.py accept --tree {self.wd}/tree, before this release is used")
 
     def test_a_gone_mirrored_function_stops_at_step_b(self):
         self.make(mirror_rs=MIRROR_RS.replace("fn demo_rule", "fn demo_rule_v2"))
@@ -1548,8 +1642,7 @@ class BumpRun(unittest.TestCase):
         r, out = self.bump()
         self.assertEqual(r.returncode, 1, out)
         self.assertIn("BUMP STOP at step a: " + self.wd + "/before/ holds the Cargo.toml and Cargo.lock from an "
-                      "earlier bump to this commit, and ours differ from them. After a bump to this commit that "
-                      "finished, that is expected and nothing is left to do", out)
+                      "earlier bump to this commit, and ours differ from them: they changed since", out)
         self.assertEqual(sha(os.path.join(self.repo, "Cargo.toml")), edited)
         self.assertEqual(sha(os.path.join(self.wd, "before", "Cargo.toml")), self.before["Cargo.toml"])
         shutil.copy(os.path.join(self.wd, "before", "Cargo.toml"), os.path.join(self.repo, "Cargo.toml"))
@@ -1598,7 +1691,7 @@ class BumpRun(unittest.TestCase):
         self.assertEqual(r.returncode, 0, out)
         steps = [ln.split()[1] for ln in out.splitlines() if ln.startswith("STEP ") and " ok " in ln]
         self.assertEqual(steps, list("abcde"), out)
-        self.assertIn("BUMP_UNTIL e: stopped after the build by request", out)
+        self.assertIn(f"BUMP_UNTIL e: stopped by request; commit {self.sha} spec_version ", out)
         self.assertEqual([c.rsplit(" nice -n 19 ionice -c3 ", 1)[1] for c in self.calls()],
                          ["cargo fetch", "cargo fetch", "cargo build --release --locked --offline"])
         with open(os.path.join(self.repo, "Cargo.toml"), encoding="utf-8") as f:

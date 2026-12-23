@@ -19,7 +19,7 @@ reading starts with one INFO line once it answers. Then, again and again:
      opens and closes no position) and meta.lending_active true on each such block;
   c. if the node's spec version at that hash is not the binary's (the chain upgraded its runtime
      and this build is older, or newer), the loop keeps going: one ERROR SPEC_MISMATCH line per new
-     node spec (not a stop) names the fix (git pull, then docker compose up -d --build), every
+     node spec (not a stop) names the fix (tools/upgrade.sh with that spec), every
      block file carries meta.native_spec_mismatch (the node's spec,
      this build's, and the block since when) and the flag spec_mismatch, and the step and the
      simulation run with NATIVE_NODE_SPEC set to the node's spec, so that this build's runtime
@@ -91,6 +91,13 @@ import verify  # noqa: E402
 VERSION = "0.2.0"  # meta.version: moves when the numbers of a block file change their meaning (docs/upgrade.md)
 
 
+def spec_fix(theirs, ours):
+    """What to do about a node on runtime `theirs` when this build holds the rules of `ours`."""
+    if theirs > ours:
+        return f"tools/upgrade.sh {theirs}, in the folder of docker-compose.yml"
+    return "none needed: this build is ahead, and fits once the chain moves"
+
+
 def n_blocks(n):
     return f"{n} block" if n == 1 else f"{n} blocks"
 
@@ -101,7 +108,6 @@ BLOCK_SECONDS = 12.0  # the chain's block time: a block's file waits for its own
 BACKOFF_CAP = 60.0  # seconds, the longest wait between tries while the node does not answer
 EXIT_STOPPED, EXIT_SETUP, EXIT_NO_FILE, EXIT_RUN_CAP = 0, 2, 3, 4
 SAVED_SIM_MAX_AGE = 7_200  # blocks: at start, a saved simulation result older than this is not carried
-SPEC_FIX = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
 START_GRACE = 60.0  # seconds from start for the node's first answer; then STOP NODE_UNREACHABLE
 NODE_FIX = ("start the node with --rpc-external and let the firewall pass its port to Docker, or set NODE_URL "
             "(from Docker the host is host.docker.internal)")
@@ -944,7 +950,7 @@ class Loop:
             self.mismatch = {"spec": theirs, "since": H, "seen": before == H - 1}
             log.error("SPEC_MISMATCH: node spec %d, build spec %d (%s block %d); output continues with the spec %d "
                       "rules; fix: %s", theirs, self.spec, "since" if self.mismatch["seen"] else "first seen at", H,
-                      self.spec, SPEC_FIX)
+                      self.spec, spec_fix(theirs, self.spec))
             api = info.get("api_errors")
             if api:
                 log.warning("block %d: the node's runtime spec %d answers the runtime APIs the loop reads with: %s",
@@ -978,7 +984,7 @@ class Loop:
         if self.mismatch is None:
             return None
         return {"node_spec": self.mismatch["spec"], "build_spec": self.spec, "since_block": self.mismatch["since"],
-                "change_seen": self.mismatch["seen"], "fix": SPEC_FIX}
+                "change_seen": self.mismatch["seen"], "fix": spec_fix(self.mismatch["spec"], self.spec)}
 
 
 def node_spec_env(env, node_spec):

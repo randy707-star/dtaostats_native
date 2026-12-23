@@ -320,7 +320,7 @@ class ComposeNetworkAndData(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git") and os.path.isdir(os.path.join(REPO, ".git")), "no git checkout here")
     def test_git_ignores_a_written_file_in_data_but_not_the_gitkeep(self):
         def ignored(rel):
-            return subprocess.run(["git", "-C", REPO, "check-ignore", "-q", "--no-index", rel],
+            return subprocess.run(["git", "-c", "safe.directory=*", "-C", REPO, "check-ignore", "-q", "--no-index", rel],
                                   capture_output=True, timeout=30).returncode == 0
         self.assertTrue(ignored("data/dtaostats.json"))
         self.assertTrue(ignored("data/blocks/dtaostats-1.json"))

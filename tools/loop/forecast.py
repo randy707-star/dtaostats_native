@@ -14,7 +14,8 @@ on = both runs at once, side by side; off = one after the other; auto = side by 
 has 2 or more usable cores (usable_cores: the CPUs it may run on, capped by the cgroup's CPU quota),
 else one after the other.
 Side by side the two runs overlap in time; on one core they would only share it (and hold both runs
-in memory at once), so auto keeps them one after the other there. The README gives the measured times.
+in memory at once), so auto keeps them one after the other there, but for the exact engine: it hands out
+a horizon before its end only side by side. docs/measurements.md gives the measured times.
   miners_hold = --scenario root        root sells its alpha dividends at each epoch drain, less what
                                        validators keep of them as stake; the validators keep their
                                        weights; the miners keep their alpha
@@ -259,7 +260,8 @@ def put(path, doc):
     os.replace(tmp, path)
 
 
-def main(argv):
+def main(argv, at_checkpoint=lambda h: None):
+    """The exit code. at_checkpoint(h) is called after the file of a horizon h that both runs have passed."""
     given = {}
     while argv[:1] and argv[0] in LEADING:
         name, allowed = argv[0], LEADING[argv[0]]
@@ -286,7 +288,7 @@ def main(argv):
         rest, sell = without(rest, "--root-sell"), ["--root-sell", rule]
     engine = sell + (["--engine", "fast", "--step", plan] if plan != "1" else [])  # each run's own options
     cores = usable_cores()
-    parallel = mode == "on" or (mode == "auto" and cores >= 2)
+    parallel = mode == "on" or (mode == "auto" and (cores >= 2 or plan == "1"))
     t0 = time.monotonic()
 
     def one(seconds, upto=None):
@@ -297,8 +299,9 @@ def main(argv):
 
     def reached():
         while to_reach and all(os.path.exists(os.path.join(out_dir, name, result_name(label, to_reach[0]))) for name, _ in SCENARIOS):
-            passed = round(time.monotonic() - t0, 3)
-            one({name: passed for name, _ in SCENARIOS}, to_reach.pop(0))
+            passed, h = round(time.monotonic() - t0, 3), to_reach.pop(0)
+            one({name: passed for name, _ in SCENARIOS}, h)
+            at_checkpoint(int(h))
 
     try:
         failed, seconds = run_scenarios(binary, seed, decls, out_dir, rest, engine, parallel, reached)

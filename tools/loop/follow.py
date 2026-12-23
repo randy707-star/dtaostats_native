@@ -12,7 +12,7 @@ started from the state that this run had computed itself for the block before.
 
 The node and the program are those of the service (NODE_URL, BIN). The node must still hold the state of the block before
 the first one: a default node keeps 256 blocks. With no --from the run starts at the newest finalized block and waits for
-the next ones. It only reads.
+the next ones; `--from -9` starts 9 blocks before it, so ten blocks need no waiting. It only reads.
 Exit 0: every block is the chain's. 1: a block differs, or no answer. 2: a wrong argument. 3: the chain runs another
 runtime than this program at such a block, so there is nothing to compare.
 """
@@ -59,7 +59,7 @@ class Blocks:
 
     def __init__(self, node, first, count, spec):
         self.node, self.spec = node, spec
-        self.next = first or self.finalized()
+        self.next = first if first > 0 else self.finalized() + first
         self.last = self.next + count - 1
         self.parent = self.hash = None
 
@@ -122,11 +122,14 @@ def follow(program, blocks):
 def main(argv=None, env=None):
     ap = argparse.ArgumentParser(description="Whole finalized blocks through this program's runtime, against the chain.")
     ap.add_argument("--blocks", type=int, default=10, help="how many blocks in a row (default 10)")
-    ap.add_argument("--from", type=int, default=0, dest="first", metavar="BLOCK", help="the first one (default: the newest)")
+    ap.add_argument("--from", type=int, default=0, dest="first", metavar="BLOCK", help="the first one; -9 = 9 before the newest (default: the newest)")
     args = ap.parse_args(argv)
     cfg = config.load({**(os.environ if env is None else env), "SIM_CMD": ""})
-    rpc = seeder.Rpc(seeder.HttpTransport(cfg.node_url), cfg.request_spacing, sys.maxsize, 1)
     try:
+        service = loop.Loop(cfg)
+        service.rpc.new_block()
+        service._read_head()  # finds the node as the service does: for a loopback NODE_URL also on the Docker host
+        rpc = seeder.Rpc(service.transport, cfg.request_spacing, sys.maxsize, 1)
         blocks = Blocks(lambda method, *params: rpc.batch([(method, list(params))])[0], args.first, args.blocks,
                         loop.compiled_spec(cfg.bin))
         return 0 if follow(cfg.bin, blocks) else 1

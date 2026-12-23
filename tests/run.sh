@@ -7,6 +7,7 @@
 #   parity           tests/test_schema_parity.py (the keys of the Python program's file; as loop)
 #   terms            tests/test_terms.py (the step's emission terms and their reader; as loop)
 #   bump             tests/test_bump.py (the tools that move to a new subtensor release)
+#   upgrade          tests/test_upgrade.py (tools/upgrade.sh, with a stand-in for docker)
 #   follow           tests/test_follow.py (whole blocks against a node: tools/loop/follow.py)
 #   compose          tests/test_compose.py (docker-compose.yml, the Dockerfile's paths and the fake
 #                    nodes' address, read as files: no docker)
@@ -18,6 +19,8 @@
 # else nothing runs (exit 2).
 # Prints one line per suite (a failing suite also shows the tail of its output) and a summary
 # line with the counts. Exit 0 when no suite fails, 1 otherwise.
+# SKIP_SUITES="<name> <name>" leaves suites out: tools/upgrade.sh leaves out the two that check files which a user may have
+# changed (docker-compose.yml).
 # Usage: tests/run.sh [<dtaostats-native-s3 binary>]
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,12 +35,17 @@ fi
 LOGS=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX")
 suites=0; passed=0; failed=0; skipped=0; tests=0; counts=""
 
-# suite <name> <what> <command...>: run one suite, keep its output, count its tests.
-suite() {
-  name=$1; what=$2; shift 2
+# run <name> <command...>: one suite, its output and its exit code kept.
+run() {
+  log=$LOGS/$1; shift
+  "$@" > "$log.log" 2>&1
+  echo $? > "$log.rc"
+}
+
+# report <name> <what>: the line of a suite that ran, and its tests into the counts.
+report() {
+  name=$1; what=$2; rc=$(cat "$LOGS/$name.rc")
   suites=$((suites + 1))
-  "$@" > "$LOGS/$name.log" 2>&1
-  rc=$?
   n=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$LOGS/$name.log" | tail -n 1)
   [ -z "$n" ] && n=$(sed -n 's/^GOLDEN_SUMMARY \([0-9][0-9]*\) of \([0-9][0-9]*\) .*/\2/p' "$LOGS/$name.log")
   [ -z "$n" ] && n=0
@@ -50,6 +58,23 @@ suite() {
   fi
 }
 
+# suite <name> <what> <command...>: run it and report it.
+suite() {
+  name=$1; what=$2; shift 2
+  case " ${SKIP_SUITES:-} " in *" $name "*)
+    suites=$((suites + 1)); skipped=$((skipped + 1)); echo "SUITE $name SKIPPED (SKIP_SUITES)"; return ;;
+  esac
+  run "$name" "$@"
+  report "$name" "$what"
+}
+
+LOOPBIN=""
+if [ $# -ge 1 ]; then LOOPBIN=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); fi
+# The longest suite runs in two halves beside the others, which take as long as one of them.
+for half in 1 2; do
+  run loop-$half $NONET env LOOP_TEST_REAL_BIN="$LOOPBIN" LOOP_TEST_HALF=$half \
+    python3 -I -B -m unittest discover -s "$ROOT/tests" -p test_loop.py &
+done
 if [ -n "$NONET" ]; then
   suite recorder "tools/fixture/run-tests.sh" sh "$ROOT/tools/fixture/run-tests.sh"
 else
@@ -59,12 +84,9 @@ fi
 suite no-node-address "tests/test_no_node_address.py" $NONET python3 -I -B "$ROOT/tests/test_no_node_address.py"
 suite verify "tests/test_verify.py" $NONET python3 -I -B "$ROOT/tests/test_verify.py"
 suite bump "tests/test_bump.py" $NONET python3 -I -B "$ROOT/tests/test_bump.py"
+suite upgrade "tests/test_upgrade.py" $NONET python3 -I -B "$ROOT/tests/test_upgrade.py"
 suite follow "tests/test_follow.py" $NONET python3 -I -B "$ROOT/tests/test_follow.py"
 suite compose "tests/test_compose.py" $NONET python3 -I -B "$ROOT/tests/test_compose.py"
-LOOPBIN=""
-if [ $# -ge 1 ]; then LOOPBIN=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); fi
-suite loop "tests/test_loop.py" $NONET env LOOP_TEST_REAL_BIN="$LOOPBIN" \
-  python3 -I -B -m unittest discover -s "$ROOT/tests" -p test_loop.py
 suite parity "tests/test_schema_parity.py" $NONET env LOOP_TEST_REAL_BIN="$LOOPBIN" \
   python3 -I -B -m unittest discover -s "$ROOT/tests" -p test_schema_parity.py
 suite terms "tests/test_terms.py" $NONET env LOOP_TEST_REAL_BIN="$LOOPBIN" \
@@ -75,6 +97,10 @@ if [ $# -ge 1 ]; then
 else
   suites=$((suites + 1)); skipped=$((skipped + 1)); echo "SUITE golden SKIPPED (no binary given)"
 fi
+
+wait
+report loop-1 "tests/test_loop.py, every other test"
+report loop-2 "tests/test_loop.py, the other half"
 
 echo "RUN_SUMMARY suites=$suites passed=$passed failed=$failed skipped=$skipped tests=$tests ($(echo $counts | tr ' ' ',')) mode: $MODE"
 if [ "$failed" -eq 0 ]; then rm -rf "$LOGS"; exit 0; fi

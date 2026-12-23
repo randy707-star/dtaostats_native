@@ -2349,7 +2349,7 @@ fn swap_alpha_chunks(dn: NetUid, alpha: u64) -> Result<u64, sp_runtime::Dispatch
 /// - the TAO from the subnet account to a stand-in miner account (32 bytes of 8, no secret);
 /// - the block author's alpha fee settled as settle_alpha_fee_to_author settles it (crate-private,
 ///   so rebuilt here): sold fee-free and paid to the author, or burned when the block has no
-///   author, as in this forecast;
+///   author, as in the fast engine;
 /// - record_tao_outflow of the TAO that left the pool, and flow_out of the same TAO: the credited
 ///   flow falls by it and as much recent buying is retired, so the discount for recent buying (and
 ///   the flow ranking, when the chain has it on) sees the sale.
@@ -2808,30 +2808,16 @@ mod tests {
     /// release that changes what a claim does to a pool, a reserve or a flow fails here.
     #[test]
     fn our_root_sale_is_the_chains_own_claim_on_a_recorded_block() {
-        use frame_support::storage::{StoragePrefixedMap as _, TransactionOutcome, with_transaction};
-        use pallet_subtensor::{BasketClaimed, BasketShares, SubnetAlphaIn, SubnetMechanism, SubnetRootSellTao, TotalAlphaStaked};
-        let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden602a/seed-9781144.json"));
-        let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden602a seed");
-        let mut items: BTreeSet<Vec<u8>> = storage.top.keys().map(|k| k[..k.len().min(32)].to_vec()).collect();
-        assert!(items.remove(&TotalAlphaStaked::<Runtime>::final_prefix()[..]));
-        // The TAO that `sale` gets on subnet n and every recorded item after it. Then the state is as before.
+        use pallet_subtensor::{BasketClaimed, BasketShares, SubnetAlphaIn, SubnetMechanism, SubnetRootSellTao};
+        let (seed, storage, items) = recorded();
+        // The TAO that `sale` gets on subnet n and every recorded item after it.
         let after = |n: NetUid, sale: &dyn Fn() -> u64| {
-            with_transaction(|| {
+            after(&items, &|| {
                 let sold = u64::from(SubnetRootSellTao::<Runtime>::get(n));
                 let tao = sale();
                 assert_eq!(u64::from(SubnetRootSellTao::<Runtime>::get(n)), sold + tao);
-                let (mut kv, mut k) = (BTreeMap::new(), Vec::new());
-                while let Some(next) = sp_io::storage::next_key(&k) {
-                    let value = sp_io::storage::get(&next).unwrap_or_default().to_vec();
-                    // A stored 0 reads the same as no value.
-                    if items.contains(&next[..next.len().min(32)]) && value.iter().any(|b| *b != 0) {
-                        kv.insert(next.clone(), value);
-                    }
-                    k = next;
-                }
-                TransactionOutcome::Rollback(Ok::<_, sp_runtime::DispatchError>((tao, kv)))
+                tao
             })
-            .expect("a rolled back sale")
         };
         let (hot, cold, shares) = (account(1), account(2), 1_000_000_000_000u64);
         let mut compared = 0;
@@ -2852,15 +2838,151 @@ mod tests {
                     let (got, ours) = after(n, &|| root_sell(n, alpha).expect("our sale"));
                     assert!(got > 0);
                     assert_eq!(got, tao, "the TAO for {alpha} rao of {n:?}");
-                    for key in ours.keys().chain(chain.keys()) {
-                        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
-                        assert_eq!(ours.get(key), chain.get(key), "0x{hex} after {alpha} rao of {n:?}");
-                    }
+                    same(&ours, &chain, &format!("{alpha} rao of {n:?}"));
                     compared += 1;
                 }
             }
         });
         assert!(compared >= 40, "only {compared} sales compared");
+    }
+
+    /// Our miner sale against remove_stake, the chain's own transaction, each from the same recorded block: with no block
+    /// author, as in the fast engine; with one, as in the exact engine; and with a default fee that root has set. The
+    /// same TAO comes out, and every item that the recorded state holds has the same value afterwards, but for the
+    /// stake that is sold (TotalAlphaStaked: what the miners of a forecast hold is on no stake). So a release that
+    /// changes what a sale pays, its fee, its lowest price or how the credited flow counts it fails here.
+    #[test]
+    fn our_miner_sale_is_the_chains_own_remove_stake_on_a_recorded_block() {
+        use frame_support::traits::Currency;
+        use pallet_subtensor::{Owner, SubnetAlphaIn, SubnetMechanism};
+        use subtensor_runtime_common::AuthorshipInfo;
+        let (seed, _, items) = recorded();
+        let (hot, miner) = (account(1), account(8)); // the account that miner_sell pays
+        let free = || u64::from(node_subtensor_runtime::Balances::free_balance(&miner));
+        let mut paid = Vec::new();
+        for (author, fee) in [(false, None), (true, None), (true, Some(655u16))] {
+            let mut sum = 0u64;
+            sp_io::TestExternalities::new(recorded().1).execute_with(|| {
+                if author {
+                    let digest = Digest { logs: vec![DigestItem::PreRuntime(AURA_ENGINE_ID, Slot::from(seed.block + 1).encode())] };
+                    System::initialize(&(System::block_number() + 1), &H256::zero(), &digest);
+                }
+                let named: Option<sp_runtime::AccountId32> = <Runtime as pallet_subtensor::Config>::AuthorshipProvider::author();
+                assert_eq!(named.is_some(), author);
+                if let Some(author) = &named {
+                    // The chain's authors have accounts, and a fee below the least balance opens none.
+                    let _ = node_subtensor_runtime::Balances::make_free_balance_be(author, 1_000_000_000u64.into());
+                }
+                if let Some(rate) = fee {
+                    pallet_subtensor_swap::DefaultFeeRateStore::<Runtime>::put(rate);
+                }
+                Owner::<Runtime>::insert(&hot, &miner);
+                for n in seed.netuids.iter().skip(1).step_by(5).copied().map(NetUid::from) {
+                    let pool = alpha_u64(SubnetAlphaIn::<Runtime>::get(n));
+                    if SubnetMechanism::<Runtime>::get(n) != 1 || pool < 10_000_000_000 {
+                        continue;
+                    }
+                    for alpha in [1_000_000_000, pool / 10] {
+                        let (tao, chain) = after(&items, &|| {
+                            let before = free();
+                            SubtensorModule::increase_stake_for_hotkey_and_coldkey_on_subnet(&hot, &miner, n, alpha.into());
+                            let signed = node_subtensor_runtime::RuntimeOrigin::signed(miner.clone());
+                            SubtensorModule::do_remove_stake(signed, hot.clone(), n, alpha.into()).expect("the chain's sale");
+                            free() - before
+                        });
+                        let (got, ours) = after(&items, &|| {
+                            let (tao, sold) = miner_sell(n, alpha).expect("our sale");
+                            assert_eq!(sold, alpha);
+                            tao
+                        });
+                        assert!(got > 0);
+                        assert_eq!(got, tao, "the TAO for {alpha} rao of {n:?}");
+                        same(&ours, &chain, &format!("{alpha} rao of {n:?}"));
+                        sum += got;
+                    }
+                }
+            });
+            paid.push(sum);
+        }
+        // 655 of 65,535 is a fee of 1 %, against 0.05 %: the sales pay less by it.
+        assert_eq!(paid[0], paid[1]);
+        let less = 1.0 - paid[2] as f64 / paid[1] as f64;
+        assert!((0.005..0.0096).contains(&less), "{less} less: {paid:?}");
+    }
+
+    /// The chain's own payout of the miners' alpha: the part that goes to the subnet owner's hotkey is withheld,
+    /// recycled or burned as RecycleOrBurn says (nothing set: burned), and MinerBurned is that part of the whole. Both
+    /// engines take that part from MinerBurned at each drain, treat it the same way and write MinerBurned again.
+    #[test]
+    fn the_owners_part_of_the_miners_alpha_is_withheld_in_the_chains_own_payout() {
+        use pallet_alpha_assets::{AlphaBurned, AlphaRecycled, TotalAlphaIssuance};
+        use pallet_subtensor::{MinerBurned, Owner, RecycleOrBurn, RecycleOrBurnEnum, SubnetAlphaOut, SubnetOwner, SubnetOwnerHotkey, Uids};
+        let (owners, miners) = (300_000_000u64, 700_000_001u64);
+        for set in [None, Some(RecycleOrBurnEnum::Burn), Some(RecycleOrBurnEnum::Recycle)] {
+            sp_io::TestExternalities::default().execute_with(|| {
+                let d = NetUid::from(7);
+                SubnetOwner::<Runtime>::insert(d, account(11));
+                SubnetOwnerHotkey::<Runtime>::insert(d, account(1));
+                for (uid, hot) in [(0u16, 1u8), (1, 2)] {
+                    Uids::<Runtime>::insert(d, account(hot), uid);
+                    Owner::<Runtime>::insert(account(hot), account(hot + 10));
+                }
+                SubnetAlphaOut::<Runtime>::insert(d, AlphaBalance::from(5_000_000_000u64));
+                TotalAlphaIssuance::<Runtime>::insert(d, AlphaBalance::from(9_000_000_000u64));
+                if let Some(s) = set.clone() {
+                    RecycleOrBurn::<Runtime>::insert(d, s);
+                }
+                let pay = BTreeMap::from([(account(1), owners.into()), (account(2), miners.into())]);
+                SubtensorModule::distribute_dividends_and_incentives(d, 0u64.into(), pay, BTreeMap::new(), BTreeMap::new());
+
+                let gone = (alpha_u64(AlphaRecycled::<Runtime>::get(d)), alpha_u64(AlphaBurned::<Runtime>::get(d)));
+                let ours = disposal_of(sp_io::storage::get(&RecycleOrBurn::<Runtime>::hashed_key_for(d)).as_deref());
+                assert_eq!(gone, if ours == Ok(Disposal::Recycle) { (owners, 0) } else { (0, owners) }, "{set:?}");
+                assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), 5_000_000_000 - gone.0);
+                let part = MinerBurned::<Runtime>::get(d);
+                let written = U96F32::saturating_from_num(owners).checked_div(U96F32::saturating_from_num(owners + miners));
+                assert_eq!(Some(part), written);
+                // Read back from it, as a drain does: the same part, or one rao less, for the share is rounded down.
+                assert_eq!(miner_burn_amount(part.to_bits(), owners + miners), Ok(owners - 1));
+            });
+        }
+    }
+
+    /// The recorded block 9,781,144 (golden602a): its seed, its state, and the items that it holds (their prefixes), but
+    /// for TotalAlphaStaked, which a forecast reads at its start block only.
+    fn recorded() -> (crate::Seed, sp_core::storage::Storage, BTreeSet<Vec<u8>>) {
+        use frame_support::storage::StoragePrefixedMap as _;
+        let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden602a/seed-9781144.json"));
+        let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden602a seed");
+        let mut items: BTreeSet<Vec<u8>> = storage.top.keys().map(|k| k[..k.len().min(32)].to_vec()).collect();
+        assert!(items.remove(&pallet_subtensor::TotalAlphaStaked::<Runtime>::final_prefix()[..]));
+        (seed, storage, items)
+    }
+
+    /// What `sale` gives, and every value of these items after it. Then the state is as before.
+    fn after(items: &BTreeSet<Vec<u8>>, sale: &dyn Fn() -> u64) -> (u64, BTreeMap<Vec<u8>, Vec<u8>>) {
+        use frame_support::storage::{TransactionOutcome, with_transaction};
+        with_transaction(|| {
+            let tao = sale();
+            let (mut kv, mut k) = (BTreeMap::new(), Vec::new());
+            while let Some(next) = sp_io::storage::next_key(&k) {
+                let value = sp_io::storage::get(&next).unwrap_or_default().to_vec();
+                // A stored 0 reads the same as no value.
+                if items.contains(&next[..next.len().min(32)]) && value.iter().any(|b| *b != 0) {
+                    kv.insert(next.clone(), value);
+                }
+                k = next;
+            }
+            TransactionOutcome::Rollback(Ok::<_, sp_runtime::DispatchError>((tao, kv)))
+        })
+        .expect("a rolled back sale")
+    }
+
+    fn same(ours: &BTreeMap<Vec<u8>, Vec<u8>>, chain: &BTreeMap<Vec<u8>, Vec<u8>>, what: &str) {
+        for key in ours.keys().chain(chain.keys()) {
+            let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(ours.get(key), chain.get(key), "0x{hex} after {what}");
+        }
     }
 
     fn account(b: u8) -> sp_runtime::AccountId32 {
@@ -2876,7 +2998,7 @@ mod tests {
     /// three validators, whose own takes are 0, the usual 9 % (5,898 of 65,535) and the highest, 18 %
     /// (11,796 of 65,535). By hand 0 + 89,997,711 + 179,995,422 = 269,993,133 rao stay with them.
     #[test]
-    fn validators_keep_their_own_takes_of_a_root_payout() {
+    fn validators_keep_their_own_takes_in_the_chains_own_payout() {
         use pallet_subtensor::{Delegates, Owner};
         sp_io::TestExternalities::default().execute_with(|| {
             let d = NetUid::from(7);
@@ -2901,7 +3023,7 @@ mod tests {
     /// first (here the highest child take, 18 %), then the parent its own take (9 %), both by the chain's own
     /// code. A child key of the parent's own owner takes nothing.
     #[test]
-    fn a_child_key_of_another_owner_keeps_its_take_of_a_root_payout_too() {
+    fn a_child_key_of_another_owner_keeps_its_take_in_the_chains_own_payout() {
         use pallet_subtensor::{ChildkeyTake, Delegates, Owner, ParentKeys, TotalHotkeyAlpha, Uids};
         for (child_owner, by_hand) in [(12u8, 179_995_422u128 + 73_798_535), (11, 89_997_711)] {
             sp_io::TestExternalities::default().execute_with(|| {

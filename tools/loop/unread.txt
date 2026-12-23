@@ -1,0 +1,69 @@
+# Storage items that the chain's own code reads in a block and a forecast's start state does not hold, with the reason why
+# that moves no number of the forecast. tools/loop/engines.py names every other one, so that an upgrade shows what a new
+# rule reads. One a line; the first word counts. An item without a name in the program stands as its key.
+
+# Who earns a payment: keys, weights and ranks of the single neurons. The forecast pays each subnet's epoch as a whole
+# (docs/design.md, "What happens at a simulated epoch").
+SubtensorModule.Bonds
+SubtensorModule.ChildkeyThresholdChecks
+SubtensorModule.ConsensusByMechanism
+SubtensorModule.Keys
+SubtensorModule.LastUpdate
+SubtensorModule.PendingChildKeys
+SubtensorModule.TimelockedWeightCommits
+SubtensorModule.Uids
+SubtensorModule.ValidatorPermit
+SubtensorModule.VotingPowerTrackingEnabled
+SubtensorModule.WeightCommits
+SubtensorModule.Weights
+
+# Stake and collateral of single accounts. The totals of each subnet are in the state; the accounts through which the
+# forecast sells start empty.
+Lending.BuyLongLockedCollateral
+SubtensorModule.AlphaShareEpoch
+SubtensorModule.AlphaSharePoolEpoch
+SubtensorModule.AlphaV2
+SubtensorModule.AlphaV2MapLastKey
+SubtensorModule.BetaBaseline
+SubtensorModule.BetaIndexSnapshot
+SubtensorModule.BetaIndexSweep
+SubtensorModule.ColdkeyMinerCollateral
+SubtensorModule.LastHotkeySwapOnNetuid
+SubtensorModule.OwnedHotkeys
+SubtensorModule.Owner
+SubtensorModule.StakeMoveCooldownUntil
+SubtensorModule.StakingHotkeys
+SubtensorModule.TotalHotkeyAlpha
+SubtensorModule.TotalHotkeySharesV2
+System.Account
+
+# Locks: only the change of a subnet's owner by conviction reads them (docs/operations.md, "Known limits").
+SubtensorModule.DecayingHotkeyLock
+SubtensorModule.DecayingLock
+SubtensorModule.HotkeyLock
+SubtensorModule.Lock
+
+# Queues, one-time migrations and clean-ups of the chain's storage: none of them trades in a pool.
+SubtensorModule.CurrentDissolveCleanupStatus
+SubtensorModule.HasMigrationRun
+SubtensorModule.MechWeightDelegateMoveQueue
+SubtensorModule.MechWeightDelegatePurgeQueue
+SubtensorModule.MechWeightDelegateRetirementQueue
+SubtensorModule.PendingBasketDeposits
+0x658faa385070e074c85bf6b568cf0555227617e20e098645ac670870ccfb3d2e  SubtensorModule.StorageBloatCleanupMigration
+0x658faa385070e074c85bf6b568cf055530984b521ebd84e7a9bf9b73d555c479  SubtensorModule.AlphaV2Migration
+0x658faa385070e074c85bf6b568cf05555d7c12a3d71359f242a5e404830b1aee  SubtensorModule.TotalAlphaStakedMigration
+
+# The author of a block, for whom the program has a stand-in (docs/design.md), and the count of its transactions.
+AdminUtils.AuthorityAccount
+AdminUtils.PendingAuraAccounts
+AdminUtils.PqAuraFromSlot
+Aura.PendingAuthorities
+System.ExtrinsicCount
+0x06ab1217c54f732b3c94d7cefb23ba40
+
+# The chain has no value there either, so the runtime's own default holds.
+Swap.DefaultFeeRateStore
+
+# Counted only for the cost of a call.
+SubtensorModule.TotalNetworks

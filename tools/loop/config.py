@@ -39,12 +39,12 @@ empty value.)
                        paying root in that time when all miners sell (ROOT_SELL_RULE), and a long step
                        puts that day wrong. One number is one step for the whole run: 60 is closer to the
                        exact engine and takes four times as long, 1800 is the fastest and the coarsest.
-                       1 = the exact engine (the runtime's whole block hook every block; one scenario of
-                       four weeks takes over an hour on one core): the verify mode.
+                       1 = the exact engine (the runtime's whole block hook every block; both scenarios
+                       take about half an hour on 2 cores): the verify mode.
   FORECAST_PARALLEL    how the forecast runs its two scenarios (forecast.py --parallel): auto (the
                        default) = side by side when the container has 2 or more usable cores (the CPUs
-                       it may run on, capped by its CPU quota), else one after the other; on = always
-                       side by side; off = always one after the other. Any other value stops the start.
+                       it may run on, capped by its CPU quota) and for the exact engine, else one after
+                       the other; on = always side by side; off = always one after the other. Any other value stops the start.
   ROOT_SELL_RULE       which root alpha the forecast's two scenarios sell (forecast.py --root-sell, then
                        simulate --root-sell): chain-flag (the default) = every dividend the chain pays
                        root. The chain pays root only while its root sell flag is on (the moving prices of

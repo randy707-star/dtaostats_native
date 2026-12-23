@@ -25,6 +25,7 @@ directory, an items file that cannot be read, or a source shape the parser does 
 "DECLS ERROR" line says which. Exit 2 is not a result: the declarations were not checked.
 """
 import argparse
+import functools
 import hashlib
 import os
 import re
@@ -36,6 +37,7 @@ PALLETS = {
     "Swap": ("pallet_subtensor_swap", "pallets/swap/src"),
     "AlphaAssets": ("pallet_alpha_assets", "pallets/alpha-assets/src"),
     "MevShield": ("pallet_shield", "pallets/shield/src"),
+    "Lending": ("pallet_lending", "pallets/lending/src"),
 }
 RUNTIME = "runtime/src/lib.rs"
 STORAGE_KINDS = ("StorageValue", "StorageMap", "StorageDoubleMap", "StorageNMap",
@@ -119,6 +121,7 @@ class Tree:
             self.cache[base] = files
         return self.cache[base]
 
+    @functools.lru_cache(maxsize=None)  # the files of items name the same ones again and again
     def declarations(self, base, item):
         """Every `pub type <item>... = <storage kind><...>` under base, as dicts."""
         pat = re.compile(r"(?m)^[ \t]*pub(?:\([^)]*\))?[ \t]+type[ \t]+" + re.escape(item) + r"\b")

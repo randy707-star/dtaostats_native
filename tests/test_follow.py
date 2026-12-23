@@ -49,7 +49,7 @@ class FakeNode:
     """Blocks 7 to 9 at runtime 602; every state answer names the block it was asked at."""
 
     def __init__(self, url):
-        self.head = 7
+        self.url, self.head = url, 6  # the first question for the head finds the node's address
 
     def post(self, body):
         q = json.loads(body)
@@ -58,7 +58,7 @@ class FakeNode:
     def result(self, method, *p):
         if method == "chain_getFinalizedHead":
             self.head += 1
-            return f"hash{self.head}"
+            return "0x" + str(self.head).zfill(64)
         if method == "chain_getBlockHash":
             return f"hash{p[0]}"
         if method == "state_getRuntimeVersion":
@@ -89,7 +89,7 @@ class Encoding(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    def follow(self, *args, wrong=0, code=0, spec=602, node=FakeNode):
+    def follow(self, *args, wrong=0, code=0, spec=602, node=FakeNode, env=()):
         with tempfile.TemporaryDirectory() as tmp:
             program, seen, out = os.path.join(tmp, "program"), os.path.join(tmp, "seen.json"), io.StringIO()
             with open(program, "w", encoding="utf-8") as f:
@@ -97,7 +97,7 @@ class Run(unittest.TestCase):
             os.chmod(program, 0o755)
             with mock.patch.object(follow.seeder, "HttpTransport", node), mock.patch.object(follow.time, "sleep"), \
                     contextlib.redirect_stdout(out):
-                rc = follow.main(args, {"BIN": program})
+                rc = follow.main(args, {"BIN": program, **dict(env)})
             answers = None
             if os.path.exists(seen):
                 with open(seen, encoding="utf-8") as f:
@@ -121,6 +121,10 @@ class Run(unittest.TestCase):
         rc, lines, _ = self.follow("--blocks", "2")
         self.assertEqual((rc, [ln.split()[0] for ln in lines]), (0, ["block=8", "block=9", "blocks=2"]))
 
+    def test_a_negative_start_counts_back_from_the_newest_block(self):
+        rc, lines, _ = self.follow("--from", "-1", "--blocks", "2")
+        self.assertEqual((rc, [ln.split()[0] for ln in lines]), (0, ["block=7", "block=8", "blocks=2"]))
+
     def test_a_block_that_differs_is_exit_1_and_says_what(self):
         rc, lines, _ = self.follow("--from", "8", "--blocks", "2", wrong=9, code=1)
         self.assertEqual(rc, 1)
@@ -134,6 +138,16 @@ class Run(unittest.TestCase):
     def test_a_block_of_another_runtime_is_exit_3_and_nothing_is_compared(self):
         rc, lines, _ = self.follow("--from", "8", "--blocks", "1", spec=603)
         self.assertEqual((rc, lines), (3, ["follow: the chain ran block 8 with runtime 602, this program holds 603"]))
+
+    def test_a_loopback_address_is_tried_on_the_docker_host_too(self):
+        class OnTheHost(FakeNode):
+            def post(self, body):
+                if follow.config.HOST_GATEWAY not in self.url:
+                    raise follow.seeder.NodeUnreachable("no answer")
+                return super().post(body)
+
+        rc, lines, _ = self.follow("--blocks", "1", node=OnTheHost, env={"NODE_URL": "0:9944"})
+        self.assertEqual((rc, lines[-1]), (0, "blocks=1 same=1 values_written=2"))
 
     def test_a_node_that_refuses_is_exit_1_with_one_line(self):
         class Refuses(FakeNode):

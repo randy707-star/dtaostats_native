@@ -1,7 +1,7 @@
 """The mirrored-code check of tools/bump.sh (step b): subtensor functions that this crate rebuilds.
 
-src/ff.rs (and the root sale's writes in src/sim.rs) rebuild some of subtensor's own functions
-instead of calling them: the pieces the src/ff.rs row of docs/upgrade.md names. A new release can change one
+src/ff.rs, src/sim.rs and others rebuild some of subtensor's own functions instead of calling them:
+the pieces docs/upgrade.md names ("Where the chain logic is"). A new release can change one
 of them while every storage declaration stays the same, and the forecast would then go on
 computing the old rule without a sign. tools/bump/mirror.txt names each rebuilt function: its file
 in subtensor's tree, its name (and, when the name is not unique in that file, the impl it is in),
@@ -14,14 +14,20 @@ Each listed function is found and its body hashed the same way:
   sha256, the first 12 hex digits.
 String and char literals are kept as they are: a brace or a comment marker inside one is text.
 So a comment, a blank line or an indent changes no hash; any change to the code does.
+A function under #[cfg(test)] does not count: subtensor builds it for its own tests alone, and the chain runs another.
 
 usage:
   mirror.py check --tree <subtensor tree> --list <mirror.txt>
   mirror.py hash --tree <subtensor tree> <path> <fn or impl::fn>   (prints one function's sha12)
+  mirror.py diff --tree <subtensor tree> --old <the tree before> --list <mirror.txt>
+                 (what changed in each listed function that is not the same, comments left out)
+  mirror.py accept --tree <subtensor tree>
+                 (when a person has read the changed functions: the sums of this tree go into mirror.txt, and
+                 the files it names, with their git blob ids, into tests/fixtures/mirror)
 check prints one line per listed function, then one summary line:
   MIRROR SAME <path> <fn> <sha12>
   MIRROR CHANGED <path> <fn> <sha12 in the list> -> <sha12 now> (ours: <where>)
-  MIRROR GONE <path> <fn> (ours: <where>)        no such function, or no such file
+  MIRROR GONE <path> <fn> (ours: <where>)        no such function (or only one for tests), or no such file
   MIRROR_SUMMARY same <n> changed <n> gone <n> of <n>
 Exit 0: every function the same. Exit 1: one changed or gone (the bump stops: the rule our code
 rebuilds must be read again against the new release). Exit 2: the list, or a file it names, cannot
@@ -33,10 +39,15 @@ mirror.txt: one function a line, fields split by spaces:
 <fn> may be <impl>::<fn> (the impl block's type, as written after `impl`). '#' starts a comment
 line; blank lines are skipped.
 """
+import difflib
 import hashlib
 import os
 import re
+import shutil
 import sys
+
+LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mirror.txt")
+COPIES = os.path.join(os.path.dirname(LIST), "..", "..", "tests", "fixtures", "mirror")
 
 
 class ParseError(Exception):
@@ -149,6 +160,11 @@ def find_fns(text, spans, name, impl=None):
     return out, code
 
 
+def for_tests_only(code, start):
+    """Whether the function at start stands under #[cfg(test)]."""
+    return "#[cfg(test)]" in code[max(code.rfind(c, 0, start) for c in ";{}") + 1:start]
+
+
 def body_text(text, spans, code, start):
     """The function from start to the closing brace of its body, comments removed. Before the body
     opens, a ";" inside ( ) or [ ] (an array type such as [u8; 32]) is part of the signature; a ";"
@@ -189,22 +205,29 @@ def norm_hash(body):
     return hashlib.sha256("\n".join(ln for ln in lines if ln).encode("utf-8")).hexdigest()[:12]
 
 
-def fn_hash(tree, path, fn):
-    """(sha12, None) for the function, (None, "gone") when the file or the function is missing.
+def fn_text(tree, path, fn):
+    """The function without its comments, None when the file or the function is missing.
     Raises ParseError (twice, unclosed) and OSError (unreadable)."""
     impl, _, name = fn.rpartition("::")
     full = os.path.join(tree, path)
     if not os.path.isfile(full):
-        return None, "gone"
+        return None
     with open(full, "rb") as f:
         text = f.read().decode("utf-8")
     spans = code_spans(text)
     starts, code = find_fns(text, spans, name, impl or None)
+    starts = [s for s in starts if not for_tests_only(code, s)]
     if not starts:
-        return None, "gone"
+        return None
     if len(starts) > 1:
         raise ParseError(f"fn {fn} is in {path} {len(starts)} times: name its impl (<impl>::{name})")
-    return norm_hash(body_text(text, spans, code, starts[0])), None
+    return body_text(text, spans, code, starts[0])
+
+
+def fn_hash(tree, path, fn):
+    """(sha12, None) for the function, (None, "gone") when there is none; raises as fn_text does."""
+    text = fn_text(tree, path, fn)
+    return (None, "gone") if text is None else (norm_hash(text), None)
 
 
 def read_list(path):
@@ -249,7 +272,46 @@ def check(tree, list_path):
     return 0 if same == len(rows) else 1
 
 
+def diff(tree, old, list_path):
+    """Print what changed in each listed function that is not the same in tree, from its text in old."""
+    for path, fn, want, ours in read_list(list_path):
+        if fn_hash(tree, path, fn)[0] != want:
+            print(f"\n{path} {fn}\nours: {ours}")
+            before, now = ([ln for ln in (fn_text(t, path, fn) or "").splitlines() if ln.strip()] for t in (old, tree))
+            print("\n".join(difflib.unified_diff(before, now, "before", "now", lineterm="")))
+    return 0
+
+
+def accept(tree):
+    rows = read_list(LIST)
+    now = [fn_hash(tree, path, fn)[0] for path, fn, _, _ in rows]
+    gone = [f"{path} {fn}" for (path, fn, _, _), h in zip(rows, now) if h is None]
+    if gone:
+        print("MIRROR NOT ACCEPTED: gone in this tree, take the lines out or name what took their place: " + ", ".join(gone))
+        return 1
+    with open(LIST, encoding="utf-8") as f:
+        text = f.read()
+    for (path, fn, was, _), h in zip(rows, now):
+        text = text.replace(f"{path} {fn} {was} ", f"{path} {fn} {h} ")
+    files = {}
+    for path in sorted({r[0] for r in rows}):
+        with open(os.path.join(tree, path), "rb") as f:
+            files[path] = f.read()
+    shutil.rmtree(COPIES)
+    ids = "".join(f"{hashlib.sha1(b'blob %d' % len(data) + bytes(1) + data).hexdigest()} {path}\n" for path, data in files.items())
+    for path, data in {**files, "blobs.txt": ids.encode()}.items():
+        os.makedirs(os.path.dirname(os.path.join(COPIES, path)), exist_ok=True)
+        with open(os.path.join(COPIES, path), "wb") as f:
+            f.write(data)
+    with open(LIST, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(f"MIRROR ACCEPTED {len(rows)} functions, {sum(h != r[2] for h, r in zip(now, rows))} of them with a new sum")
+    return 0
+
+
 def main(argv):
+    if len(argv) == 3 and argv[:2] == ["accept", "--tree"]:
+        return accept(argv[2])
     if len(argv) == 5 and argv[0] == "check" and argv[1] == "--tree" and argv[3] == "--list":
         return check(argv[2], argv[4])
     if len(argv) == 5 and argv[0] == "hash" and argv[1] == "--tree":
@@ -260,7 +322,10 @@ def main(argv):
             return 2
         print(f"MIRROR_HASH {argv[3]} {argv[4]} {got or why}")
         return 0 if got else 1
-    print("usage: mirror.py check --tree <subtensor tree> --list <mirror.txt> | hash --tree <tree> <path> <fn>")
+    if len(argv) == 7 and argv[0] == "diff" and argv[1::2] == ["--tree", "--old", "--list"]:
+        return diff(argv[2], argv[4], argv[6])
+    print("usage: mirror.py check --tree <subtensor tree> --list <mirror.txt> | hash --tree <tree> <path> <fn>"
+          " | diff --tree <tree> --old <tree> --list <mirror.txt> | accept --tree <tree>")
     return 2
 
 

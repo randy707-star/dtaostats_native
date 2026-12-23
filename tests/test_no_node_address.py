@@ -30,10 +30,10 @@ Exceptions, each with its reason, and nothing broader:
     VENDORED.md); its README.md and Cargo.toml link the crate's package, docs and badge pages. Those
     three hosts are allowed in files under VENDOR_DIR only. There, ws URLs, NAMES and every other host
     are still findings, and in any other file the three hosts are findings as before.
-  - MIRROR_COPIES (R6): tests/fixtures/mirror-v602/ holds upstream subtensor v602 files kept byte
-    for byte; the bump tool's mirrored-code check reads them (tests/test_bump.py pins each by its git
+  - MIRROR_COPIES (R6): tests/fixtures/mirror/ holds upstream subtensor files kept byte
+    for byte; the bump tool's mirrored-code check reads them (blobs.txt there has each one's git
     blob id). Upstream comments there may name the main network. A file under MIRROR_DIR whose git
-    blob id (git_blob_id: as git hash-object; all 40 hex) is the one pinned below for its path is left
+    blob id (git_blob_id: as git hash-object; all 40 hex) is the one in blobs.txt for its path is left
     out of the name check only; ws and http(s) URLs are still checked on it. Any other bytes, a pinned copy at another path, or a file outside
     MIRROR_DIR is checked in full.
 The self-tests build a temp git repo with planted addresses and show that the check fails on
@@ -70,27 +70,9 @@ PUBLIC_HOSTS_FILE = "tools/loop/config.py"
 PUBLIC_HOSTS_LINE_SHA256 = "6146baedfc21e3df97ba03b515e192a1d7a372863047d3f9f2f02f6d99f7e2f2"
 VENDOR_DIR = "vendor/safe-bigmath/"
 VENDOR_HOSTS = frozenset({"crates.io", "docs.rs", "img.shields.io"})
-MIRROR_DIR = "tests/fixtures/mirror-v602/"
-MIRROR_COPIES = {  # path under MIRROR_DIR: the git blob id of the whole file
-    # upstream v602 byte copy
-    "pallets/subtensor/src/coinbase/block_step.rs": "e8428199d4ba33eb3f79bbf24ea28e524a3961af",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/coinbase/credited_flow.rs": "f4d174f9191cb9929738338fb7c01acb54d9dd59",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/coinbase/pool_liquidity_tax.rs": "1b640543b79351a3415d0b5416f7dd266d3eab6f",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/coinbase/run_coinbase.rs": "2e04b18f2bb93ff1be953b58e8e122798b61ccdf",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/coinbase/subnet_emissions.rs": "98fab2e08a60743511230025e5fd09cd13e33b06",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/rpc_info/flow_info.rs": "61ea0bad774ef76b8f4e12fee51fb05396c14894",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/staking/claim_root.rs": "93ec0fc653811c6469ad06ae1d491301d3e982b1",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/staking/stake_utils.rs": "f7b01bc0a9661046e96737276ed56c764a6f7650",
-    # upstream v602 byte copy
-    "pallets/subtensor/src/subnets/gamma.rs": "380676918c9a77b2db4f90f43fc1d5b0d4356bce",
-}
+MIRROR_DIR = "tests/fixtures/mirror/"
+with open(os.path.join(REPO, MIRROR_DIR, "blobs.txt"), encoding="utf-8") as _f:
+    MIRROR_COPIES = dict(reversed(ln.split()) for ln in _f)  # path under MIRROR_DIR: the git blob id of the whole file
 FIXTURE_PLACEHOLDER = "archive-node-redacted"
 OWN_NODE = "own-node"  # what tools/bump/record-golden.sh writes: a block read from your own node
 FIXTURE_ENDPOINTS = frozenset({"https" + SEP + "entrypoint-" + NAMES[1] + "." + NAMES[0] + ":443", FIXTURE_PLACEHOLDER, OWN_NODE})
@@ -182,7 +164,7 @@ def findings_in(path, data, mirror_copies=None):
 
 def scan_repo(root):
     """(number of tracked files, findings) for the git work tree at root."""
-    p = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True)
+    p = subprocess.run(["git", "-c", "safe.directory=*", "-C", root, "ls-files", "-z"], capture_output=True, check=True)
     paths = [x.decode() for x in p.stdout.split(b"\0") if x]
     out = []
     for path in paths:
@@ -386,7 +368,7 @@ class SelfTest(unittest.TestCase):
                 data = f.read()
             self.assertEqual(git_blob_id(data), blob, rel)
             out[rel] = data
-        self.assertEqual(len(out), 9)
+        self.assertTrue(out)
         return out
 
     def test_mirror_copies_skip_the_name_check_only_at_their_pinned_bytes_and_path(self):
