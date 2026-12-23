@@ -233,23 +233,25 @@ Compared with the file that dtaostats.io publishes, at the same block, on all 13
   the other, the two rules bring this engine to the site's numbers on 136 of the 139
   subnets; on the other three the site's file still had an older setting (under the table). The program as
   shipped follows the chain.
-- **On a third point the site was right and we were wrong:** the alpha that a payout is divided by. This
-  version has it right (3, below).
+- **On a third point the site was right and we were wrong** until 22 December 2026: the alpha that a payout
+  is divided by (3, below).
 
 The distance to the site's file in points, median / largest over the 139 subnets, block 9,781,490 in both
 files (22 December 2026, runtime 602):
 
 | Distance in | As we ship it | 1. With the site's sharing rule | 2. And its one share for validators |
 |---|---|---|---|
-| Price drop, 1 day | 0.015 / 1.43 (SN136) | 0.0002 / 1.29 (SN133) | 0.0001 / 0.068 (SN118) |
-| Price drop, 1 week | 0.12 / 7.23 (SN136) | 0.004 / 4.91 (SN133) | 0.002 / 0.48 (SN118) |
-| Price drop, 4 weeks | 0.49 / 28.20 (SN80) | 0.043 / 5.66 (SN133) | 0.039 / 1.88 (SN118) |
+| Price drop, 1 day | 0.016 / 1.43 (SN136) | 0.0004 / 1.29 (SN133) | 0.0001 / 0.068 (SN118) |
+| Price drop, 1 week | 0.12 / 7.22 (SN136) | 0.005 / 4.90 (SN133) | 0.003 / 0.48 (SN118) |
+| Price drop, 4 weeks | 0.51 / 28.29 (SN80) | 0.049 / 5.63 (SN133) | 0.048 / 1.88 (SN118) |
 | Alpha yield, 4 weeks | 0.002 / 9.18 (SN70) | 0.002 / 9.20 (SN70) | 0.002 / 9.20 (SN70) |
-| 4-week estimate | 0.92 / 26.32 (SN80) | 0.041 / 7.41 (SN70) | 0.038 / 7.21 (SN70) |
-| Subnets within 1 point on the estimate | 73 | 134 | 136 |
+| 4-week estimate | 0.94 / 26.40 (SN80) | 0.042 / 7.32 (SN70) | 0.040 / 7.14 (SN70) |
+| Subnets within 1 point on the estimate | 72 | 134 | 136 |
 
 The price drops and the yield are those of `miners_hold`; the estimate is `yield_4wpct`, in which all miners
-sell. Both rules were read out of the site's own numbers and tested on all 139 subnets. This program can make the
+sell. The open longs pay their interest in our columns. The state we had kept of this block does not hold them, so
+we took them from block 9,783,469 and left out those opened after this block. Both rules were read out of the site's
+own numbers and tested on all 139 subnets. This program can make the
 last column for any block: [The site's rules, side by side](checks.md#the-sites-rules-side-by-side).
 
 **The three subnets that stay outside 1 point** are SN44, SN70 and SN118. Their owners set a new split of the
@@ -259,7 +261,7 @@ other subnets. No other subnet changed one of the two between block 9,781,083 an
 This engine reads the split at the block itself; the site's file still had the old one. You can see it in the
 site's file without a forecast: its `burnpct` of SN70 is 0.41, the old miners' share, and the chain had
 0.5285 by then. With nothing but the old values of these two put back on the three, all 139 subnets are within
-0.21 points, the median is 0.032.
+0.27 points, the median is 0.037.
 
 ### 1. How the TAO is shared
 
@@ -288,14 +290,14 @@ bought alpha with).
 This file shows the chain's number as `observed.tao_emission` on each row.
 
 The TAO a pool receives holds its price up. SN80 shows it best: with the miners holding, its price after four
-weeks is 21.7 % higher here and 6.5 % lower in the site's file. With the site's sharing rule alone, this
+weeks is 21.8 % higher here and 6.5 % lower in the site's file. With the site's sharing rule alone, this
 engine gives 6.5 % lower too. And the difference shows most in a small pool: SN58's holds 2,572 TAO, and
 0.001 TAO a block is 202 TAO in four weeks, 8 % of the pool.
 
 | 4-week estimate at that block, in percent | This backend | The site's file |
 |---|---|---|
-| SN58 | -30.06 | -18.69 |
-| SN64 | 4.34 | 4.64 |
+| SN58 | -30.13 | -18.69 |
+| SN64 | 4.27 | 4.64 |
 | SN4 | 4.31 | 4.67 |
 
 The command `docker compose run --rm native --block 9781490` gives the three numbers of this backend: they are
@@ -333,7 +335,7 @@ We take the share subnet by subnet: what root's stakers got of the last payout
 
 ### 3. Which alpha a payout is divided by
 
-On this point the site was right and we were wrong, up to the version before this one. The yield divides each
+On this point the site was right and we were wrong until 22 December 2026. The yield divides each
 payout by the alpha on stake just before it (**The yield**, above). We took all alpha outside the pool, less what
 the protocol holds, what was burned and what still waits to be paid out. But alpha outside the pool can be on no
 stake: a long position of the chain's lending holds its collateral and the alpha it lifted out of the pool, and
@@ -342,7 +344,7 @@ by it.
 
 - At block 9,781,083, 24 such positions were open on 21 subnets. They held 59 % of that alpha on SN97, 41 % on
   SN13 and 31 % on SN3.
-- On SN97, at block 9,781,490, the version before this one gave a 4-week yield of 5.43 %. This version gives 11.88 %,
+- On SN97, at block 9,781,490, our version of 22 December gave a 4-week yield of 5.43 %. This version gives 11.88 %,
   and the site's file of the same block has 11.89 %.
 - All of the alpha is accounted for. At block 9,781,083 the alpha on stake, the alpha in lending positions and
   the alpha that waits in `PendingBasketDeposits` to be staked add up to the whole, to the last unit, on each of
@@ -354,7 +356,7 @@ by it.
 ### Root, once the prices have fallen
 
 Root sells every dividend the chain gives its stakers. If all miners sell too, the subnet prices add up to 1
-or less after about 9 and a half days. From there the chain takes root's alpha back instead of paying it, and
+or less after about 9.3 days (from block 9,783,529). From there the chain takes root's alpha back instead of paying it, and
 the forecast follows the chain (`ROOT_SELL_RULE`, default `chain-flag`).
 
 ### How to read a key

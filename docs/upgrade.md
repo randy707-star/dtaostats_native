@@ -28,7 +28,7 @@ service runs on. After a `STOP`, after Ctrl-C and when the terminal is gone, `Ca
 they were. All logs and tables are in `target/upgrade/<time>/`.
 
 Both moves, tried from a clean checkout on a server with 8 cores at 2 GHz and 16 GB of memory, with 5 compile jobs (`CARGO_JOBS=5`), beside a node of the
-main network and other services. Nothing of the build was cached. The compilers used 3.3 GB of memory at most. Minutes and seconds:
+main network and other services. Nothing of the build was cached. The compilers used 3.4 GB of memory at most. Minutes and seconds:
 
 | Part | 601 to 602 | A made-up release: 602 with one rule changed |
 |---|---|---|

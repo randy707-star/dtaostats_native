@@ -48,7 +48,7 @@ the values read at the end of H+1. There is no comparison for the first block pr
 gap, or when H+1's parent hash is not H's. A subnet matches when its 12 counters and the global gate
 bar agree. The root proportion of a subnet whose epoch ran in H+1 is listed apart and not counted: it
 follows the payout per neuron, which the seed does not hold. It also follows what the chain recycles of waiting
-root dividends at the start of a block, and the seed does not hold those rows either: such a block, 4 of 388 in
+root dividends at the start of a block, and the seed does not hold those rows either: such a block, 38 of 4,168 in
 our longest row, counts as a mismatch ([How we check it](checks.md#how-we-check-it-against-the-chain)). The
 README gives the live result. A
 reading of the finalized child cannot recover an intermediate balance overwritten later in that
@@ -217,13 +217,14 @@ the next one. Further failures double the wait up to 1 h. A finished run resets 
 
 ## When the latest file is stale
 
-The loop sets `meta.stale` on the last good file in two cases. Its health check fails and the
+The loop sets `meta.stale` on the last good file in three cases. Its health check fails and the
 process stays alive. `meta.stale_reason` gives the cause and `meta.stale_fix` the fix.
 
 | Cause | What happens next |
 |---|---|
 | The node refuses access (HTTP 403 or 429). | The loop stops sending node requests. Restore access and restart the service to resume. |
 | The binary's `version` answer is missing or broken. | No block is read. The loop asks the binary again at every poll and logs one recovery line when it gets a usable answer. |
+| The node gives no usable answer after a block was read. | The loop asks again, at growing intervals of at most 60 s. When the node is back, the missed blocks are read in order and the files are current again. |
 
 A runtime spec change on the chain is not a stale case: the loop keeps writing files, each flagged
 with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `tools/upgrade.sh` with the new

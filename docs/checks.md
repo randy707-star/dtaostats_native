@@ -149,8 +149,8 @@ it for about 50 minutes. For our pair of 22 December 2026, block 9,781,490 in bo
 ```
 The 4-week estimate (yield_4wpct) at block 9781490, in points
 against the site's file /data/site.json (block 9781490):
-  as this program ships it: median 0.916, largest 26.32 (SN80), 73 of 139 subnets within 1 point
-  by old-sharing,validators-keep:8.94: median 0.038, largest 7.21 (SN70), 136 of 139 subnets within 1 point
+  as this program ships it: median 0.936, largest 26.40 (SN80), 72 of 139 subnets within 1 point
+  by old-sharing,validators-keep:8.94: median 0.040, largest 7.14 (SN70), 136 of 139 subnets within 1 point
 every subnet: /data/compare/comparison.csv
 ```
 
@@ -160,15 +160,17 @@ have of 22 December 2026, each as median, largest, and subnets within 1 point:
 
 | Our block | The site's file, block | Runtime | As this program ships it | By the two rules |
 |---|---|---|---|---|
-| 9,778,360 | 9,778,411 | 601 | 0.78, 26.22 (SN80), 79 | 0.027, 0.49 (SN130), 139 |
-| 9,778,824 | 9,778,825 | 601 | 0.80, 26.19 (SN80), 78 | 0.033, 0.20 (SN103), 139 |
-| 9,781,083 | 9,781,083 | 601 | 0.84, 26.86 (SN80), 79 | 0.035, 0.21 (SN16), 139 |
-| 9,781,490 | 9,781,490 | 602 | 0.92, 26.32 (SN80), 73 | 0.038, 7.21 (SN70), 136 |
+| 9,778,360 | 9,778,411 | 601 | 0.81, 26.29 (SN80), 79 | 0.036, 0.47 (SN130), 139 |
+| 9,778,824 | 9,778,825 | 601 | 0.81, 26.27 (SN80), 79 | 0.036, 0.27 (SN13), 139 |
+| 9,781,083 | 9,781,083 | 601 | 0.84, 26.95 (SN80), 77 | 0.037, 0.27 (SN13), 139 |
+| 9,781,490 | 9,781,490 | 602 | 0.94, 26.40 (SN80), 72 | 0.040, 7.14 (SN70), 136 |
 
 The first pair is 51 blocks apart, so it holds more trading. The first three blocks were made by the rules of
 runtime 601, and this version holds those of 602: with `--block` it refuses them in one line, because a count by
 the wrong rules would look like a right one. Their rows come from the same engine, started by hand on the states
-we had kept (`NATIVE_NODE_SPEC=601`; the forecasts of the two builds are the same from the same block).
+we had kept (`NATIVE_NODE_SPEC=601`; the forecasts of the two builds are the same from the same block). All four rows
+were counted again with this version. The kept states do not hold the open longs, so we took these
+from block 9,783,469 and left out, for each row, those opened after its block.
 
 The rules:
 

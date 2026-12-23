@@ -10,14 +10,14 @@ runtime crates and calls their code.
 | What counts | What we measured |
 |---|---|
 | **Accuracy** | Four weeks ahead, no price drop and no yield is more than 0.053 percentage points away from what the chain's own code gives when it runs all 201,600 blocks under the same assumptions. The next block, foretold one block before, is equal on all 139 subnets in 597 of 606 live blocks; in the other 9 one value is off by less than 0.0002 %, the root proportion of some subnets ([why](docs/checks.md#how-we-check-it-against-the-chain)). And 1,350 finalized blocks in a row, run with all their transactions, end in the state root that the chain wrote into each header. [Check it on your node](docs/checks.md#how-we-check-it-against-the-chain). |
-| **Update frequency** | Every finalized block has a file with a forecast: 139 subnets, both scenarios, 4 weeks. On 2 cores the file is there 8.4 s after the block is read, 37 s after the chain made the block: about 30 s pass until a block is final. 2.0 hours beside a live node: 606 blocks, none left out, no restart, and 99.5 % of the files hold the forecast that starts from their very own block. |
+| **Update frequency** | Every finalized block has a file with a forecast: 139 subnets, both scenarios, 4 weeks. On 2 cores the file is there 8.5 s after the block is read, 37 s after the chain made the block: about 30 s pass until a block is final. 2.0 hours beside a live node: 606 blocks, none left out, no restart, and 99.5 % of the files hold the forecast that starts from their very own block. |
 | **Subtensor upgrades** | One command: `tools/upgrade.sh 603`. It ends with `READY` and the new runtime in service, or with `STOP`, the reason, and the old service running on. From 601 to 602 the new runtime was in service after 15 minutes, on 8 cores. The next block always comes from the chain's own code. The four weeks take a shortcut, the fast engine; when a release changes a rule in it, the command shows which subnets differ and by how much, and the chain's own code makes that forecast too. |
 
 ## Start in 3 steps
 
 You need a Linux host with Docker 20.10 or later and Compose v2, and a subtensor node (full or archive). The build needs
 the internet, 8 GB of free memory and 7 GB of disk. The running service needs 2 cores (on average it uses 1.3) and
-200 MB of memory; the 7,200 block files that it keeps take 3.5 GB.
+300 MB of memory; the 7,200 block files that it keeps take 3.5 GB.
 
 1. **Node.** Start it with `--rpc-external` and keep port 9944 closed to the outside. The service looks for it at
    port 9944 of the Docker host. A host with ufw needs
