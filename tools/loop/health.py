@@ -55,8 +55,10 @@ def check(out_dir, now=None):
     line = f"HEALTHY block {meta.get('block')}, file {age:.0f} s old{forecast_words(meta)}"
     mismatch = meta.get("native_spec_mismatch")
     if isinstance(mismatch, dict):
-        line += (f"; the node runs runtime spec {mismatch.get('node_spec')} since block {mismatch.get('since_block')}, "
-                 f"this build spec {mismatch.get('build_spec')}: see meta.native_meter")
+        # "since" only when the service read the block before the change too; else the change may be older
+        since = "since" if mismatch.get("change_seen") is True else "first seen at"
+        line += (f"; the node runs runtime spec {mismatch.get('node_spec')}, {since} block {mismatch.get('since_block')}; "
+                 f"this build has spec {mismatch.get('build_spec')}: see meta.native_meter")
     elif "spec_version" in meta:
         line += f"; rules of runtime {meta['spec_version']}"
     meter = meta.get("native_meter")

@@ -225,7 +225,8 @@ fn upgrade_marker_spec() -> u32 {
 }
 
 /// The environment variable that lets a seed of another runtime spec through the upgrade-marker
-/// check: NATIVE_NODE_SPEC=<n> accepts a seed whose spec_version and LastRuntimeUpgrade are both n.
+/// check: NATIVE_NODE_SPEC=<n> accepts a seed whose spec_version and LastRuntimeUpgrade are both n, and the
+/// block in which the chain changed to n (LastRuntimeUpgrade still names an older spec there).
 /// The block loop sets it, for one step or one forecast, only when the node already runs spec n
 /// and this build does not: the replay then runs this build's runtime on the newer chain state, and
 /// the loop's live next-block check shows whether its values still match the chain's. Unset or
@@ -430,7 +431,9 @@ fn seed_storage(seed: &Seed) -> (Storage, SeedStats) {
 }
 
 /// seed_storage with every seed check (each kv key and value, SA09, no Aura authorities in the
-/// seed) as an error naming it instead of a panic. SA09 also accepts the spec NODE_SPEC_VAR names.
+/// seed) as an error naming it instead of a panic. SA09 also accepts the spec NODE_SPEC_VAR names, and
+/// the one block in which the chain changed its code to the compiled spec or to that one: the state of
+/// that block still names the older spec, because the new code writes its own at the start of the next.
 fn try_seed_storage(seed: &Seed) -> Result<(Storage, SeedStats), String> {
     try_seed_storage_as(seed, accepted_node_spec()?)
 }
@@ -469,7 +472,10 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
     let marker_is = |spec: u32| u64::from(lru_spec) == u64::from(spec) && seed.spec == u64::from(spec) && r.is_empty();
     let sa09 = marker_is(want);
     // Another spec only when the caller names it (NODE_SPEC_VAR), and only that one.
-    let accepted = !sa09 && node_spec.is_some_and(|n| n != want && marker_is(n));
+    let other = node_spec.filter(|n| *n != want);
+    let accepted = !sa09 && other.is_some_and(marker_is);
+    let runs = |spec: u32| seed.spec == u64::from(spec);
+    let changing = !sa09 && !accepted && r.is_empty() && u64::from(lru_spec) < seed.spec && (runs(want) || other.is_some_and(runs));
     say(format!(
         "SA09 LastRuntimeUpgrade spec_version={lru_spec} spec_name={lru_name} raw={} seed.spec_version={} compiled_runtime_spec={runtime_spec} -> {}",
         tohex(&lru_raw),
@@ -478,11 +484,13 @@ fn try_seed_storage_as(seed: &Seed, node_spec: Option<u32>) -> Result<(Storage, 
             "OK".to_string()
         } else if accepted {
             format!("ACCEPTED: {NODE_SPEC_VAR}={lru_spec}, the node's spec; replayed with the compiled spec {want}")
+        } else if changing {
+            format!("ACCEPTED: the block in which the chain changed from spec {lru_spec} to {}; replayed with the compiled spec {want}, without what the new code changes once in stored values", seed.spec)
         } else {
             "FAIL".to_string()
         }
     ));
-    if !sa09 && !accepted {
+    if !sa09 && !accepted && !changing {
         // A self-consistent seed (both spec fields name lru_spec, no bytes left over) of another spec than
         // the build's and the one NODE_SPEC_VAR names: the loop's STOP SPEC_MISMATCH, with its fix. Any other
         // fail is a damaged seed: the old text, and no NODE_SPEC_VAR fix (it could not pass).

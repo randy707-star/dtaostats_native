@@ -65,10 +65,10 @@ GOLDEN = {"golden1": 9632036, "golden2": 9631888}
 # The blocks of tests/golden.sh, recorded at spec 601 and at spec 602: the real binary is checked against the chain
 # on these. (golden1 and golden2 were recorded at spec 497: the chain's rules changed since, so they are input only.)
 GOLDEN601 = {"golden601a": 9778360, "golden601b": 9778362, "golden601c": 9778319}
-GOLDEN602 = {"golden602b": 9781200, "golden602c": 9781199}
+GOLDEN602 = {"golden602a": 9781144, "golden602b": 9781200, "golden602c": 9781199}
 RECORDED = {**GOLDEN601, **GOLDEN602}
 DRAINED = {"golden601a": [66], "golden601b": [36, 64], "golden601c": [107],  # epochs in block B+1
-           "golden602b": [99, 106], "golden602c": [107]}
+           "golden602a": [], "golden602b": [99, 106], "golden602c": [107]}
 BLOCK_OF = {**GOLDEN, **RECORDED}
 # sha256 of the main network's public domain: the test pins config.PUBLIC_DOMAIN without naming it in
 # this file.
@@ -1860,13 +1860,14 @@ def lru_value(spec):
 
 
 def spec_chain(seed, specs):
-    """Consecutive blocks that hold the seed's storage, with the given runtime spec versions. A block of
-    another spec than the seed's also holds that spec in System.LastRuntimeUpgrade, as after an upgrade."""
-    blocks = []
+    """Consecutive blocks that hold the seed's storage, with the given runtime spec versions. As on the chain,
+    the first block of a newer spec still names the older one in System.LastRuntimeUpgrade: the new code writes
+    its own at the start of the next block."""
+    blocks, before = [], specs[0]
     for b, s in zip(fake_node.chain_from_seed(seed, len(specs)), specs):
-        b = dict(b, spec_version=s)
-        if s != seed["spec_version"]:
-            b["store"] = {**b["store"], LRU_KEY: lru_value(s)}
+        b, marker, before = dict(b, spec_version=s), min(before, s), s
+        if marker != seed["spec_version"]:
+            b["store"] = {**b["store"], LRU_KEY: lru_value(marker)}
         blocks.append(b)
     return blocks
 
@@ -1976,15 +1977,19 @@ class SpecChange(unittest.TestCase):
     """The node moves to another runtime spec than this build's: the loop keeps writing, flags it, and
     runs the step and the simulation with NATIVE_NODE_SPEC set to the node's spec."""
 
-    def mismatch(self, node, build, since):
-        return {"node_spec": node, "build_spec": build, "since_block": since, "fix": SPEC_FIX}
+    def mismatch(self, node, build, since, seen=True):
+        return {"node_spec": node, "build_spec": build, "since_block": since, "change_seen": seen, "fix": SPEC_FIX}
 
-    def test_the_test_chain_holds_the_new_spec_in_the_upgrade_marker(self):
+    def test_the_test_chain_changes_its_spec_as_the_real_one_does(self):
         seed = golden_seed("golden2")
         ours = seed["spec_version"]
         self.assertEqual(seed["kv"][LRU_KEY], lru_value(ours))  # the encoding above is the chain's
-        chain = spec_chain(seed, [ours, ours + 1])
-        self.assertEqual((chain[0]["store"][LRU_KEY], chain[1]["store"][LRU_KEY]), (lru_value(ours), lru_value(ours + 1)))
+        chain = spec_chain(seed, [ours, ours + 1, ours + 1])
+        self.assertEqual([b["spec_version"] for b in chain], [ours, ours + 1, ours + 1])
+        self.assertEqual([b["store"][LRU_KEY] for b in chain], [lru_value(ours), lru_value(ours), lru_value(ours + 1)])
+        # block 9,781,144 of the main network is such a block: the first of spec 602, its marker still 601
+        real = golden_seed("golden602a")
+        self.assertEqual((real["spec_version"], real["kv"][LRU_KEY]), (602, lru_value(601)))
 
     def test_another_spec_keeps_the_files_coming_flagged_and_the_same_spec_again_clears_the_flag(self):
         seed = golden_seed("golden2")
@@ -2009,12 +2014,12 @@ class SpecChange(unittest.TestCase):
         self.assertGreater(len([k for k in h.latest() if k.startswith("sn")]), 0)  # rows, as on any block
         self.assertEqual(h.capture.lines("WARN"), [])
         self.assertEqual(h.capture.lines("ERROR"), [
-            f"SPEC_MISMATCH: node spec {other}, build spec {ours} (first block {B + 2}); output continues with the "
+            f"SPEC_MISMATCH: node spec {other}, build spec {ours} (since block {B + 2}); output continues with the "
             f"spec {ours} rules; fix: {SPEC_FIX}"])
         self.assertEqual(len(h.capture.lines("INFO", "flags=spec_mismatch")), 1)
         code, line = health.check(h.out)
         self.assertEqual(code, 0)
-        self.assertIn(f"the node runs runtime spec {other} since block {B + 2}, this build spec {ours}", line)
+        self.assertIn(f"; the node runs runtime spec {other}, since block {B + 2}; this build has spec {ours}: ", line)
         # the same spec on: no second warning, the flag stays, since the first block
         h.at(3)
         self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2))
@@ -2031,15 +2036,62 @@ class SpecChange(unittest.TestCase):
         self.assertEqual(h.bin_calls().count("version"), 1)
         self.assertIsNone(h.loop.mismatch)
 
+    def test_the_file_of_the_block_of_the_change_says_so_and_so_does_the_next_check(self):
+        seed = golden_seed("golden2")
+        B, ours = seed["block"], seed["spec_version"]
+        for build in (ours, ours + 1):  # the program of the spec before the change, and that of the one after it
+            with self.subTest(build=build):
+                set_env(self, LOOP_TEST_SPEC=str(build))
+                h = Harness(self, spec_chain(seed, [ours, ours, ours + 1, ours + 1, ours + 1])).start()
+                metas = [read_json(h.at(i))["meta"] for i in range(5)]  # no block is left out
+                want = {"from_spec": ours, "to_spec": ours + 1, "note": document.CHANGE_NOTE}
+                self.assertEqual([m.get("version_change") for m in metas], [None, None, want, None, None])
+                self.assertEqual([m.get("native_meter", {}).get("note") for m in metas],
+                                 [None, None, None, document.CHANGE_METER_NOTE.format(block=B + 2), None])
+                self.assertEqual([("native_spec_mismatch" in m) for m in metas],
+                                 [build != ours] * 2 + [build == ours] * 3)
+                self.assertEqual((h.bin_calls().count("step"), h.capture.lines("WARN")), (5, []))
+                said = h.capture.lines("INFO", "the chain changed from runtime spec")
+                self.assertEqual(len(said), 1)
+                self.assertTrue(said[0].startswith(f"block {B + 2}: the chain changed from runtime spec {ours} to {ours + 1} "))
+                self.assertEqual(len(h.capture.lines("INFO", "version_change")), 1)  # the flag of that block's line
+
+    def test_only_an_older_marker_is_the_block_of_a_change(self):
+        def change(raw, spec):
+            return document.version_change({"spec_version": spec, "kv": {LRU_KEY: raw}})
+
+        def marker(spec):  # SCALE compact, 1, 2 or 4 bytes, then the spec name
+            size, mode = (1, 0) if spec < 64 else (2, 1) if spec < 16384 else (4, 2)
+            return "0x" + ((spec << 2) | mode).to_bytes(size, "little").hex() + lru_value(601)[6:]
+        self.assertEqual(marker(601), lru_value(601))
+        for old, new in ((601, 602), (502, 601), (63, 64), (1, 602), (16383, 16384), (16384, 16385)):
+            self.assertEqual(change(marker(old), new), {"from_spec": old, "to_spec": new, "note": document.CHANGE_NOTE})
+            self.assertIsNone(change(marker(new), new))
+            self.assertIsNone(change(marker(new), old))  # a marker newer than the code is no change of the chain's
+        for unread in (None, "0x", "0x02"):
+            self.assertIsNone(change(unread, 602))
+        self.assertIsNone(document.version_change({"spec_version": 602, "kv": {}}))
+
     def test_another_spec_at_the_first_block_writes_a_flagged_file(self):
         seed = golden_seed("golden2")
         B, other = seed["block"], seed["spec_version"] + 1
         h = Harness(self, spec_chain(seed, [other])).start()
         path = h.at(0)
         self.assertEqual(os.path.basename(path), f"dtaostats-{B}.json")
-        self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, other - 1, B))
-        self.assertEqual(health.check(h.out)[0], 0)
+        self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, other - 1, B, seen=False))
+        code, line = health.check(h.out)
+        self.assertEqual(code, 0)  # the block of the change is not known: the service was not there
+        self.assertIn(f"; the node runs runtime spec {other}, first seen at block {B}; this build has spec {other - 1}: ", line)
+        self.assertEqual(len(h.capture.lines("ERROR", f"(first seen at block {B})")), 1)
         self.assertEqual(h.bin_calls().count("step"), 1)
+
+    def test_a_change_in_the_blocks_that_were_missed_is_first_seen_not_since(self):
+        seed = golden_seed("golden2")
+        B, ours = seed["block"], seed["spec_version"]
+        h = Harness(self, spec_chain(seed, [ours, ours, ours + 1, ours + 1]), env={"CATCHUP_MAX_BLOCKS": "0"}).start()
+        h.at(0)
+        h.at(3)  # blocks B+1 and B+2 are never read
+        self.assertEqual(h.latest()["meta"]["native_spec_mismatch"], self.mismatch(ours + 1, ours, B + 3, seen=False))
 
     def test_the_step_is_told_the_nodes_spec_only_while_they_differ(self):
         self.assertEqual(loop.node_spec_env({"A": "1", "NATIVE_NODE_SPEC": "7"}, None), {"A": "1"})
@@ -2070,7 +2122,7 @@ class SpecChange(unittest.TestCase):
                 # the head, one info post (no retry: the other spec explains the API errors), the storage
                 self.assertEqual([[m for m, _ in p][0] for p in h.node.posts[n:]],
                                  ["chain_getFinalizedHead", "chain_getHeader", "state_queryStorageAt"])
-                self.assertEqual(h.loop.mismatch, {"spec": ours + 1, "since": B + 1})
+                self.assertEqual(h.loop.mismatch, {"spec": ours + 1, "since": B + 1, "seen": True})
                 warns = h.capture.lines("WARN")
                 self.assertEqual(len(warns), 2, warns)
                 self.assertIn(f"block {B + 1}: the node's runtime spec {ours + 1} answers the runtime APIs", warns[0])
@@ -2113,7 +2165,7 @@ class SpecChange(unittest.TestCase):
         path = h2.at(2)
         self.assertEqual(os.path.basename(path), f"dtaostats-{B + 2}.json")
         self.assertEqual((len(h2.capture.lines("ERROR", "SPEC_MISMATCH: ")), len(h2.capture.lines("WARN"))), (1, 0))
-        self.assertEqual(h2.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2))
+        self.assertEqual(h2.latest()["meta"]["native_spec_mismatch"], self.mismatch(other, ours, B + 2, seen=False))
         self.assertEqual(health.check(h2.out)[0], 0)
 
     def test_a_catch_up_goes_on_through_a_spec_change(self):
@@ -2873,11 +2925,12 @@ class SetupFaults(unittest.TestCase):
         # the fix text, the same for every node spec
         fix = "the image is older than this kit or the chain moved: git pull, then docker compose up -d --build"
         self.assertEqual(loop.SPEC_FIX, fix)
-        line = ("SPEC_MISMATCH: node spec {n}, build spec 497 (first block {b}); output continues with the spec 497 "
+        line = ("SPEC_MISMATCH: node spec {n}, build spec 497 ({s} block {b}); output continues with the spec 497 "
                 "rules; fix: " + fix)
-        self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, b=10), line.format(n=499, b=12)])
+        self.assertEqual(h.capture.lines("ERROR"), [line.format(n=498, s="first seen at", b=10),
+                                                    line.format(n=499, s="since", b=12)])
         self.assertEqual(h.loop._mismatch_meta(), {"node_spec": 499, "build_spec": 497, "since_block": 12,
-                                                   "fix": fix})
+                                                   "change_seen": True, "fix": fix})
         h.loop._check_spec({"block": 13, "spec_version": 497}, flags)
         self.assertEqual(flags, ["spec_mismatch"] * 3)
         self.assertEqual((h.capture.lines("WARN"), len(h.capture.lines("INFO", "again, this build's"))), ([], 1))

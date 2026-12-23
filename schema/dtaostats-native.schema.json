@@ -775,12 +775,37 @@
           "type": "number",
           "description": "Seconds the replay step took."
         },
+        "version_change": {
+          "type": "object",
+          "description": "Only in the file of the block in which the chain changed its code. The node names the new runtime spec for that block, while the state still names the one before: the new code writes its own, and makes its one-time changes to stored values, at the start of the next block.",
+          "required": [
+            "from_spec",
+            "to_spec",
+            "note"
+          ],
+          "properties": {
+            "from_spec": {
+              "type": "integer",
+              "description": "The runtime spec that the state of this block names: the one before the change."
+            },
+            "to_spec": {
+              "type": "integer",
+              "description": "The runtime spec that the next block runs."
+            },
+            "note": {
+              "type": "string",
+              "description": "What it means for the next block's native_meter."
+            }
+          },
+          "additionalProperties": false
+        },
         "native_spec_mismatch": {
           "type": "object",
           "required": [
             "node_spec",
             "build_spec",
             "since_block",
+            "change_seen",
             "fix"
           ],
           "properties": {
@@ -795,6 +820,10 @@
             "since_block": {
               "type": "integer",
               "description": "The first block of the node's spec that this run read."
+            },
+            "change_seen": {
+              "type": "boolean",
+              "description": "True when this run also read the block before since_block, which had another spec: the chain changed at since_block. False when this run started, or came back after missed blocks, on the node's new spec: the chain changed at since_block or before it."
             },
             "fix": {
               "type": "string",
@@ -996,6 +1025,10 @@
         },
         "equal": {
           "type": "integer"
+        },
+        "note": {
+          "type": "string",
+          "description": "Only when the chain changed its code in block predicted_at: a difference here can come from what the new code changed once in stored values."
         },
         "mismatch": {
           "type": "array",

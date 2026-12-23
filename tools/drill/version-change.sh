@@ -13,10 +13,11 @@
 #     the drill reads (never docker logs). Before the service starts, `docker compose config` must
 #     show that folder, that network and that node, or the drill refuses;
 #   - waits for the first dtaostats.json and for the container to be healthy;
-#   - makes the fake node report runtime spec DRILL_SPEC (this build's spec + 1 by default), with
-#     that spec in System.LastRuntimeUpgrade too, as after a real upgrade, and checks that new block
-#     files keep coming, each with meta.native_spec_mismatch naming both specs, that the container
-#     stays healthy, and that it is not restarted;
+#   - makes the fake node report runtime spec DRILL_SPEC (this build's spec + 1 by default) from its
+#     next block on, the way the chain does it (the first block of the new spec still names the older
+#     one in System.LastRuntimeUpgrade), and checks that new block files keep coming with none left
+#     out, each with meta.native_spec_mismatch naming both specs, that the file of that first block
+#     says so in meta.version_change, that the container stays healthy, and that it is not restarted;
 #   - makes the fake node report this build's spec again and checks that the flag clears, that the
 #     container is still healthy, and still with no restart;
 #   - whatever happened before, removes only what it made: the service's containers (docker compose
@@ -187,6 +188,21 @@ flagged_after() {
   b=$(echo "$s" | field latest_block)
   [ "$b" -gt "$1" ] 2> /dev/null && [ "$(echo "$s" | field mismatch)" = "$2" ]
 }
+# The kept block files with meta.version_change ("<block>:<from>/<to>", or none), and whether the kept files
+# follow block on block.
+change_files() {
+  "${COMPOSE[@]}" exec -T native python3 -I -c '
+import json, os, re
+names = (re.fullmatch("dtaostats-([0-9]+)[.]json", n) for n in os.listdir("/data/blocks"))
+blocks = sorted(int(m.group(1)) for m in names if m)
+said = []
+for b in blocks:
+    change = json.load(open("/data/blocks/dtaostats-%d.json" % b))["meta"].get("version_change")
+    if change:
+        said.append("%d:%d/%d" % (b, change["from_spec"], change["to_spec"]))
+print("change=%s row=%s" % (",".join(said) or "none", "whole" if len(blocks) == blocks[-1] - blocks[0] + 1 else "gap"))
+' 2> /dev/null
+}
 # The fake node's head block number: two posts to the node from inside the service's container (the
 # host has no route into the drill's internal network).
 node_head() {
@@ -299,7 +315,7 @@ meta_fields | while IFS= read -r l; do say "    $l"; done
 wait_until $(( 3 * BS + 60 )) files_at_least 2 || fail "no second block file"
 say "blocks flow: $(volume)"
 
-# The switch: the node now runs another runtime spec, its upgrade marker too.
+# The switch: from the next block on, the node runs another runtime spec.
 set_spec "$NEW_SPEC"
 T_SWITCH=$(date -u +%s)
 HEAD_SWITCH=$(node_head)
@@ -311,6 +327,9 @@ say "a new block file, flagged, $(( $(date -u +%s) - T_SWITCH )) s after the swi
 meta_fields | while IFS= read -r l; do say "    $l"; done
 wait_until $(( 3 * BS + 60 )) flagged_after "$FIRST_FLAGGED" "$NEW_SPEC/$BUILD_SPEC" || fail "the files stopped after the switch: $(volume)"
 say "the files keep coming on the other spec: $(volume)"
+CHANGE=$(change_files)
+say "the block of the change and the kept files: $CHANGE"
+echo "$CHANGE" | grep -qE "^change=[0-9]+:$BUILD_SPEC/$NEW_SPEC row=whole$" || fail "the block of the change has no file that says so, or a block was left out"
 is_health healthy || fail "not healthy on the other spec (health: $(health))"
 [ "$(restarts)" = 0 ] || fail "the container was restarted"
 say "health: healthy on the other spec; restarts: $(restarts)"

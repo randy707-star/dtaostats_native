@@ -23,7 +23,7 @@ import terms  # noqa: E402  (tools/loop is on the path through test_loop)
 FIXTURES = RECORDED
 EMIT_SET = dict.fromkeys(FIXTURES, 139)
 PINS = {"golden601a": "05158071d8d2", "golden601b": "19a0956abd35", "golden601c": "51e2d2c515e5",
-        "golden602b": "5f2289bba63b", "golden602c": "ce699d544337"}
+        "golden602a": "6344cb69f82d", "golden602b": "5f2289bba63b", "golden602c": "ce699d544337"}
 # The two whose seeds hold the last epoch's dividends of every subnet, so the root-only flag is known, and the subnets
 # that have it: the last epoch of SN3 before block 9781200 paid root's stakers and no validator.
 ROOT_ONLY = {"golden601a": [], "golden602b": ["3"]}

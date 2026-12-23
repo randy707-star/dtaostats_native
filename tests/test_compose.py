@@ -399,6 +399,24 @@ class FakeNodeBind(unittest.TestCase):
                 finally:
                     server.server_close()
 
+    def test_the_drill_node_changes_its_spec_the_way_the_chain_does(self):
+        node = load_fake_node("drill")
+        said = {"spec": 601}
+        spec = node.SpecByBlock(lambda: said["spec"])
+        spec.note(100)
+        self.assertEqual([(spec.at(n), spec.marker(n)) for n in (1, 100, 101)], [(601, 601)] * 3)
+        said["spec"] = 602
+        spec.note(100)
+        spec.note(103)  # the same number again changes nothing
+        self.assertEqual([(spec.at(n), spec.marker(n)) for n in (100, 101, 102, 103)],
+                         [(601, 601), (602, 601), (602, 602), (602, 602)])  # 101: the block of the change
+        said["spec"] = 601  # the way back, which only a drill takes: code and marker at once
+        spec.note(105)
+        self.assertEqual([(spec.at(n), spec.marker(n)) for n in (105, 106, 107)], [(602, 602), (601, 601), (601, 601)])
+        said["spec"] = None  # no file: each block has its seed's own
+        spec.note(110)
+        self.assertEqual([(spec.at(n), spec.marker(n)) for n in (110, 111)], [(601, 601), (None, None)])
+
     def test_the_drill_node_reads_the_default_route(self):
         node = load_fake_node("drill")
         head = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"

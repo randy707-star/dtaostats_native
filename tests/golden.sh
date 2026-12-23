@@ -59,18 +59,21 @@ seed_spec() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])
 STEP_PINS="golden601a|fdb0371a38f1|68902ba8b3e3
 golden601b|0a06c6f50e83|25e4189bebc9
 golden601c|d8a3cf73fb72|80986e256a31
+golden602a|58c57540afab|1408def400e4
 golden602b|79ee52f37e57|d2aa175810e1
 golden602c|b4c86c40e77d|d428af902303"
 
-# golden601a, b and c were recorded from the chain at spec 601, golden602b and golden602c at spec 602. Each one holds
-# an epoch: one subnet's in golden601a, golden601c and golden602c, two subnets' in golden601b and golden602b
-# (golden601c and golden602c also refresh the price gate's bar). A 602 build repeats the blocks of 601 too: no rule of
+# golden601a, b and c were recorded from the chain at spec 601, golden602a, b and c at spec 602. golden602a is the block
+# in which the chain changed from 601 to 602: its code is 602, its state still names 601, and no epoch falls on the next
+# block. Each of the others holds an epoch: one subnet's in golden601a, golden601c and golden602c, two subnets' in
+# golden601b and golden602b (golden601c and golden602c also refresh the price gate's bar). A 602 build repeats the blocks of 601 too: no rule of
 # theirs changed. The older golden1, golden2 (spec 497) and golden498 left this list with the move to 601: the chain's
 # emission rules changed at 601, so no build since can repeat them.
 # fixture | seed block B | candidate pin (sha12) | expected last line of verify.py
 FIXTURES="golden601a|9778360|05158071d8d2|PAIR B=9778360 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 1)
 golden601b|9778362|19a0956abd35|PAIR B=9778362 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 2)
 golden601c|9778319|51e2d2c515e5|PAIR B=9778319 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 1)
+golden602a|9781144|6344cb69f82d|PAIR B=9781144 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 0)
 golden602b|9781200|5f2289bba63b|PAIR B=9781200 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 2)
 golden602c|9781199|ce699d544337|PAIR B=9781199 139 of 139 subnets bit-equal on the 13 counters (emit set 139, drained 1)"
 

@@ -222,7 +222,10 @@ class Loop:
         self.last_block = self.last_hash = None
         self.prev = None  # the last processed block and its predicted next values, for the meter
         self.meter_total = {"blocks": 0, "subnet_blocks": 0, "equal": 0}
-        self.mismatch = None  # set while the node runs another runtime spec: {"spec": theirs, "since": block}
+        # set while the node runs another runtime spec: {"spec": theirs, "since": the first block read of it, "seen":
+        # True when the block before that one was read too, so that "since" is the block of the change}
+        self.mismatch = None
+        self.spec_read = None  # the last block whose runtime spec was read
         self.lending = None  # set while the Lending items read on: what is on (seeder.lending_state)
         self.refused = None  # set once the node refused us (HTTP 403 / 429): no node call until a restart
         self.bin_error = None  # set while BIN does not answer `version`: no node call until it does
@@ -685,6 +688,12 @@ class Loop:
         with open(seed_path, "wb") as f:
             f.write(data)
         seed_sha12 = hashlib.sha256(data).hexdigest()[:12]
+        change = document.version_change(seed)
+        if change is not None:
+            flags.append("version_change")
+            log.info("block %d: the chain changed from runtime spec %d to %d in this block; what the new code changes once in "
+                     "stored values runs at the start of block %d and is not in the replay, so the check of that block can "
+                     "differ", H, change["from_spec"], change["to_spec"], H + 1)
         cand, drained, step_s = self._step(seed_path, H, tmpdir)
         if cand is None:
             return None
@@ -709,6 +718,8 @@ class Loop:
         meter_now = None
         if prev is not None:
             meter_now = document.meter(prev["next"], prev["top"], prev["block"], seed, prev["drained"])
+            if prev["change"]:
+                meter_now["note"] = document.CHANGE_METER_NOTE.format(block=prev["block"])
             self.meter_total["blocks"] += 1
             self.meter_total["subnet_blocks"] += meter_now["subnets"]
             self.meter_total["equal"] += meter_now["equal"]
@@ -734,7 +745,7 @@ class Loop:
             observed_nulls={**document.observed_null_reasons(parts, undefined), **terms_nulls},
             top_nulls=document.top_null_reasons(top_keys),
             choices=self.cfg.chosen, spec_mismatch=self._mismatch_meta(), lending_active=self.lending is not None,
-            yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only)
+            yield_null=any(r["yield_4wpct"] is None for r in rows.values()), root_only=root_only, version_change=change)
         t_render = self.clock()
         doc = document.build_doc(self.wall(), H, rows, top, meta, top_keys)
         data = document.file_bytes(doc)
@@ -745,7 +756,8 @@ class Loop:
         document.prune(self.cfg.out_dir, self.cfg.retention_blocks)
         log.debug("block %d written: %d bytes, render %.3f s, block file and latest file %.3f s", H, len(data),
                   t_write - t_render, self.clock() - t_write)
-        self.prev = {"block": H, "hash": info["hash"], "next": nxt, "top": top, "drained": drained}
+        self.prev = {"block": H, "hash": info["hash"], "next": nxt, "top": top, "drained": drained,
+                     "change": change is not None}
         if sim_seed is not None and self.sims.start(sim_seed, H, node_spec=self._node_spec()):
             flags.append("sim_started")
         total = self.clock() - t0
@@ -898,6 +910,7 @@ class Loop:
         block, and the step and the simulation told to accept it (NATIVE_NODE_SPEC). A runtime API that
         spec does not answer: one WARN line with it. The compiled spec again: one INFO line."""
         H, theirs = info["block"], info["spec_version"]
+        before, self.spec_read = self.spec_read, H
         if theirs == self.spec:
             if self.mismatch is not None:
                 log.info("the node runs runtime spec %d again, this build's, at block %d (it ran spec %d from "
@@ -905,9 +918,10 @@ class Loop:
                 self.mismatch = None
             return
         if self.mismatch is None or self.mismatch["spec"] != theirs:
-            self.mismatch = {"spec": theirs, "since": H}
-            log.error("SPEC_MISMATCH: node spec %d, build spec %d (first block %d); output continues with the spec %d "
-                      "rules; fix: %s", theirs, self.spec, H, self.spec, SPEC_FIX)
+            self.mismatch = {"spec": theirs, "since": H, "seen": before == H - 1}
+            log.error("SPEC_MISMATCH: node spec %d, build spec %d (%s block %d); output continues with the spec %d "
+                      "rules; fix: %s", theirs, self.spec, "since" if self.mismatch["seen"] else "first seen at", H,
+                      self.spec, SPEC_FIX)
             api = info.get("api_errors")
             if api:
                 log.warning("block %d: the node's runtime spec %d answers the runtime APIs the loop reads with: %s",
@@ -941,7 +955,7 @@ class Loop:
         if self.mismatch is None:
             return None
         return {"node_spec": self.mismatch["spec"], "build_spec": self.spec, "since_block": self.mismatch["since"],
-                "fix": SPEC_FIX}
+                "change_seen": self.mismatch["seen"], "fix": SPEC_FIX}
 
 
 def node_spec_env(env, node_spec):

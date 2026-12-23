@@ -43,8 +43,8 @@ When a failure nulls a key (no file, a bad file, a failed guard, a panic), the l
   - If the number of lines is wrong, every `a` is null.
   - If one line differs, that subnet's `a` is null.
   - Either way, the yields on those rows are null with the same reason.
-- **Recorded blocks.** On the five recorded blocks, three of spec 601 and two of spec 602, every guard holds: all 139 `alpha_out`, part and `a` lines are equal. The only nulls are the gate's, on subnets with a share of 0 before the gate (one: a new subnet, whose whole price still counts as recent buying). The candidate pins do not move.
-- **Pins.** `tests/golden.sh` pins the sha12 of the terms file on the five recorded blocks, so the values are checked with no outside file. It also pins the step's runtime log, which the terms leave as it was because they run with the log off.
+- **Recorded blocks.** On the six recorded blocks, three of spec 601 and three of spec 602, every guard holds: all 139 `alpha_out`, part and `a` lines are equal. The only nulls are the gate's, on subnets with a share of 0 before the gate (one: a new subnet, whose whole price still counts as recent buying). The candidate pins do not move.
+- **Pins.** `tests/golden.sh` pins the sha12 of the terms file on the six recorded blocks, so the values are checked with no outside file. It also pins the step's runtime log, which the terms leave as it was because they run with the log off.
 
 ## Cost
 

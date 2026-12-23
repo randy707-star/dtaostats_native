@@ -134,7 +134,12 @@ META_NULL_REASONS = {
     "forecast": "no forecast result is carried: SIM_CMD is not the forecast, or no forecast run has finished yet",
 }
 # Keys that are there only when there is something to say; left out, they need no reason.
-META_ONLY_WHEN_SET = ("native_spec_mismatch", "stale_fix", "stale_reason", "stale_since")
+META_ONLY_WHEN_SET = ("native_spec_mismatch", "stale_fix", "stale_reason", "stale_since", "version_change")
+# meta.version_change: its note, and the note of the check in the next block's file.
+CHANGE_NOTE = ("the chain's code changed in this block; what the new code changes once in stored values runs at the start "
+               "of the next block and is not in the replay, so the next block's native_meter can differ")
+CHANGE_METER_NOTE = ("the chain's code changed in block {block}; what the new code changes once in stored values ran at the "
+                     "start of this block and is not in the replay: a difference here can come from it")
 
 
 class BadSeed(Exception):
@@ -142,6 +147,21 @@ class BadSeed(Exception):
 
 
 # ---- values at H, from the seed --------------------------------------------------------------------
+
+def version_change(seed):
+    """meta.version_change: {"from_spec", "to_spec", "note"} when the chain changed its code in this block, else None.
+    It is the chain's own test for an upgrade that waits: the code of the block is newer than the spec that
+    System.LastRuntimeUpgrade names. The new code writes its own spec there at the start of the next block."""
+    raw = seed["kv"].get("0x" + seeder.prefix("System", "LastRuntimeUpgrade").hex())
+    head = bytes.fromhex(raw[2:10]) if raw else b""
+    size = {0: 1, 1: 2, 2: 4}.get(head[0] & 3, 5) if head else 5  # a compact number: its first two bits give its length
+    if size > len(head):
+        return None
+    marker = int.from_bytes(head[:size], "little") >> 2
+    if marker >= seed["spec_version"]:
+        return None
+    return {"from_spec": marker, "to_spec": seed["spec_version"], "note": CHANGE_NOTE}
+
 
 class SeedValues:
     """Typed reads of a seed kv. A key the decls name is always in the kv (null = absent)."""
@@ -639,7 +659,7 @@ def iso_ms(ms):
 def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried, has_rows, not_started_list,
                step_s, binary_sha12, seed_sha12, drained, meter_now, meter_total, observed_nulls=None,
                top_nulls=None, choices=None, spec_mismatch=None, lending_active=False,
-               yield_null=True, root_only=None):
+               yield_null=True, root_only=None, version_change=None):
     """meta: the Python program's key names, with this program's value where it has one and None
     where it has none; then keys of its own (the stale keys and the native_ keys). Every None is
     named in native_null_reasons with its reason (or, for yield_4wpct and sim, in model_pending).
@@ -647,7 +667,8 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     meta.choices in the Python program's order; meta.alpha_held_source names ALPHA_HELD's definition.
     meta.sell_scenario is the shared schema's fixed object, which this program does not model:
     model_pending always lists sell_scenario. spec_mismatch = meta.native_spec_mismatch: None, or the
-    node's runtime spec, this build's, the block since when and the fix, while they differ.
+    node's runtime spec, this build's, the block since when and the fix, while they differ. version_change =
+    meta.version_change (version_change above): only in the file of the block in which the chain's code changed.
     lending_active: the Lending pallet's switches or TotalPositions read on at this block; then
     meta.lending_active is true (the forecast leaves out lending trades); off, the key is absent, so
     a file of a chain without lending has no new key. yield_null: whether some row has no
@@ -690,6 +711,7 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
         "native_seed_sha12": seed_sha12,
         "native_step_s": None if step_s is None else round(step_s, 6),
         "native_spec_mismatch": None if spec_mismatch is None else dict(spec_mismatch),
+        "version_change": None if version_change is None else dict(version_change),
         "forecast": forecast_meta(sim, horizons) if carried else None,
         "root_only": dict(root_only) if root_only is not None else terms.unknown_root_only(NO_REPLAY),
         "stale": False,

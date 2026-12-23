@@ -51,9 +51,9 @@ reading of the finalized child cannot recover an intermediate balance overwritte
 block, so a later hook or transaction can make a correct prediction show as a mismatch, and the meter
 alone cannot tell which part of the block changed a counter.
 
-The five recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601 and blocks 9,781,199
-and 9,781,200 at spec 602, each with its child. One epoch drained in each of the child blocks 9,778,320,
-9,778,361 and 9,781,200, and two in 9,778,363 and in 9,781,201. So the pairs prove the 13 counters on
+The six recorded pairs are blocks 9,778,319, 9,778,360 and 9,778,362 at spec 601 and blocks 9,781,144,
+9,781,199 and 9,781,200 at spec 602, each with its child. One epoch drained in each of the child blocks
+9,778,320, 9,778,361 and 9,781,200, two in 9,778,363 and in 9,781,201, and none in 9,781,145. So the pairs prove the 13 counters on
 blocks with and without a payout for a given subnet. The gate's bar moves every 360 blocks; 9,778,320 and
 9,781,200 are two of those, so the pairs cover that too.
 The replay uses the parent's stored price feed and a fixed stand-in block author (a synthetic Aura
@@ -220,6 +220,14 @@ A runtime spec change on the chain is not a stale case: the loop keeps writing f
 with `meta.native_spec_mismatch`, and logs one ERROR line naming the fix: `git pull`, then
 `docker compose up -d --build` (see
 [Logs, and when something goes wrong](operations.md#logs-and-when-something-goes-wrong)).
+
+**The block of the change.** When the chain changes its code in block H, the node names the new spec for H,
+but the state of H still names the one before: the new code writes its own at the start of H+1, and makes
+its one-time changes to stored values there too. The loop writes H like any other block, and its file
+carries `meta.version_change` with both numbers. The one-time changes are not in the replay, so the check of
+H+1 can differ for that reason, and its `native_meter` says so in a `note`. In block 9,781,144, where the
+chain went from 601 to 602, there was nothing of that kind: all 139 subnets of the next block are right.
+That block is one of the recorded pairs. An earlier version of this program left such a block out.
 
 `dtaostats-v2.json` carries no stale mark: a kept v2 file shows its age by its `block` and `time`.
 

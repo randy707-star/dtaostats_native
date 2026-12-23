@@ -3100,7 +3100,6 @@ mod tests {
         assert_eq!(check(&[(lru_key, json!(lru(want))), ("0xab", Value::Null)], want), Ok((2, want)));
         let err = |pairs: &[(&str, Value)], spec: u32| check(pairs, spec).expect_err("a seed problem");
         assert!(err(&[("0xab", Value::Null)], want).contains("System.LastRuntimeUpgrade is not in the seed"));
-        assert!(err(&[(lru_key, json!(lru(want - 1)))], want).contains("SA09 check failed"));
         assert!(err(&[(lru_key, json!(lru(want)))], want - 1).contains("SA09 check failed"));
         assert!(err(&[(lru_key, json!(format!("{}00", lru(want))))], want).contains("SA09 check failed"));
         // The node's newer spec, named by the caller (NATIVE_NODE_SPEC): accepted, that spec only, with
@@ -3108,11 +3107,18 @@ mod tests {
         let newer = [(lru_key, json!(lru(want + 1)))];
         assert_eq!(check_as(&newer, want + 1, Some(want + 1)), Ok((2, want + 1)));
         assert_eq!(check_as(&[(lru_key, json!(lru(want)))], want, Some(want + 1)), Ok((2, want)));
+        // The block in which the chain changed its code: the new spec with the older marker, to this build's
+        // spec or to the one the caller names. The other way round (a newer marker) is a damaged seed.
+        assert_eq!(check(&[(lru_key, json!(lru(want - 1)))], want), Ok((2, want - 1)));
+        assert_eq!(check_as(&[(lru_key, json!(lru(want)))], want + 1, Some(want + 1)), Ok((2, want)));
+        assert_eq!(check_as(&[(lru_key, json!(lru(want - 1)))], want + 1, Some(want + 1)), Ok((2, want - 1)));
         for (pairs, spec, node) in [
             (&newer[..], want + 1, None),
             (&newer[..], want + 1, Some(want + 2)),
             (&newer[..], want, Some(want + 1)),
-            (&[(lru_key, json!(lru(want)))][..], want + 1, Some(want + 1)),
+            (&[(lru_key, json!(lru(want)))][..], want + 1, None),
+            (&[(lru_key, json!(lru(want)))][..], want + 1, Some(want + 2)),
+            (&[(lru_key, json!(format!("{}00", lru(want - 1))))][..], want, None),
             (&[(lru_key, json!(format!("{}00", lru(want + 1))))][..], want + 1, Some(want + 1)),
         ] {
             let e = check_as(pairs, spec, node).expect_err("refused");

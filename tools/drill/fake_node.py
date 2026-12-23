@@ -5,10 +5,12 @@
                    every --block-seconds (the plain node serves one block per seed file);
   --addon FILE     merge the kv of FILE (a recorded add-on read, such as the gamma add-on of the
                    same block) into the served storage;
-  --spec-file F    while F holds a number, every block reports that runtime spec version, and its
-                   System.LastRuntimeUpgrade holds that spec, as after a real upgrade; without the
-                   file, each block reports its seed's own. A drill writes or removes F while the
-                   node runs, to make the node change runtime version and change back;
+  --spec-file F    the number in F is the runtime spec version of the blocks from the next one on (the
+                   first number: of all blocks), and their System.LastRuntimeUpgrade holds that spec
+                   too; without the file, each block reports its seed's own. As on the chain, the first
+                   block of a newer spec still names the older one there: the new code writes its own at
+                   the start of the block after. A drill writes or removes F while the node runs, to
+                   make the node change runtime version and change back;
   --container      listen on 0.0.0.0 instead of 127.0.0.1, for the drill's node container only: refused
                    unless this process's network has no default route (/proc/net/route), as on the
                    drill's internal Docker network, so that it is never an open port on a host.
@@ -54,7 +56,7 @@ TIMESTAMP_BASE_MS = 1_796_183_253_104  # Timestamp.Now given to a fixture block 
 # The two runtime API answers a served block gives unless told otherwise: a block emission of
 # FAKE_BLOCK_EMISSION rao (SCALE u64) and no subnet to prune (SCALE Option::None).
 FAKE_BLOCK_EMISSION = 1_000_000_000
-# System.LastRuntimeUpgrade, which an overridden spec rewrites (SCALE: compact(spec) ++ the spec name).
+# System.LastRuntimeUpgrade, which a spec of --spec-file rewrites (SCALE: compact(spec) ++ the spec name).
 LRU_KEY = "0x" + seeder.prefix("System", "LastRuntimeUpgrade").hex()
 
 
@@ -103,14 +105,36 @@ class _RpcError(Exception):
         self.code = code
 
 
+class SpecByBlock:
+    """The runtime spec of each block with --spec-file: a block keeps the spec it was made with."""
+
+    def __init__(self, read):
+        self.read = read  # a callable: the file's number now, or None
+        self.changes = []  # (the first block, its spec), ascending
+
+    def note(self, head):
+        """Look at the file; a new number counts from the block after `head`, the first one for every block."""
+        now = self.read()
+        if not self.changes or self.changes[-1][1] != now:
+            self.changes.append((head + 1 if self.changes else 0, now))
+
+    def at(self, number):
+        return next(spec for first, spec in reversed(self.changes) if first <= number)
+
+    def marker(self, number):
+        """The spec that the block's System.LastRuntimeUpgrade names: in the first block of a newer spec, the older one."""
+        spec, before = self.at(number), self.at(number - 1)
+        return before if None not in (spec, before) and before < spec else spec
+
+
 class FakeNode:
     """The JSON-RPC side. `head` is the index of the finalized head in `blocks`; tests move it.
     `fail(post_number, requests)` may return (status, body bytes) to answer a post with instead.
     Every post is recorded in `posts` as its list of (method, params)."""
 
-    def __init__(self, blocks, head=0, fail=None, head_index=None, spec_override=None):
+    def __init__(self, blocks, head=0, fail=None, head_index=None, spec_by_block=None):
         self.blocks = list(blocks)
-        self.spec_override = spec_override  # a callable: the spec version every block reports, or None
+        self.spec_by_block = spec_by_block  # a SpecByBlock, or None: every block reports its seed's own
         self.head = head
         self.fail = fail
         self.head_index = head_index  # a callable that gives the head index (the command line timer)
@@ -126,6 +150,8 @@ class FakeNode:
     def handle(self, body):
         """(HTTP status, response bytes) for one POST body."""
         with self.lock:
+            if self.spec_by_block:
+                self.spec_by_block.note(self.head_block()["number"])
             try:
                 msg = json.loads(body)
             except ValueError:
@@ -158,8 +184,8 @@ class FakeNode:
         return self.by_hash[h]
 
     def stored(self, b, key):
-        """A block's value of one storage key; LastRuntimeUpgrade follows an overridden spec."""
-        spec = self.spec_override() if self.spec_override else None
+        """A block's value of one storage key; LastRuntimeUpgrade follows the spec of --spec-file."""
+        spec = self.spec_by_block.marker(b["number"]) if self.spec_by_block else None
         if spec is not None and key.lower() == LRU_KEY:
             return lru_value(spec)
         return b["store"].get(key.lower())
@@ -173,7 +199,7 @@ class FakeNode:
                     "extrinsicsRoot": "0x" + "00" * 32, "digest": {"logs": []}}
         if method == "state_getRuntimeVersion":
             b = self.block_at(params, 0)
-            spec = self.spec_override() if self.spec_override else None
+            spec = self.spec_by_block.at(b["number"]) if self.spec_by_block else None
             return {"specName": "node-subtensor", "implName": "node-subtensor", "authoringVersion": 1,
                     "specVersion": b["spec_version"] if spec is None else spec, "implVersion": 1, "apis": [],
                     "transactionVersion": 1, "stateVersion": 1}
@@ -258,7 +284,7 @@ def main(argv=None):
                     help="seconds before the head steps to the next seed (default 12)")
     ap.add_argument("--chain", type=int, default=1, help="serve this many consecutive blocks from the one seed")
     ap.add_argument("--addon", help="a recorded add-on read whose kv is merged into the served storage")
-    ap.add_argument("--spec-file", help="while this file holds a number, every block reports that spec version")
+    ap.add_argument("--spec-file", help="this file's number is the spec version of the blocks from the next one on")
     ap.add_argument("--container", action="store_true",
                     help=f"listen on {ANY}: the drill's node container only; refused where the network has a default route")
     args = ap.parse_args(argv)
@@ -302,7 +328,7 @@ def main(argv=None):
 
     t0 = time.monotonic()
     node = FakeNode(blocks, head_index=lambda: int((time.monotonic() - t0) / args.block_seconds),
-                    spec_override=spec_from_file if args.spec_file else None)
+                    spec_by_block=SpecByBlock(spec_from_file) if args.spec_file else None)
     server = serve(node, args.port, bind=ANY, container=True) if args.container else serve(node, args.port)
     print(f"LISTEN {server.server_address[0]}:{server.server_address[1]} blocks={len(blocks)} first={blocks[0]['number']} "
           f"last={blocks[-1]['number']} block_seconds={args.block_seconds:g} addon_keys={len(addon)} "
