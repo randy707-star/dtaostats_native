@@ -163,7 +163,6 @@ impl Render for LastRuntimeUpgradeInfo {
 pub struct Item {
     pub name: &'static str,
     pub map: bool,
-    pub option: bool,
     pub key: fn(NetUid) -> Vec<u8>,
     pub present: fn(NetUid) -> bool,
     /// Rendered value from the typed getter (ValueQuery default when absent; null for OptionQuery).
@@ -177,7 +176,6 @@ macro_rules! vq_map {
         Item {
             name: $name,
             map: true,
-            option: false,
             key: |n| <$st>::hashed_key_for(n),
             present: |n| <$st>::contains_key(n),
             value: |n| <$vt as Render>::to_j(&<$st>::get(n)),
@@ -191,7 +189,6 @@ macro_rules! oq_map {
         Item {
             name: $name,
             map: true,
-            option: true,
             key: |n| <$st>::hashed_key_for(n),
             present: |n| <$st>::contains_key(n),
             value: |n| <$st>::get(n).map(|x| <$vt as Render>::to_j(&x)).unwrap_or(Value::Null),
@@ -205,7 +202,6 @@ macro_rules! vq_value {
         Item {
             name: $name,
             map: false,
-            option: false,
             key: |_| <$st>::hashed_key().to_vec(),
             present: |_| <$st>::exists(),
             value: |_| <$vt as Render>::to_j(&<$st>::get()),
@@ -219,7 +215,6 @@ macro_rules! oq_value {
         Item {
             name: $name,
             map: false,
-            option: true,
             key: |_| <$st>::hashed_key().to_vec(),
             present: |_| <$st>::exists(),
             value: |_| <$st>::get().map(|x| <$vt as Render>::to_j(&x)).unwrap_or(Value::Null),
@@ -242,7 +237,6 @@ fn swap_balancer() -> Item {
     Item {
         name: "Swap.SwapBalancer",
         map: true,
-        option: false,
         key: |n| pallet_subtensor_swap::SwapBalancer::<Runtime>::hashed_key_for(n),
         present: |n| pallet_subtensor_swap::SwapBalancer::<Runtime>::contains_key(n),
         value: |n| {

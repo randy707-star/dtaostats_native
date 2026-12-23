@@ -699,7 +699,7 @@ fn result(a: &SimArgs, p: &Plan, r: &FastRun, hs: &[u32], complete: bool, blocks
 /// The fast run, on the seeded state; writes the upto files, the drain log, the step CSV and the
 /// final file, then exits (0, or 3 when a check failed).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, label: &str, outd: &Path, shas: [String; 3], t_all: Instant, non_root: &[u16]) -> ! {
+pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut Flat, label: &str, outd: &Path, shas: [String; 3], t_all: Instant, non_root: &[u16]) -> ! {
     let mut dlog = std::io::BufWriter::new(crate::open_new(&outd.join(format!("sim-{label}-drains.csv"))));
     writeln!(dlog, "block,netuid,item,drained_rao").expect("drain log header");
     let mut csv = std::io::BufWriter::new(crate::open_new(&outd.join(format!("sim-{label}-blocks.csv"))));
@@ -773,7 +773,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     csv.flush().expect("csv flush");
     let loop_s = t_loop.elapsed().as_secs_f64();
     if let Some(p) = &a.state_dump {
-        crate::dump_state(ext, Path::new(p));
+        ext.execute_with(|| crate::dump_state(Path::new(p)));
     }
     if !r.f.errors.is_empty() {
         for e in r.f.errors.iter().take(20) {

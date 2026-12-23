@@ -61,6 +61,7 @@
 
 mod drain;
 mod emission;
+mod flat;
 mod items;
 mod sim;
 mod terms;
@@ -402,18 +403,6 @@ struct SeedStats {
 fn build_ext(seed: &Seed) -> (TestExternalities, SeedStats) {
     let (storage, stats) = seed_storage(seed);
     (TestExternalities::new(storage), stats)
-}
-
-/// The flat store: an EMPTY TestExternalities (its constructor puts `:code` = [] in the backend,
-/// as for the trie store) and every seed kv (plus the harness write) set into the OVERLAY.
-fn build_flat(storage: &Storage) -> TestExternalities {
-    let mut ext = TestExternalities::new(Storage::default());
-    ext.execute_with(|| {
-        for (k, v) in storage.top.iter() {
-            sp_io::storage::set(k, v);
-        }
-    });
-    ext
 }
 
 /// The seed storage map that build_ext hands to TestExternalities::new (checks and prints included).
@@ -1304,7 +1293,7 @@ fn synthetic_parent(t: u32) -> H256 {
 
 /// ALL top-level storage (next_key from the empty key), one "<hexkey> <hexvalue>" line per key in
 /// key order. golden13 = the "<hexkey>=<hexvalue>" lines of the keys under the 13 prefixes.
-fn dump_state(ext: &mut TestExternalities, path: &Path) {
+fn dump_state(path: &Path) {
     let gp: Vec<Vec<u8>> = GOLDEN13
         .iter()
         .map(|n| {
@@ -1312,21 +1301,18 @@ fn dump_state(ext: &mut TestExternalities, path: &Path) {
             prefix(p, i)
         })
         .collect();
-    let (text, golden, nkeys) = ext.execute_with(|| {
-        let (mut text, mut golden, mut nkeys) = (String::new(), String::new(), 0usize);
-        let mut k: Vec<u8> = Vec::new();
-        while let Some(nk) = sp_io::storage::next_key(&k) {
-            let v = sp_io::storage::get(&nk).map(|b| b.to_vec()).expect("value for an iterated key");
-            let (kh, vh) = (hex::encode(&nk), hex::encode(&v));
-            let _ = writeln!(text, "{kh} {vh}");
-            if gp.iter().any(|p| nk.starts_with(p)) {
-                let _ = writeln!(golden, "{kh}={vh}");
-            }
-            nkeys += 1;
-            k = nk;
+    let (mut text, mut golden, mut nkeys) = (String::new(), String::new(), 0usize);
+    let mut k: Vec<u8> = Vec::new();
+    while let Some(nk) = sp_io::storage::next_key(&k) {
+        let v = sp_io::storage::get(&nk).map(|b| b.to_vec()).expect("value for an iterated key");
+        let (kh, vh) = (hex::encode(&nk), hex::encode(&v));
+        let _ = writeln!(text, "{kh} {vh}");
+        if gp.iter().any(|p| nk.starts_with(p)) {
+            let _ = writeln!(golden, "{kh}={vh}");
         }
-        (text, golden, nkeys)
-    });
+        nkeys += 1;
+        k = nk;
+    }
     write_new(path, text.as_bytes());
     println!(
         "STATE file={} keys={nkeys} bytes={} sha12={} golden13_keys={} golden13_sha12={}",
@@ -1344,6 +1330,21 @@ fn dump_state(ext: &mut TestExternalities, path: &Path) {
 enum Store {
     Trie,
     Flat,
+}
+
+/// `run --store`: Substrate's store with its trie, or the flat one of the forecasts (flat.rs).
+enum AnyStore {
+    Trie(TestExternalities),
+    Flat(flat::Flat),
+}
+
+impl AnyStore {
+    fn with<R>(&mut self, f: impl FnOnce(&mut dyn sp_externalities::Externalities) -> R) -> R {
+        match self {
+            AnyStore::Trie(t) => f(&mut t.ext()),
+            AnyStore::Flat(s) => f(s),
+        }
+    }
 }
 
 struct RunArgs {
@@ -1561,8 +1562,8 @@ fn cmd_run(args: &[String]) {
     );
     let t_build = Instant::now();
     let mut ext = match r.store {
-        Store::Trie => TestExternalities::new(storage),
-        Store::Flat => build_flat(&storage),
+        Store::Trie => AnyStore::Trie(TestExternalities::new(storage)),
+        Store::Flat => AnyStore::Flat(flat::Flat::new(storage.top.iter())),
     };
     let setup_s = load_s + t_build.elapsed().as_secs_f64();
     let b0 = u32::try_from(seed.block).expect("u32 block");
@@ -1619,16 +1620,16 @@ fn cmd_run(args: &[String]) {
                 rows.push((t, us, init, o, t_loop.elapsed().as_micros() as u64));
             }
         };
-        if tr.is_some() {
-            let mut e = ext.ext();
-            let mut de = drain::DrainExt { inner: &mut e, tr: &trace, rl: None };
-            sp_externalities::set_and_run_with_externalities(&mut de, chunk);
-        } else {
-            ext.execute_with(chunk);
-        }
+        ext.with(|e| {
+            if tr.is_some() {
+                sp_externalities::set_and_run_with_externalities(&mut drain::DrainExt { inner: e, tr: &trace, rl: None }, chunk);
+            } else {
+                sp_externalities::set_and_run_with_externalities(e, chunk);
+            }
+        });
         let c = Instant::now();
-        if r.store == Store::Trie {
-            ext.commit_all().expect("overlay commits");
+        if let AnyStore::Trie(t) = &mut ext {
+            t.commit_all().expect("overlay commits");
         }
         let us_commit = c.elapsed().as_micros() as u64;
         let cum_after_commit = t_loop.elapsed().as_micros() as u64;
@@ -1755,7 +1756,7 @@ fn cmd_run(args: &[String]) {
 
     // The full end state.
     let t_dump = Instant::now();
-    dump_state(&mut ext, &state_path);
+    ext.with(|e| sp_externalities::set_and_run_with_externalities(e, || dump_state(&state_path)));
     println!("DUMP secs={:.3} vm_hwm_kb={} wall_s={:.3}", t_dump.elapsed().as_secs_f64(), vm_hwm_kb(), t_all.elapsed().as_secs_f64());
     if !drain_ok {
         log::logger().flush();

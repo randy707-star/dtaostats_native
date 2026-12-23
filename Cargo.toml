@@ -40,7 +40,8 @@ scale-info = { version = "2.11.2", default-features = false, features = ["derive
 substrate-fixed = { git = "https://github.com/encointer/substrate-fixed.git", tag = "v0.6.0", default-features = false, features = ["std"] }
 serde_json = { version = "1.0.145", default-features = false, features = ["std"] }
 hex = { version = "0.4.3", default-features = false, features = ["std"] }
-log = { version = "0.4.28", default-features = false, features = ["std"] }
+# release_max_level_debug: the trace lines and spans around every storage call and hash are left out of the build.
+log = { version = "0.4.28", default-features = false, features = ["std", "release_max_level_debug"] }
 pallet-subtensor-swap-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 subtensor-custom-rpc-runtime-api = { git = "https://github.com/opentensor/subtensor", rev = "2b776f21d01eab2c6bab28d8157d764448fa9040", default-features = false, features = ["std"] }
 

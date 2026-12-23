@@ -106,6 +106,7 @@
 //! names included) or whose directory does not exist.
 
 use crate::drain::{self, DrainExt, DrainRow, Ev, ReadLog, Trace, Watched, ROOT, SERVER, VALIDATOR};
+use crate::flat::Flat;
 use crate::simyield::{self, Payout, S0, SeedView};
 use codec::{Compact, Decode, Encode};
 use frame_support::{dispatch::DispatchClass, traits::Hooks, weights::Weight};
@@ -2117,7 +2118,7 @@ pub fn cmd_simulate(argv: &[String]) {
     let decls = String::from_utf8(decls_bytes.clone()).unwrap_or_else(|_| refuse_run(&log_path, "decls file is not UTF-8"));
     let bin_sha = fs::read("/proc/self/exe").map(|b| crate::sha12(&b)).unwrap_or_else(|_| "unknown".into());
     let shas = [seed.sha12.clone(), crate::sha12(&decls_bytes), bin_sha];
-    let mut ext = crate::build_flat(&storage);
+    let mut ext = Flat::new(storage.top.iter());
     let netuids: Vec<u16> = seed.netuids.clone();
     let non_root: Vec<u16> = netuids.iter().copied().filter(|n| *n != 0).collect();
     let at = ext.execute_with(|| read_at_b(&non_root, a.scenario.root_sells()));
@@ -2252,8 +2253,7 @@ pub fn cmd_simulate(argv: &[String]) {
     };
     let t_loop = Instant::now();
     {
-        let mut e = ext.ext();
-        let mut de = DrainExt { inner: &mut e, tr: &trace, rl: rlog.as_ref() };
+        let mut de = DrainExt { inner: &mut ext, tr: &trace, rl: rlog.as_ref() };
         sp_externalities::set_and_run_with_externalities(&mut de, || {
             if a.scenario == Scenario::RootBasket {
                 run.bk0 = Some(run.basket_counters());
@@ -2484,7 +2484,7 @@ impl Run<'_> {
 
     /// The run-level checks (an upto file lists them as pending: checks_pending), the logs and
     /// the final file.
-    fn finish(mut self, ext: &mut sp_io::TestExternalities, final_path: &Path, loop_s: f64) {
+    fn finish(mut self, ext: &mut Flat, final_path: &Path, loop_s: f64) {
         let names = ["PendingValidatorEmission", "PendingServerEmission", "PendingRootAlphaDivs"];
         for (i, name) in names.iter().enumerate() {
             for e in drain::drains_vs_epochs(&self.tots[i].per_netuid, &self.epochs) {
@@ -2558,7 +2558,7 @@ impl Run<'_> {
             );
         }
         if let Some(p) = &self.a.state_dump {
-            crate::dump_state(ext, Path::new(p));
+            ext.execute_with(|| crate::dump_state(Path::new(p)));
         }
         println!("{}", self.coverage_line());
         let ok = self.chk.n_errors == 0;
@@ -3235,8 +3235,11 @@ mod tests {
     /// `spec_version: N,`, underscores dropped.
     fn pinned_source_spec_version() -> u32 {
         let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        // One platform's packages: the image holds no others.
+        let platform = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
         let out = std::process::Command::new(env!("CARGO"))
-            .args(["metadata", "--offline", "--locked", "--format-version", "1", "--manifest-path", manifest])
+            .args(["metadata", "--offline", "--locked", "--format-version", "1", "--filter-platform", &platform])
+            .args(["--manifest-path", manifest])
             .output()
             .expect("run cargo metadata");
         assert!(out.status.success(), "cargo metadata failed: {}", String::from_utf8_lossy(&out.stderr));
