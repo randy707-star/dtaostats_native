@@ -63,6 +63,10 @@
 //! chain's emit_to_subnets does (run_coinbase.rs). The none scenario keeps the
 //! chain's rule. meta.fast counts the steps with the flag off and the root alpha kept or recycled
 //! in them.
+//!
+//! A comparison (`--compare`, compare.rs) puts two rules of the file of dtaostats.io in place of the chain's: how
+//! part 1 splits the block emission, and what validators keep in part 3. Its result names them in
+//! meta.comparison.
 
 use super::*;
 use crate::emission;
@@ -209,6 +213,8 @@ struct FastRun<'a> {
     next_epoch: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
     unsold_s: BTreeMap<u16, u128>,
+    /// `--compare old-sharing`: that split of the block emission, in place of the chain's.
+    old_sharing: Option<compare::OldSharing>,
     /// The validator payouts, each with the alpha on stake that it is paid on, for the yield.
     payouts: Vec<Payout>,
     prices: BTreeMap<u32, BTreeMap<u16, f64>>,
@@ -216,11 +222,14 @@ struct FastRun<'a> {
 }
 
 impl FastRun<'_> {
-    fn terms(&self) -> Terms {
+    fn terms(&mut self) -> Terms {
         let e1 = SubtensorModule::calculate_block_emission().map(u64::from).unwrap_or(0);
         let view = emission::view();
         view.store_bar();
-        let em = view.emissions(U96F32::saturating_from_num(e1));
+        let em = match &mut self.old_sharing {
+            None => view.emissions(U96F32::saturating_from_num(e1)),
+            Some(rule) => rule.emissions(&view.0.iter().map(|i| i.netuid).collect::<Vec<_>>(), e1),
+        };
         let root_sell_flag = view.root_sell_flag();
         let (tao_in, alpha_in, alpha_out, excess) = SubtensorModule::get_subnet_terms(&em);
         Terms { tao_in, alpha_in, alpha_out, excess, root_sell_flag }
@@ -608,7 +617,7 @@ impl FastRun<'_> {
 fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run: u32, sim_s: f64, shas: &[String; 3]) -> Value {
     let v = &node_subtensor_runtime::VERSION;
     let (keep, why) = p.root_parts.meta(a.scenario);
-    json!({
+    let mut m = json!({
         "complete": complete,
         "run_checks_pending": [],
         "sim_block": p.b0,
@@ -670,7 +679,11 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
                 "the epoch consensus: a subnet on Null consensus (SubnetEpochConsensus) is drained by the same rule as a Yuma subnet; the chain's non-Yuma epoch rules are not modelled"
             ],
         },
-    })
+    });
+    if let Some(c) = &a.compare {
+        m["comparison"] = c.meta();
+    }
+    m
 }
 
 fn result(a: &SimArgs, p: &Plan, r: &FastRun, hs: &[u32], complete: bool, blocks_run: u32, sim_s: f64, shas: &[String; 3]) -> Vec<u8> {
@@ -700,6 +713,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
         mb_bits: p.mb_bits.clone(),
         tax_f: 0.0,
         next_epoch: BTreeMap::new(),
+        old_sharing: None,
         unsold_r: BTreeMap::new(),
         unsold_s: BTreeMap::new(),
         payouts: Vec::new(),
@@ -711,6 +725,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     ext.execute_with(|| {
         let q64 = SubtensorModule::pool_liquidity_tax_fraction_q64(SubtensorModule::get_pool_liquidity_tax_bps());
         r.tax_f = q64 as f64 / 2f64.powi(64);
+        r.old_sharing = a.compare.filter(|c| c.old_sharing).map(|_| compare::OldSharing::new());
         // The root-only flags, once from the seed state: no step changes the maps they read.
         let flags: Vec<(u16, Option<bool>)> =
             non_root.iter().map(|&n| (n, crate::terms::root_only_last_epoch(NetUid::from(n), p.root_only_read))).collect();

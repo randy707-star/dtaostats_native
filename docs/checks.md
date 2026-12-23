@@ -72,6 +72,66 @@ program burned it. The comparison has not been repeated since: the chain's rules
 changed (the price gate, the discount for recent buying, the pool tax), and so has our yield, so those
 figures say nothing about today's numbers.
 
+## The site's rules, side by side
+
+[Why our numbers differ](files.md#why-our-numbers-differ) names two rules by which the file of dtaostats.io
+counts. This command counts one block by them, next to the program as shipped:
+
+```sh
+docker compose run --rm --entrypoint python3 native tools/loop/compare.py --block <N> \
+  --rules old-sharing,validators-keep:8.94 --out /data/compare --site /data/site.json
+```
+
+Save the site's `dtaostats.json` as `data/site.json` first. N is the block that it names: a usual node still has
+it for about 50 minutes. For our pair of 22 December 2026, block 9,781,490 in both files, it printed:
+
+```
+The 4-week estimate (yield_4wpct) at block 9781490, in points
+against the site's file /data/site.json (block 9781490):
+  as this program ships it: median 0.916, largest 26.32 (SN80), 73 of 139 subnets within 1 point
+  by old-sharing,validators-keep:8.94: median 0.038, largest 7.21 (SN70), 136 of 139 subnets within 1 point
+every subnet: /data/compare/comparison.csv
+```
+
+The three subnets outside 1 point in the last line but one are SN44, SN70 and SN118: their owners had just set a
+new split, which the site's file did not have yet ([the proof](files.md#why-our-numbers-differ)). The four pairs we
+have of 22 December 2026, each as median, largest, and subnets within 1 point:
+
+| Our block | The site's file, block | Runtime | As this program ships it | By the two rules |
+|---|---|---|---|---|
+| 9,778,360 | 9,778,411 | 601 | 0.78, 26.22 (SN80), 79 | 0.027, 0.49 (SN130), 139 |
+| 9,778,824 | 9,778,825 | 601 | 0.80, 26.19 (SN80), 78 | 0.033, 0.20 (SN103), 139 |
+| 9,781,083 | 9,781,083 | 601 | 0.84, 26.86 (SN80), 79 | 0.035, 0.21 (SN16), 139 |
+| 9,781,490 | 9,781,490 | 602 | 0.92, 26.32 (SN80), 73 | 0.038, 7.21 (SN70), 136 |
+
+The first pair is 51 blocks apart, so it holds more trading. The first three blocks were made by the rules of
+runtime 601, and this version holds those of 602: with `--block` it refuses them in one line, because a count by
+the wrong rules would look like a right one. Their rows come from the same engine, started by hand on the states
+we had kept (`NATIVE_NODE_SPEC=601`; the forecasts of the two builds are the same from the same block).
+
+The rules:
+
+- **`old-sharing`**: a subnet's share of the TAO is its moving price times (1 - its miner burn), over the sum of all
+  subnets, with no cut for recent buying. Then the price gate, share / (1 + (bar / share)^3), around a bar that
+  starts at the chain's stored one and becomes the 48th largest of these shares every 360 blocks. Then a subnet
+  whose emission is switched off gets nothing.
+- **`validators-keep:8.94`**: validators keep 8.94 % of every root payout, on every subnet. The number was read out
+  of the site's numbers, the site has not told it to us. The chain does not know it, so it stands on the command
+  line and is no default.
+- **`--site`** can be left out: the two counts are then laid against each other.
+
+It is a comparison, and it cannot reach the file that the service serves:
+
+- `--out` must name a new folder. The service's own folder and the ones it keeps in it are refused, and so is any
+  folder that is there already. A run that does not get to its end removes the folder that it made, so the same
+  command can be run again.
+- Delete the folder when you have read it: a web server that serves the whole data folder would serve it too.
+- The service has no option and no setting for it.
+- Every result counted this way says in its `meta.comparison` that it is no forecast of this program, and names the
+  rules. The forecast and the loop refuse a result with that key.
+- Without the option not one byte of a result changes. A test holds this at block 9,778,360 in both scenarios
+  (`tests/simulate_fast.rs`); at block 9,781,490 we checked it by hand.
+
 ## Tests
 
 ```sh
@@ -82,10 +142,10 @@ SKIP_WASM_BUILD=1 cargo test --release --locked
 
 `tests/run.sh` runs the offline Python and shell suites with the network cut (`unshare -rn`, or
 inside a namespace that has only loopback; where neither is possible it runs nothing and exits 2),
-and with a binary also the six recorded pairs: 9 suites and 435 tests. The binary can be the
+and with a binary also the six recorded pairs: 9 suites and 442 tests. The binary can be the
 image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. Without a binary the recorded pairs and the tests that run the
-binary are skipped. The Rust tests run separately: 83 with `cargo test` (63 unit
-tests; in `tests/`, 4 for the fast engine, 10 refusals, 3 for the root scenarios, 1 for the basket
+binary are skipped. The Rust tests run separately: 88 with `cargo test` (65 unit
+tests; in `tests/`, 6 for the fast engine, 11 refusals, 3 for the root scenarios, 1 for the basket
 scenario and 2 for the root sell flag off); they need the Rust toolchain of the pinned build image and the network for the
 crates. `cargo fetch --locked` comes first, for a fresh machine: one test reads the package list of all
 platforms without the network, and a build fetches only the packages of its own platform.

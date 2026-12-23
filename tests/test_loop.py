@@ -39,6 +39,7 @@ LOOP_DIR = os.path.join(REPO, "tools", "loop")
 for _p in (LOOP_DIR, os.path.join(REPO, "tools", "verify")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+import compare  # noqa: E402
 import config  # noqa: E402
 import document  # noqa: E402
 import fake_node  # noqa: E402
@@ -4347,6 +4348,14 @@ class ForecastSideBySide(unittest.TestCase):
         os.kill(int(pid), signal.SIGKILL)  # a leftover run: stop it, so the test leaves nothing behind
         return False
 
+    def test_a_comparison_is_no_forecast(self):
+        both = {f"FAKE_META_{s}": json.dumps({"comparison": {"what": "a comparison"}}) for s in ("root", "root_miner")}
+        p, doc, _ = self.run_forecast("on", "compared", **both)
+        self.assertEqual((p.returncode, doc), (1, None))
+        self.assertIn("its result is a comparison (--compare), never a forecast", p.stderr)
+        p, doc, _ = self.run_forecast("on", "asked", lead=["--compare", "old-sharing"])
+        self.assertEqual((p.returncode, doc), (1, None))
+
     def test_side_by_side_runs_both_at_once_and_records_it(self):
         p, doc, _ = self.run_forecast("on", "on1", FAKE_SLEEP_root="0.6", FAKE_SLEEP_root_miner="0.6")
         self.assertEqual((p.returncode, p.stderr), (0, ""))
@@ -4746,6 +4755,166 @@ class ForecastSideBySide(unittest.TestCase):
             self.assertEqual(forecast.usable_cores(v1), 4)  # v1, no quota
         with mock.patch.object(forecast.os, "sched_getaffinity", return_value={7}, create=True):
             self.assertEqual(forecast.usable_cores(none), 1)
+
+
+class Comparison(unittest.TestCase):
+    """compare.py, one block counted once more by two rules of the site's file: it writes only into a new folder that is
+    named, and no result made by those rules gets into a file of the service."""
+
+    RULES = "old-sharing,validators-keep:8.94"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="compare-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.service = os.path.join(self.dir, "data")
+        for d in ("blocks", "sim", "tmp"):
+            os.makedirs(os.path.join(self.service, d))
+        with open(os.path.join(self.service, "dtaostats.json"), "w") as f:
+            f.write("{}")
+        for s in (signal.SIGTERM, signal.SIGINT):  # compare.py sets both
+            self.addCleanup(signal.signal, s, signal.getsignal(s))
+
+    def main(self, *args, env=None, **kw):
+        """(exit code, what it printed, what it printed as errors)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = compare.main(list(args), {"OUT_DIR": self.service, "BIN": WRAPPER, **(env or {})}, **kw)
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_folder_must_be_named_new_and_not_the_services(self):
+        before = files_under(self.dir)
+        os.symlink(self.service, os.path.join(self.dir, "link"))
+        there = os.path.join(self.dir, "there")
+        os.makedirs(there)
+        inside = lambda *x: os.path.join(self.service, *x)  # noqa: E731
+        service = [self.service, inside("."), inside("x", ".."), os.path.join(self.dir, "link"), inside("blocks"),
+                   inside("blocks", "new"), inside("sim", "run-5"), inside("tmp", "new"), os.path.join(self.dir, "link", "sim", "new")]
+        for out, words in [*((x, "is a folder of the service") for x in service), (there, "is there already"),
+                           (self.dir, "is there already"), (inside("dtaostats.json"), "is there already")]:
+            with self.subTest(out=out):
+                code, said, err = self.main("--block", "5", "--rules", self.RULES, "--out", out)
+                self.assertEqual((code, said), (2, ""))
+                self.assertIn(words, err)
+        code, _, err = self.main("--block", "5", "--rules", self.RULES)
+        self.assertEqual(code, 2)
+        self.assertIn("--out", err)
+        self.assertEqual(files_under(self.dir), before)
+        self.assertEqual(compare.new_folder(inside("compare"), self.service), os.path.realpath(inside("compare")))
+
+    def test_an_argument_it_does_not_take_is_refused_before_anything_is_made(self):
+        out = os.path.join(self.dir, "new")
+        site = os.path.join(self.dir, "site.json")
+        for text in ("[]", "{}", '{"sn1": {"yield_4wpct": "x"}}', "no json"):
+            with open(site, "w") as f:
+                f.write(text)
+            code, _, err = self.main("--block", "5", "--rules", self.RULES, "--out", out, "--site", site)
+            self.assertEqual(code, 2, text)
+            self.assertIn("--site", err)
+        for rules in ("", "sharing", "old-sharing,old-sharing", "validators-keep", "validators-keep:100", "validators-keep:-1",
+                      "old-sharing:1", "old-sharing;validators-keep:9", "validators-keep:1,validators-keep:2"):
+            code, _, err = self.main("--block", "5", "--rules", rules, "--out", out)
+            self.assertEqual(code, 2, rules)
+            self.assertIn("--rules takes old-sharing and validators-keep:<percent>", err)
+        for env in ({"SIM_CMD": "off"}, {"FORECAST_STEP": "1"}, {"HORIZONS": "7200,50400"}, {"HORIZONS": "x"}):
+            code, _, err = self.main("--block", "5", "--rules", self.RULES, "--out", out, env=env)
+            self.assertEqual(code, 2, env)
+            self.assertIn("HORIZONS", err)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_run_that_fails_leaves_no_folder_behind(self):
+        set_env(self, LOOP_TEST_SPEC="601")
+        B = GOLDEN601["golden601a"]
+        out = os.path.join(self.service, "compare")
+        before = files_under(self.dir)
+        for _ in range(2):  # a block that is not final yet; the same command again is not refused for its folder
+            node = fake_node.FakeNode(fake_node.chain_from_seed(golden_seed("golden601a"), 2), head=1)
+            code, said, err = self.main("--block", str(B + 5), "--rules", self.RULES, "--out", out,
+                                        transport=fake_node.InProcessTransport(node))
+            self.assertEqual((code, err), (2, ""), said)
+            self.assertFalse(os.path.exists(out))
+        self.assertEqual(files_under(self.dir), before)
+
+    def test_the_service_has_no_such_option_and_takes_no_such_result(self):
+        for args in (["--compare", self.RULES], ["--rules", self.RULES], ["--block", "5", "--compare", self.RULES]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                loop.settings(args, {})
+            self.assertEqual(stop.exception.code, 2)
+        self.assertNotIn("--compare", loop.settings([], {}).sim_cmd)
+        cells = {"7200": {"alpha_yield_pct": 0.1, "price_drop_pct": 1.0}}
+        doc = {"meta": {"sim_block": 100, "complete": True}, "subnets": {"1": {"root": cells}}}
+        self.assertEqual(simrunner.parse_result(doc, [7200], 100, complete=True)["sim_block"], 100)
+        for mark in ({"what": "a comparison", "rules": ["x"]}, {}, None):
+            for complete in (True, False):
+                with self.assertRaisesRegex(simrunner.BadResult, "a comparison .*never served"):
+                    simrunner.parse_result({**doc, "meta": {**doc["meta"], "comparison": mark}}, [7200], 100, complete=complete)
+
+    @needs_bin
+    def test_a_service_told_to_run_the_comparison_publishes_no_forecast(self):
+        set_env(self, LOOP_TEST_SPEC="601")
+        args = "--engine fast --step 360 --scenario root-miner"
+        for extra, served in (("", True), (f" --compare {self.RULES}", False)):
+            with self.subTest(extra=extra):
+                cmd = f"sh -c 'exec {shlex.quote(WRAPPER)} simulate \"$@\" {args}{extra}' sh"
+                h = Harness(self, fake_node.chain_from_seed(golden_seed("golden601a"), 3),
+                            env={"SIM_CMD": cmd, "HORIZONS": "360,720"}).start()
+                h.at(0)
+                self.assertTrue(wait_for(lambda: h.loop.sims.poll() in ("finished", "failed"), 60))
+                h.at(1)
+                warned = [ln for ln in h.capture.lines("WARN") if "a comparison (meta.comparison), which is never served" in ln]
+                self.assertEqual(("sim_block" in h.latest()["meta"], len(warned)), (served, int(not served)))
+                self.assertEqual(os.path.exists(os.path.join(h.out, "sim", "latest.json")), served)
+                h.loop.sims.stop()
+
+    @needs_bin
+    def test_one_command_lays_the_block_as_shipped_and_by_the_rules_beside_the_sites_file(self):
+        set_env(self, LOOP_TEST_SPEC="601")
+        B = GOLDEN601["golden601a"]
+        node = fake_node.FakeNode(fake_node.chain_from_seed(golden_seed("golden601a"), 2), head=1)
+        site, out = os.path.join(self.dir, "site.json"), os.path.join(self.service, "compare")
+        with open(site, "w") as f:
+            json.dump({"block": B + 1, "sn80": {"yield_4wpct": 1.0}, "sn64": {"yield_4wpct": 1.5}, "sn999": {"yield_4wpct": None}}, f)
+        before = files_under(self.service)
+        args = ("--block", str(B), "--rules", self.RULES, "--out", out, "--site", site)
+        env = {"FORECAST_STEP": "1800"}
+        code, said, err = self.main(*args, env=env, transport=fake_node.InProcessTransport(node))
+        self.assertEqual((code, err), (0, ""), said)
+        made = set(files_under(self.service)) - set(before)
+        self.assertTrue(made and all(x.startswith("compare" + os.sep) for x in made), made)  # nothing of the service's moved
+        self.assertFalse(os.path.exists(os.path.join(out, "start-state.json")))
+        shipped, _ = check_file(self, os.path.join(out, f"block-{B}", "dtaostats.json"))
+        self.assertNotIn("comparison", json.dumps(shipped["meta"]))
+        for name, scenario in simrunner.forecast.SCENARIOS:
+            meta = read_json(os.path.join(out, name, f"sim-compare-{B}.json"))["meta"]
+            self.assertEqual((meta["scenario"], meta["validators_keep_pct"], len(meta["comparison"]["rules"])), (scenario, 8.94, 2))
+            self.assertIn("a comparison, not a forecast of this program", meta["comparison"]["what"])
+        with open(os.path.join(out, "comparison.csv"), newline="") as f:
+            rows = {r["netuid"]: r for r in csv.DictReader(f)}
+        self.assertEqual(len(rows), 139)
+        self.assertEqual(list(rows["80"]), ["netuid", "as_shipped", "by_the_rules", "site"])
+        ours, ruled = float(rows["80"]["as_shipped"]), float(rows["80"]["by_the_rules"])
+        self.assertAlmostEqual(ours, shipped["sn80"]["yield_4wpct"], places=6)
+        self.assertGreater(ours - ruled, 15)  # it burns half of its miners' alpha: the site's rule gives it less TAO
+        self.assertEqual((rows["80"]["site"], rows["64"]["site"], rows["1"]["site"]), ("1.000000", "1.500000", ""))
+        lines = said.splitlines()
+        self.assertEqual(sum(f"block {B} once more, by {self.RULES}: a comparison, not a forecast" in ln for ln in lines), 1)
+        want = compare.distance(f"by {self.RULES}", {n: float(rows[str(n)]["by_the_rules"]) for n in (64, 80)}, {80: 1.0, 64: 1.5})
+        self.assertIn(want, lines)
+        self.assertIn(f"against the site's file {site} (block {B + 1}):", lines)
+        # a second run needs a new folder, and one whose engine fails removes it again
+        self.assertEqual(self.main(*args, env=env)[0], 2)
+        again = os.path.join(self.service, "again")
+        with mock.patch.object(compare.forecast, "run_scenarios", return_value=("miners_hold: exit 1", None)):
+            code, _, err = self.main("--block", str(B), "--rules", self.RULES, "--out", again, env=env,
+                                     transport=fake_node.InProcessTransport(node))
+        self.assertEqual((code, err, os.path.exists(again)), (1, "compare: miners_hold: exit 1\n", False))
+        self.assertTrue(os.path.exists(os.path.join(out, "comparison.csv")))
+        # without --site the two counts are laid side by side
+        self.assertEqual(compare.distance("x", {1: 1.0, 2: 5.0, 3: 0.0}, {1: 1.5, 2: 1.0, 4: 9.0}),
+                         "  x: median 2.250, largest 4.00 (SN2), 1 of 2 subnets within 1 point")
+        self.assertEqual(compare.distance("x", {1: 1.0}, {2: 1.0}), "  x: no subnet has both")
 
 
 class Trap:

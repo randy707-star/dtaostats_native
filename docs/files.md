@@ -229,8 +229,8 @@ Compared with the file that dtaostats.io publishes, at the same block, on all 13
 
 - **The plain chain values are the same:** prices, pool reserves, alpha held and burned, the moving
   price, the miner burn.
-- **The forecasts differ, because the site counts two things by rules of its own.** Put into a test
-  build one after the other, the two rules bring this engine to the site's numbers on 136 of the 139
+- **The forecasts differ, because the site counts two things by rules of its own.** Put in one after
+  the other, the two rules bring this engine to the site's numbers on 136 of the 139
   subnets; on the other three the site's file still had an older setting (under the table). The program as
   shipped follows the chain.
 - **On a third point the site was right and we were wrong:** the alpha that a payout is divided by. This
@@ -249,7 +249,8 @@ files (22 December 2026, runtime 602):
 | Subnets within 1 point on the estimate | 73 | 134 | 136 |
 
 The price drops and the yield are those of `miners_hold`; the estimate is `yield_4wpct`, in which all miners
-sell. Both rules were read out of the site's own numbers and tested on all 139 subnets.
+sell. Both rules were read out of the site's own numbers and tested on all 139 subnets. This program can make the
+last column for any block: [The site's rules, side by side](checks.md#the-sites-rules-side-by-side).
 
 **The three subnets that stay outside 1 point** are SN44, SN70 and SN118. Their owners set a new split of the
 subnet's alpha in the blocks 9,781,267, 9,781,441 and 9,781,284: `SubnetEmissionWeights`, what the owner, the

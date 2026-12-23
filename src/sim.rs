@@ -2,7 +2,7 @@
 //! default; or `root-basket` or `root`, below).
 //!
 //! `simulate <seed.json> <decls.txt> <out_dir> --label L --blocks N [--horizons h1,h2,...]
-//! [--scenario none|root-basket|root|root-miner] [--root-sell all|chain-flag] [--engine exact|fast] [--step <k> | <k1>:<until1>,...,<k>] [--oracle maintained|frozen] [--corrections on|off] [--state-dump <file>]
+//! [--scenario none|root-basket|root|root-miner] [--root-sell all|chain-flag] [--engine exact|fast] [--step <k> | <k1>:<until1>,...,<k>] [--compare <rules>] [--oracle maintained|frozen] [--corrections on|off] [--state-dump <file>]
 //! [--unseeded-log <file>]`
 //!
 //! It runs blocks B+1 .. B+N with the per-block path of `run` in its default store (the flat
@@ -123,6 +123,8 @@ use std::time::Instant;
 use substrate_fixed::types::U96F32;
 use subtensor_runtime_common::{AlphaBalance, NetUid};
 
+#[path = "compare.rs"]
+mod compare;
 #[path = "ff.rs"]
 mod ff;
 
@@ -163,6 +165,8 @@ pub struct SimArgs {
     pub early: Vec<(u32, u32)>,
     /// `--root-sell`: which root alpha the root and root-miner scenarios sell (default all).
     pub root_sell: RootSell,
+    /// `--compare`: a comparison with the file of dtaostats.io, by its rules (compare.rs); None = a forecast.
+    pub compare: Option<compare::Compare>,
 }
 
 /// `--root-sell`: all (the default: root's alpha is sold whatever the chain's root sell flag) or
@@ -281,6 +285,7 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
     let (mut state_dump, mut unseeded_log) = (None, None);
     let (mut fast, mut step) = (false, None);
     let mut root_sell: Option<RootSell> = None;
+    let mut compare: Option<compare::Compare> = None;
     let mut i = 3;
     while i < a.len() {
         let v = a.get(i + 1).cloned().ok_or_else(|| format!("{} needs a value", a[i]))?;
@@ -335,6 +340,7 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
                 }
             }
             "--step" => step = Some(parse_step(&v)?),
+            "--compare" => compare = Some(compare::Compare::parse(&v)?),
             other => return Err(format!("unknown simulate option {other}")),
         }
         i += 2;
@@ -353,6 +359,9 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
     }
     if root_sell.is_some() && !corrections {
         return Err("--root-sell needs the corrections on (the root sale is a correction); leave --corrections on".into());
+    }
+    if compare.is_some() && !(fast && scenario.root_sells()) {
+        return Err("--compare needs --engine fast and a scenario in which root sells: root or root-miner".into());
     }
     let root_sell = root_sell.unwrap_or(RootSell::All);
     let (early, step) = step.unwrap_or((Vec::new(), if fast { 360 } else { 1 }));
@@ -381,6 +390,7 @@ pub fn parse_args(a: &[String]) -> Result<SimArgs, String> {
         step,
         early,
         root_sell,
+        compare,
     })
 }
 
@@ -1010,19 +1020,24 @@ const KEEP_NOT_KNOWN: &str = "no root payout on record at the start block can be
 struct RootParts {
     per: BTreeMap<u16, RootPart>,
     all: RootPart,
+    /// Only in a comparison (`--compare validators-keep`): this part of every payout, in percent, instead.
+    flat_pct: Option<f64>,
 }
 
 impl RootParts {
     /// What validators keep, as stake, of a root payout of x rao on subnet n: the part they kept of its last
     /// one; on a subnet without one, the part of all of them together; with none on record, nothing.
     fn kept(&self, n: u16, x: u128) -> u128 {
+        if let Some(pct) = self.flat_pct {
+            return (x as f64 * (pct / 100.0)) as u128;
+        }
         self.per.get(&n).unwrap_or(&self.all).kept(x)
     }
 
     /// meta.validators_keep_pct: what validators kept of all these payouts together, in percent. None with
     /// none on record: it is then not known, and never written as a number.
     fn kept_pct(&self) -> Option<f64> {
-        (self.all.aside > 0).then(|| 100.0 * self.all.kept(self.all.aside) as f64 / self.all.aside as f64)
+        self.flat_pct.or_else(|| (self.all.aside > 0).then(|| 100.0 * self.all.kept(self.all.aside) as f64 / self.all.aside as f64))
     }
 
     /// The two meta keys on it, validators_keep_pct and validators_keep_reason: the number, or null and why.
@@ -1271,7 +1286,7 @@ fn plan(a: &SimArgs, seed: &crate::Seed, decls: &str, at: AtB, log_path: &Path) 
         paged_notes,
         root_split,
         basket_hot,
-        root_parts: at.root_parts,
+        root_parts: RootParts { flat_pct: a.compare.and_then(|c| c.validators_keep), ..at.root_parts },
         off_stake: at.off_stake,
     }
 }
@@ -2062,6 +2077,10 @@ pub fn cmd_simulate(argv: &[String]) {
     outputs.extend(a.state_dump.iter().map(|p| ("--state-dump".to_string(), PathBuf::from(p))));
     outputs.extend(a.unseeded_log.iter().map(|p| ("--unseeded-log".to_string(), PathBuf::from(p))));
     crate::refuse_existing(&outputs.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
+    if a.compare.is_some() && compare::is_service_folder(&outd) {
+        eprintln!("REFUSE --compare writes into a folder of its own, and {} is the folder of the service (exit 2; nothing created)", a.out);
+        std::process::exit(2);
+    }
     let clashes = output_clashes(&outputs);
     if !clashes.is_empty() {
         for c in &clashes {
@@ -2115,7 +2134,11 @@ pub fn cmd_simulate(argv: &[String]) {
         shas[0]
     );
     println!("{}", p.settings_line);
+    if let Some(c) = &a.compare {
+        println!("INFO COMPARISON, not a forecast of this program: {}", c.meta()["rules"]);
+    }
     match p.root_parts.meta(a.scenario) {
+        (Some(keep), _) if p.root_parts.flat_pct.is_some() => println!("INFO validators keep {keep} % of every root payout as stake, root sells the rest"),
         (Some(keep), _) => println!("INFO root payouts on record: {} of {} subnets; validators keep {keep:.4} % of them as stake, root sells the rest", p.root_parts.per.len(), p.emit.len()),
         (None, Some(why)) => println!("WARN {why}"),
         (None, None) => {}

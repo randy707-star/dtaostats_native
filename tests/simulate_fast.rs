@@ -8,7 +8,8 @@
 //!   terms there, so the bar is refreshed as the chain refreshes it, also when the steps start off
 //!   that grid (the fixture's block + 1 is 41 past a multiple of 360);
 //! - with finer steps near the start (--step 20:100,50:200,90) each part runs at its own step, cut at
-//!   its end and at the horizons.
+//!   its end and at the horizons;
+//! - a comparison (--compare) changes nothing in a run without it, and its result names its rules.
 //! Writes only under cargo's temporary directory for tests.
 
 mod common;
@@ -118,4 +119,51 @@ fn fast_default_step_writes_every_cell_at_every_horizon() {
         }
     }
     assert!(filled >= 2 * 100, "only {filled} price cells filled");
+}
+
+/// The forecast the service runs (its default steps and root sell rule, four weeks), with `extra` at the end.
+fn four_weeks(case: &str, scenario: &str, extra: &[&str]) -> (serde_json::Value, String, String) {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("simulate-fast-{case}-{scenario}"));
+    let mut args = vec!["--blocks", "201600", "--horizons", "7200,50400,201600", "--scenario", scenario];
+    args.extend_from_slice(&["--root-sell", "chain-flag", "--engine", "fast", "--step", "60:7200,240:86400,1800"]);
+    args.extend_from_slice(extra);
+    let (v, out) = run(&d, &args);
+    (v, out, fs::read_to_string(d.join("sim-f.json")).unwrap())
+}
+
+/// Without --compare the result file is, byte for byte, that of the build before the option came: the first 12 hex
+/// digits of its sha256, less the binary's own sum, the number of its runtime and the seconds of the run. A new runtime
+/// that changes no rule leaves them as they are (601 and 602 give the same); a change that is meant to move the forecast
+/// gives new ones.
+#[test]
+fn without_a_comparison_the_result_is_that_of_the_build_before_the_option() {
+    let less = |t: &str, key: &str| {
+        let i = t.find(&format!("{key:?}:")).unwrap();
+        format!("{}{}", &t[..i], &t[i + t[i..].find(',').unwrap() + 1..])
+    };
+    for (scenario, before) in [("root", "baa1a18140d0"), ("root-miner", "548e5f784ea7")] {
+        let (v, _, text) = four_weeks("off", scenario, &[]);
+        assert!(!v["meta"].as_object().unwrap().contains_key("comparison"));
+        let text = ["bin_sha12", "sim_s", "spec_version"].iter().fold(text.trim_end().to_string(), |t, key| less(&t, key));
+        let sum = sp_io::hashing::sha2_256(text.as_bytes());
+        assert_eq!(sum[..6].iter().map(|b| format!("{b:02x}")).collect::<String>(), before, "{scenario}");
+    }
+}
+
+/// With --compare the result says that it is a comparison and names its rules, validators keep the one part given,
+/// and SN80, which burns half of its miners' alpha, gets less TAO: its price falls where the chain's rule lets it rise.
+#[test]
+fn a_comparison_names_its_rules_and_counts_by_them() {
+    let price = |v: &serde_json::Value, n: &str| v["subnets"][n]["root"]["201600"]["price_drop_pct"].as_f64().unwrap();
+    let (ours, _, _) = four_weeks("ours", "root", &[]);
+    let (v, out, _) = four_weeks("compare", "root", &["--compare", "old-sharing,validators-keep:8.94"]);
+    assert!(out.contains("INFO COMPARISON, not a forecast of this program: "), "{out}");
+    let m = &v["meta"];
+    assert!(m["comparison"]["what"].as_str().unwrap().starts_with("a comparison, not a forecast"), "{}", m["comparison"]);
+    assert_eq!(m["comparison"]["rules"].as_array().unwrap().len(), 2);
+    assert_eq!((m["validators_keep_pct"].as_f64(), m["validators_keep_reason"].is_null()), (Some(8.94), true));
+    let rao = |k: &str| m["fast"][k].as_str().unwrap().parse::<f64>().unwrap();
+    let kept = rao("root_alpha_kept_by_validators");
+    assert!((kept / (kept + rao("root_alpha_sold")) - 0.0894).abs() < 1e-6, "{}", m["fast"]);
+    assert!(price(&ours, "80") < -10.0 && price(&v, "80") > 0.0, "{} {}", price(&ours, "80"), price(&v, "80"));
 }

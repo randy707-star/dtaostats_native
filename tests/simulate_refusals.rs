@@ -161,6 +161,33 @@ fn a_root_sell_rule_that_cannot_apply_is_refused_with_nothing_created() {
     );
 }
 
+/// --compare: a rule it does not know, a part it cannot be, the exact engine, a scenario in which root sells
+/// nothing, and the folder of the service are refused before the seed is read.
+#[test]
+fn a_comparison_that_cannot_run_is_refused_with_nothing_created() {
+    let d = fresh("compare");
+    let seed = fixture("seed-9631888.json");
+    let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    let fast = ["--scenario", "root", "--engine", "fast", "--compare"];
+    let with = |rules: &str| v(&[&fast[..], &[rules]].concat());
+    refused(&d, &seed, &with("sharing"), "--compare takes old-sharing and validators-keep:<percent>, each once");
+    refused(&d, &seed, &with("validators-keep:100"), "a percentage from 0 to under 100, not 100");
+    let needs = "--compare needs --engine fast and a scenario in which root sells";
+    refused(&d, &seed, &v(&["--scenario", "root", "--compare", "old-sharing"]), needs);
+    refused(&d, &seed, &v(&["--engine", "fast", "--compare", "old-sharing"]), needs);
+    for served in ["dtaostats.json", "latest.json"] {
+        let out = d.join("in").join(served);
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join(served), "{}").unwrap();
+        let o = Command::new(BIN).arg("simulate").arg(&seed).arg(fixture("decls.txt")).arg(&out)
+            .args(["--label", "r", "--blocks", "2", "--horizons", "1,2"]).args(with("old-sharing")).output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(2), "{err}");
+        assert!(err.contains("--compare writes into a folder of its own"), "{err}");
+        assert_eq!(names(&out), [served]);
+    }
+}
+
 /// A good seed runs: the golden-2 fixture, 2 blocks, horizons 1 and 2. Exit 0; the six outputs;
 /// each upto file lists the run-level checks still pending and the final file none; the
 /// queued-work flag is "unknown" (the fixture does not hold three of the five queues); and the

@@ -70,15 +70,24 @@ line that names both runtimes, and no file is written. More: [One block](docs/in
 sell. The file that dtaostats.io publishes has the same number, so the two can be laid side by side. The
 plain chain values are the same in both files. The estimates differ, because the site counts two things
 by rules of its own: how the TAO is shared between the subnets, and what validators keep of a root payout.
-The distance between the two in points, over all 139 subnets, as we ship this engine and with those two rules
-put into a test build:
+The distance between the two in points, over all 139 subnets, as we ship this engine and counted by those two
+rules:
 
 | This engine | Median | Largest | Subnets within 1 point |
 |---|---|---|---|
 | As we ship it: the chain's own rules | 0.92 | 26.32 (SN80) | 73 of 139 |
 | By the site's two rules | 0.038 | 7.21 (SN70) | 136 of 139 |
 
-Block 9,781,490 in both files, 22 December 2026, runtime 602.
+Block 9,781,490 in both files, 22 December 2026, runtime 602. This command made both rows. On four pairs of
+files of that day the median was 0.78 to 0.92 as shipped, and 0.027 to 0.038 by the two rules. For a fresh pair,
+save the site's file as `data/site.json` and take for N the block that it names
+([how](docs/checks.md#the-sites-rules-side-by-side)):
+
+```sh
+docker compose run --rm --entrypoint python3 native tools/loop/compare.py --block <N> \
+  --rules old-sharing,validators-keep:8.94 --out /data/compare --site /data/site.json
+```
+Delete `data/compare` when you have read it: a web server that serves all of `data` would serve it too.
 
 The three subnets that stay outside 1 point by the site's rules are SN44, SN70 and SN118. Their owners had
 set a new split of the subnet's alpha (between the owner, the validators, the miners and the burn; on SN44 and
@@ -111,7 +120,7 @@ The rules, the full table and a check by hand: [Why our numbers differ](docs/fil
 | The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,781,145, runtime 602: price drop 0.008 points at 1 day, 0.023 at 1 week, 0.138 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
 | Steady numbers | A forecast from each of 15 blocks in a row (9,781,476 to 9,781,490), default settings, all 139 subnets: where a subnet had no trade and no payout between two blocks, its 4-week estimate moved by 0.00001 points in the median, by less than 0.0002 in 9 of 10 cases and by 0.008 at most. With a trade in between it moved by 0.005 at most, and at the one payout in these blocks, of SN139, by 0.016. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
-| Tests | 435 Python and shell tests with the network cut and 83 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
+| Tests | 442 Python and shell tests with the network cut and 88 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 
 ## Moving to a new runtime
 

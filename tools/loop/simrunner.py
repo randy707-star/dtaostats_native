@@ -156,7 +156,7 @@ def parse_result(doc, horizons, block=None, complete=False):
     """{"sim_block": B, "subnets": {...}, "horizons_reached": [...]} keeping the configured horizons
     only; BadResult if the result does not hold every configured horizon in the agreed shape, or (with
     `block`) if its meta.sim_block is not that block, or (with complete=True: a run's final file, or
-    the saved result) if its meta.complete is not true. A checkpoint (meta.complete false) holds only
+    the saved result) if its meta.complete is not true, or if it is a comparison (meta.comparison). A checkpoint (meta.complete false) holds only
     the horizons its meta.horizons lists, each a configured one: those are the reached ones (meta.horizons
     wins over any meta.horizons_reached), and every other configured horizon is filled in with both
     values null and the reason "not reached yet". A checkpoint's meta.run_checks_pending, when it has
@@ -165,6 +165,8 @@ def parse_result(doc, horizons, block=None, complete=False):
         raise BadResult("no meta object")
     if complete and doc["meta"].get("complete") is not True:
         raise BadResult("not complete: its meta.complete is not true")
+    if "comparison" in doc["meta"]:  # simulate --compare (compare.py): counted by other rules than the chain's
+        raise BadResult("a comparison (meta.comparison), which is never served")
     b = doc["meta"].get("sim_block")
     if not isinstance(b, int) or isinstance(b, bool) or b < 0:
         raise BadResult("meta.sim_block is not a block number")

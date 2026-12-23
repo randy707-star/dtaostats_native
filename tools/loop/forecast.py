@@ -239,6 +239,8 @@ def main(argv):
         meta = doc.get("meta") if isinstance(doc, dict) else None
         if not isinstance(meta, dict) or meta.get("complete") is not True or not isinstance(doc.get("subnets"), dict):
             return fail(f"{name} (--scenario {scenario}): its final file is not complete")
+        if "comparison" in meta:
+            return fail(f"{name} (--scenario {scenario}): its result is a comparison (--compare), never a forecast")
         if meta0 is not None and meta.get("sim_block") != meta0.get("sim_block"):
             return fail(f"{name}: sim_block {meta.get('sim_block')} is not {meta0.get('sim_block')}")
         if rule is not None and meta.get("root_sell_rule") != rule:
