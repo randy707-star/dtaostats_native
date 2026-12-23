@@ -17,8 +17,8 @@ the `reason` beside it).
 
 | Key | Meaning in this file |
 |---|---|
-| `price` | `tao_in / alpha_in` |
-| `trading_price` | The pool's spot price as the chain computes it: (1 - w) / w x TAO reserve / alpha reserve, w = the pool's quote weight; 1.0 on a subnet whose mechanism is not 1 |
+| `price` | The pool's spot price as the chain computes it, the price the forecast starts from: (1 - w) / w x TAO reserve / alpha reserve, w = the pool's quote weight; 1.0 on a subnet whose mechanism is not 1 |
+| `trading_price` | The same number |
 | `low_price` | `tao_in x alpha_in / (alpha_in + alpha_held - alpha_protocol)^2`: a constant-product estimate of the price once every holder but the protocol has sold (real swaps also follow the pool's weights and fees) |
 | `tao_in`, `alpha_in` | The pool's reserves, `SubnetTAO` and `SubnetAlphaIn` |
 | `alpha_out` | `SubnetAlphaOut` (setting `ALPHA_OUT`) |
@@ -28,7 +28,7 @@ the `reason` beside it).
 | `liq_price` | `tao_in / alpha_held` for a subnet registered at or before `TaoInRefundDeploymentBlock`, else `tao_in / (alpha_in + alpha_held)` |
 | `root_prop` | As the setting `ROOT_PROP` says |
 | `yield_4wpct` | The forecast's 4-week yield after the price change: `sim.miners_sell.w4.est_yield_pct` (see [The forecast](forecast.md#the-forecast)); the same value as `est_yield_w4_pct` in `dtaostats-v2.json` |
-| `burnpct` | A miner share x `MinerBurned` (setting `BURN_PCT`). A fraction, not a percent: 0.41 on a subnet that burns all of its miners' emission, where `miner_burn` is 100.0 |
+| `burnpct` | The part of the subnet's emission that its miners' burn takes: the miners' share of the emission x `MinerBurned`. The miners' share is the subnet's own setting (`SubnetEmissionWeights`), and 0.41 where the subnet has set none (setting `BURN_PCT`). A fraction, not a percent: 0.41 on such a subnet when it burns all of its miners' emission, where `miner_burn` is 100.0 |
 | `observed` | The pool and subnet at block H: raw rao amounts and fixed-point bits as decimal strings (`*_rao`, `*_bits`), values made from them, and the emission terms of H+1 listed below the table. A value the build does not compute or could not check is left out, with its reason in `meta.native_null_reasons.observed`. |
 | `drain_note` | Only on a subnet whose epoch consensus is Null: the warning that a drain goes to miners, not validators, if no UID holds stake |
 | `next` | The 12 per-subnet counters after the next block's start hook, including any epoch payout in it, as decimal strings |
@@ -49,7 +49,7 @@ The emission terms of H+1 in `observed`, and how each one is checked:
   parts are checked against the hook's own lines; burn, recycle and gamma only through the subnet's
   total alpha emission.
 - `yield_per_day`, `yield_per_week`, `yield_per_4week` and `yield_per_year`, placed after
-  `alpha_burned_pct`: 100 x 7200 x a x days / S0 for 1, 7, 28 and 365.25 days. a is the validator
+  `alpha_burned_pct`: 100 x 7200 x a x days / S0 for 1, 7, 28 and 365 days. a is the validator
   alpha that the hook of H+1 adds to `PendingValidatorEmission` (runtime public-function output,
   checked against the hook's lines), and S0 is the staked alpha base at H.
 - `emission_share` and `emission_share_bits`: the subnet's share of the block emission of H+1, after
@@ -65,10 +65,17 @@ with that reason.
 
 Definitions that differ between teams, and this program's choice:
 
-- **Yield base.** `alpha_yield_pct` divides by the opening staked alpha base: `SubnetAlphaOut` less
-  protocol alpha, burned alpha, the five pending amounts and the unconverted gamma the subnet owes,
-  at the start block. `YIELD_BASE` is recorded only; it sets the base of the Python program's CSV
-  yield columns, which this file does not have.
+- **The yield.** `alpha_yield_pct` is the validators' alpha per outstanding alpha over the horizon, as
+  the site counts it: at each payout, the alpha paid over the alpha staked just before it, compounded.
+  In a formula: y' = y + (paid / S) x (1 + y), with S = `SubnetAlphaOut` less protocol alpha, burned
+  alpha, the five pending amounts and the unconverted gamma the subnet owes. S grows, because the
+  owner's and the miners' new alpha is staked too, so a later payout of the same size is a smaller
+  share. An example: 1,000 alpha are staked and 100 are paid, 10 %. Then new alpha brings the stake to
+  2,000, and the next 100 are 5 %. The yield is 1.10 x 1.05 - 1 = 15.5 %. It is an average over all
+  outstanding alpha, before any validator's take: who stakes with a validator gets more than this
+  where much alpha lies on keys that earn no dividends, and less by that validator's take.
+  `YIELD_BASE` is recorded only; it sets the base of the Python program's CSV yield columns, which this
+  file does not have.
 - **Which miners sell.** `miners_hold`: none. `miners_sell`: all of them, at each drain: the
   miners' alpha held after the withheld share, as one unstake per subnet and drain (one swap with
   the swap fee). There is no split between individual miners.
@@ -143,7 +150,7 @@ shows an absent key as a blank cell.
 | `moving_price`, `registered_at`, `alpha_protocol` | The same keys of `observed` |
 | `yield_per_day` | `observed.yield_per_day`: the validator alpha of one day at the rate of block H, over the alpha staked, in percent |
 | `yield_per_week`, `yield_per_4week` | The forecast's alpha yield after one week and after four weeks (`sim.miners_hold.<h>.alpha_yield_pct`): simulated, not the day's rate times 7 or 28 |
-| `yield_per_year` | `yield_per_4week` times 365.25 / 28, not compounded: no run goes further than four weeks |
+| `yield_per_year` | `yield_per_4week` times 365 / 28, as the page scales its own, not compounded: no run goes further than four weeks |
 | `price_drop_one_day`, `price_drop_one_week`, `price_drop_four_weeks` | `sim.miners_hold.<h>.price_drop_pct`, in percent, positive when the price falls: root sells, the miners keep their alpha |
 | `net_yield_per_4week` | `sim.miners_hold.w4.net_yield_pct` |
 | `miner_burn` | `SubtensorModule.MinerBurned` at H, in percent from 0 to 100 |
@@ -177,22 +184,20 @@ forecast, right after it. It holds the new shape, with one number per subnet fir
   `price_impact_w4_pct`, the 4-week price drop of `miners_sell` beside it; `s0` (= `miners_hold`)
   and `s1` (= `miners_sell`), each at `d1`, `w1` and `w4` (7,200, 50,400 and 201,600 blocks) with
   `est_yield_pct`, `price_drop_pct` and `alpha_yield_pct`; and `flags`.
-- `est_yield_pct` at each horizon is `(100 + y) x (1 - d / 100) - 100`, with `y` the row's observed
-  yield of that horizon and `d` the scenario's price drop; at `w4` it equals the 4-week cell of
-  `dtaostats.json`, and the loop refuses to write the file when it does not.
+- `est_yield_pct` at each horizon is `(100 + y) x (1 - d / 100) - 100`, with `y` the cell's own
+  `alpha_yield_pct` and `d` its `price_drop_pct`, so the three numbers of a cell add up; at `w4` it
+  equals the 4-week cell of `dtaostats.json`, and the loop refuses to write the file when it does not.
 - Every cell has a number, and no key starts with a digit. Where `dtaostats.json` leaves a value out,
   the v2 row holds the value of the rule that covers it and names the rule in `flags`: `no_price` (a start price of 0
-  or below: price drop 0), `no_stake_base` (an alpha base not above 0: that cell's alpha yield, or
-  the row's observed yield, 0), `not_emitting` (the forecast has no result for the subnet: zeros).
+  or below: price drop 0), `no_stake_base` (no alpha is staked at the start block or at a payout: that
+  cell's alpha yield 0), `not_emitting` (the forecast has no result for the subnet: zeros).
   A subnet that has not started has no row in `dtaostats.json`;
   in the v2 file it gets a row of zeros, its site keys 0 too, flagged `not_emitting`, so the v2 file
   can list more subnets than `dtaostats.json`.
 - A subnet whose numbers have no defined value is left out of `subnets` and named in `omitted` with
   one reason word, never guessed: `dissolving` (no price drop with a start price above 0: no pool
-  price at that horizon), `vanished` (the same with no start price: the subnet left the price table)
-  or `no_terms_row` (no observed yield because the step's emission-terms file has no row for
-  the subnet). A terms file that fails as a whole (none, or a bad file) is not a row case: the
-  block is refused, as in the next item.
+  price at that horizon) or `vanished` (the same with no start price: the subnet left the price
+  table).
 - Any other missing value, a value that is not a finite number, or a key that does not match: the file is not
   written for that block, the previous `dtaostats-v2.json` stays, and one WARN line in the log says
   why. It is not written either, with one INFO line, while no forecast is carried, while the carried
@@ -272,7 +277,7 @@ formulas, and `yield_4wpct` comes from this program's own forecast. For the nati
 | Key | How to read the native value |
 |---|---|
 | `next` | Balances after the next block's start hook, including any epoch payout. A pending balance can shrink on a block that also accrues new emissions. |
-| `sim.<scenario>.<horizon>.alpha_yield_pct` | Validator alpha drained during the horizon, as a percentage of the opening staked alpha base. The native four-week value follows the simulated epochs. The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
+| `sim.<scenario>.<horizon>.alpha_yield_pct` | The validators' alpha per outstanding alpha, as the site counts it: at each simulated payout, the alpha paid over the alpha staked just before it, compounded (**The yield**, above). The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
 | `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain pays it at each drain, an upper bound on root sales; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
 | `drain_note` | Set on every subnet with Null epoch consensus: there, if no UID holds stake, the drain goes to miners. The note does not check the stake itself. This matters when a drained balance is read as validator yield. |
 

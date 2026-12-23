@@ -312,7 +312,7 @@ fn signed(a: AlphaBalance) -> i128 {
 }
 
 /// S0 of one subnet at the current state (see the module doc).
-fn stake_base(n: NetUid) -> i128 {
+pub(crate) fn stake_base(n: NetUid) -> i128 {
     let owed: i128 = st::UnconvertedGammaEmission::<Runtime>::iter_prefix_values(n).map(signed).sum();
     signed(st::SubnetAlphaOut::<Runtime>::get(n))
         - signed(st::SubnetProtocolAlpha::<Runtime>::get(n))

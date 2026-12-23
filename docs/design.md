@@ -78,11 +78,11 @@ change pool prices.
 The site's one-day, one-week and four-week price drops and its net four-week yield assume the `root`
 scenario at the default settings, as the site describes its model. As the shared format defines
 them, they are `sim.miners_hold.<h>.price_drop_pct` at `d1`, `w1` and `w4` (7,200, 50,400 and 201,600
-blocks) and `sim.miners_hold.w4.net_yield_pct` = `(100 + y) x (1 - d / 100) - 100`, with `y` the row's
-observed four-week yield and `d` the four-week price drop; `sim.miners_sell.w4.est_yield_pct` is
-the same with `miners_sell`'s drop. Selling all the root alpha that is paid at every epoch is an upper
-bound on claims. The site's four-week alpha yield is not simply 28 times its day's rate. The native
-four-week `alpha_yield_pct` is a new measure of alpha drained over simulated epochs. The original
+blocks) and `sim.miners_hold.w4.net_yield_pct` = `(100 + y) x (1 - d / 100) - 100`, with `y` that
+cell's `alpha_yield_pct` and `d` its price drop; `sim.miners_sell.w4.est_yield_pct` is
+the same with `miners_sell`'s two numbers. Selling all the root alpha that is paid at every epoch is an upper
+bound on claims. The site's four-week alpha yield is not simply 28 times its day's rate, and neither is
+ours: it follows the stake as it grows (below). The original
 key `yield_4wpct` (the site's estimated four-week return) is filled from the forecast by one
 rule: `est_yield_pct` of `miners_sell` (the Python program's default pick); its two selling settings
 are not taken. `meta.model_pending` names it while some row lacks it. In `dtaostats-v2.json` the
@@ -136,9 +136,10 @@ one-block verification replay runs without these adjustments.
 | Validator dividends | Subtensor 601 recycles drained validator alpha that has no recipient. With no neuron state that would be all of it, so the forecast undoes that recycle exactly, and the alpha stays outstanding, as it does on the chain with real validators. The yield counts aggregate validator alpha drained after root's share. The amount an individual validator receives depends on the epoch's payouts. |
 | Owner cut and gamma | The owner cut stays outstanding. The runtime attempts gamma conversion using the seeded arrears, limits, fees and feed. A failed conversion can leave alpha for a later epoch. |
 
-For `alpha_yield_pct`, take the validator alpha drained during the horizon as a percentage of the
-starting staked alpha base. The base is outstanding alpha less protocol holdings, burned alpha, the
-pending emissions and unconverted gamma owed by the subnet at B. For `price_drop_pct`, the
+`alpha_yield_pct` is the validators' alpha per outstanding alpha, as the site counts it: at each drain, the
+validator alpha it pays over the staked alpha base just before it, compounded over the horizon. The base is
+outstanding alpha less protocol holdings, burned alpha, the pending emissions and unconverted gamma
+owed by the subnet at that moment. For `price_drop_pct`, the
 percentage fall in pool spot price is `100 x (1 - final / opening)`; a fall is positive. For
 example, `sn<netuid>.sim.miners_hold.d1.price_drop_pct` is the drop at 7,200 blocks. The horizon keys are
 `d1`, `w1` and `w4` for 7,200, 50,400 and 201,600 blocks, and `b<blocks>` for any other horizon.
@@ -192,8 +193,9 @@ a run that fails them leaves no final result.
   a cold start that means no values in any cell, only a reason naming the failed end checks.
 
 Only a complete result is saved (`sim/latest.json` under `OUT_DIR`). A restart publishes it again if
-it was made at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at most 7,200 blocks old; a
-saved result that names no rule (saved before this update) is not carried. `meta.sim_block` is the
+it was made by the same build of the engine at the same `FORECAST_STEP` and `ROOT_SELL_RULE` and is at
+most 7,200 blocks old. So after an update no file mixes a forecast made by the old rules with rows made by
+the new ones. `meta.sim_block` is the
 starting block of the published forecast and `meta.sim_age_blocks` is the file's block minus that
 starting block. Rows stop showing a forecast more than 21,600 blocks old.
 

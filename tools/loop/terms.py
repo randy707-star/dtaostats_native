@@ -10,7 +10,7 @@ keys of each row's observed group, in the Python program's form:
                     staked alpha base at H (the step's validator_pending_rao and stake_base_rao);
   yield_per_week    100 x 7200 x a x 7 / S0 (7 days);
   yield_per_4week   100 x 7200 x a x 28 / S0 (28 days);
-  yield_per_year    100 x 7200 x a x 365.25 / S0 (365.25 days).
+  yield_per_year    100 x 7200 x a x 365 / S0 (365 days).
 Each is computed from a and S0 on its own, in that order (see yields): those float steps give the
 Python program's numbers on all 128 rows of the golden-2 block, and 7 x the day's float does not.
   emission_share    the subnet's share of H+1's block emission after the gate and the enable switch
@@ -40,7 +40,7 @@ import re
 RAO = 10**9
 U64_MAX = (1 << 64) - 1
 ETAO_PARTS = ("burn", "recycle", "owner", "validator", "miner", "gamma")
-YIELD_DAYS = {"yield_per_day": 1, "yield_per_week": 7, "yield_per_4week": 28, "yield_per_year": 365.25}
+YIELD_DAYS = {"yield_per_day": 1, "yield_per_week": 7, "yield_per_4week": 28, "yield_per_year": 365}
 YIELDS = tuple(YIELD_DAYS)
 FRAC64 = 1 << 64  # U64F64 fraction bits
 SHARE_KEYS = ("emission_share", "emission_share_bits", "gate", "gate_bits")
@@ -63,10 +63,6 @@ _FILE_KEYS = ("tao_emission_rao", "etao_rao", "validator_pending_rao", "stake_ba
 # null reasons that come from the data, not from a failure: the loop logs no WARN for them
 NO_GATE = "no gate factor"  # the start of the step's reason for a gate it did not make
 DATA_NULLS = (NO_GATE, "the staked alpha base S0 is not above 0")
-# fill's cause of one null key on one row (its causes argument; dtaostats.json keeps one reason a key)
-CAUSE_NO_ROW = "no_terms_row"  # the file has rows, but none for this subnet
-CAUSE_S0 = "no_stake_base"  # a yield: the staked alpha base S0 is not above 0
-CAUSE_OTHER = "no_value"  # the file gives no value (no file, a bad file, a null of its own)
 
 
 def _rao(value):
@@ -141,9 +137,9 @@ def load(path):
 
 def yields(a, s0):
     """The four observed yields, in percent, from a and S0 in rao (S0 above 0): each one is
-    100 x 7200 x a x days / S0 on its own, in that order (Python integers, so the day, week and
-    4-week values are the exact quotient rounded once; the year's 365.25 makes it a float before
-    the division). Taking the week as 7 x the day's float instead differs in the last bit on some rows."""
+    100 x 7200 x a x days / S0 on its own, in that order (Python integers, so each value is the exact
+    quotient rounded once). Taking the week as 7 x the day's float instead differs in the last bit on
+    some rows."""
     return {key: 100 * 7200 * a * days / s0 for key, days in YIELD_DAYS.items()}
 
 
@@ -172,16 +168,13 @@ def observed(row):
     return out
 
 
-def fill(parts, path, causes=None):
+def fill(parts, path):
     """Put the terms file's values into each row's observed group (parts[n]["observed"], the row
     parts of document.rows_at_h), the yields after alpha_burned_pct, and return {key: reason} for
-    each of KEYS left null on some row. When causes is a dict, it also gets {netuid: {key: cause}} for
-    each null key of each row, one cause each (CAUSE_NO_ROW, CAUSE_S0, CAUSE_OTHER): the reason of a
-    key names its first cause only. The rows and the return value are the same with or without it."""
+    each of KEYS left null on some row (the reason of a key names its first cause only)."""
     rows, reasons = load(path)
     missing = "the step's emission-terms file has no row for this subnet"
     out, not_above_0 = {}, {}
-    cause_of = {} if causes is None else causes
     for n in sorted(parts):
         row = rows.get(n, {})
         group = parts[n]["observed"]
@@ -200,9 +193,8 @@ def fill(parts, path, causes=None):
         for key, value in values.items():
             if value is not None:
                 continue
-            cause = CAUSE_OTHER
             if rows and n not in rows:
-                why, cause = missing, CAUSE_NO_ROW
+                why = missing
             elif key not in YIELDS:
                 why = reasons.get(_SOURCE[key])
             elif validator_alpha(row) is None:
@@ -211,9 +203,7 @@ def fill(parts, path, causes=None):
                 why = reasons.get("stake_base_rao")
             else:
                 not_above_0.setdefault(key, []).append(f"sn{n} S0 {row['stake_base_rao']}")
-                cause_of.setdefault(n, {})[key] = CAUSE_S0
                 continue
-            cause_of.setdefault(n, {})[key] = cause
             out.setdefault(key, why or "the step's emission-terms file gives no value and no reason")
     for key, where in not_above_0.items():
         out.setdefault(key, "the staked alpha base S0 is not above 0 on these rows: " + "; ".join(where))

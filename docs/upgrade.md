@@ -129,3 +129,13 @@ spec again, and it checks that the flag clears, still with no restart. At the en
 what it made: the service's containers (`docker compose down`, no `-v`), the node's container (by its
 label), the network and its temp folder. It refuses to start when one of them is already there, and
 exits 0 when every check passed.
+
+## Block files from before an update
+
+They stay as they are. A kept file in `data/blocks` holds the numbers of the program that wrote it, so a
+series over many blocks can jump at the block of an update. `meta.version` tells the programs apart.
+
+The files of version `0.1.0` have `price` as the plain ratio of the two reserves, `burnpct` with one fixed
+miner share for every subnet (59 of the 139 set their own; on 18 of them the column was wrong, by up to
+0.17), and yields that divide every payout by the alpha staked at the start block. From `0.2.0` on they
+are as [The files and their keys](files.md) says.

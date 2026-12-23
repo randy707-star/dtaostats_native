@@ -84,8 +84,9 @@
 //! The observer (drain.rs) watches the three pendings, SubnetAlphaOut, AlphaRecycled and
 //! TotalAlphaIssuance; its drains give the validator alpha drained in (B, B+h] for the yield.
 //!
-//! Read-out at each horizon h, per subnet of the emit set at B: alpha_yield_pct = 100 x A / S0
-//! (simyield.rs) and price_drop_pct = 100 x (p_B - p_{B+h}) / p_B, p = the pool's spot price
+//! Read-out at each horizon h, per subnet of the emit set at B: alpha_yield_pct, the validators' alpha
+//! paid in (B, B+h] per alpha staked, each payout on the stake just before it, compounded (simyield.rs),
+//! and price_drop_pct = 100 x (p_B - p_{B+h}) / p_B, p = the pool's spot price
 //! (the swap pallet's current_price; 1.0 for a non-dynamic subnet), p_B read on the seeded
 //! state before any step and p_{B+h} read after block B+h's on_initialize and harness writes.
 //! At each horizon the pass writes <out_dir>/sim-<label>.upto-<h>.json (complete = false) under
@@ -104,7 +105,7 @@
 //! names included) or whose directory does not exist.
 
 use crate::drain::{self, DrainExt, DrainRow, Ev, ReadLog, Trace, Watched, ROOT, SERVER, VALIDATOR};
-use crate::simyield::{self, S0, SeedView};
+use crate::simyield::{self, Payout, S0, SeedView};
 use codec::{Compact, Decode, Encode};
 use frame_support::{dispatch::DispatchClass, traits::Hooks, weights::Weight};
 use node_subtensor_runtime::{BlockWeights, Runtime, RuntimeEvent, SubtensorModule, System};
@@ -449,13 +450,13 @@ pub struct Cell {
 }
 
 /// The read-out at horizons `hs` (all reached). `s0`: S0 at B per subnet of the emit set at B;
-/// `drains`: the validator drains of the run; `prices`: block -> netuid -> spot price, holding
+/// `payouts`: the validator payouts of the run; `prices`: block -> netuid -> spot price, holding
 /// block `b` (read before any step) and each block b + h (read after that block's step).
 pub fn readout(
     b: u32,
     hs: &[u32],
     s0: &BTreeMap<u16, S0>,
-    drains: &[DrainRow],
+    payouts: &[Payout],
     prices: &BTreeMap<u32, BTreeMap<u16, f64>>,
 ) -> BTreeMap<u16, BTreeMap<u32, Cell>> {
     let p_b = &prices[&b];
@@ -465,8 +466,14 @@ pub fn readout(
         for &h in hs {
             let mut reasons = Vec::new();
             let alpha = match s {
-                S0::Rao(s0_rao) => {
-                    Some(simyield::alpha_yield_pct(simyield::a_over_horizon(drains, n, b, h), *s0_rao))
+                S0::Rao(_) => {
+                    let y = simyield::alpha_yield_pct(payouts, n, b, h);
+                    match y {
+                        None => reasons.push("alpha_yield_pct: the outstanding alpha base at a payout is not positive".into()),
+                        Some(y) if !y.is_finite() => reasons.push("alpha_yield_pct: too large for a number".into()),
+                        Some(_) => {}
+                    }
+                    y.filter(|y| y.is_finite())
                 }
                 S0::Null { alpha_out, subtracted, .. } => {
                     reasons.push(format!(
@@ -1203,7 +1210,8 @@ struct Run<'a> {
     mb_now: BTreeMap<u16, u128>,
     epochs: BTreeMap<u16, u64>,
     tots: [drain::RunTotals; 3],
-    drains_v: Vec<DrainRow>,
+    /// The validator payouts, for the yield.
+    payouts: Vec<Payout>,
     corr: Corr,
     chk: drain::RunTotals,
     prices: BTreeMap<u32, BTreeMap<u16, f64>>,
@@ -1344,7 +1352,7 @@ impl Run<'_> {
     }
 
     fn result(&self, hs: &[u32], complete: bool, blocks_run: u32) -> Vec<u8> {
-        let cells = readout(self.p.b0, hs, &self.p.s0, &self.drains_v, &self.prices);
+        let cells = readout(self.p.b0, hs, &self.p.s0, &self.payouts, &self.prices);
         let mut top = Map::new();
         top.insert("meta".into(), self.meta(hs, complete, blocks_run));
         top.insert("subnets".into(), subnets_json(&cells, self.a.scenario.name()));
@@ -1363,6 +1371,16 @@ impl Run<'_> {
         // Before the step, for the alpha check of the subnets that will drain.
         let gap0: BTreeMap<u16, i128> =
             if self.a.corrections { self.non_root.iter().map(|n| (*n, issuance_gap(*n))).collect() } else { BTreeMap::new() };
+        // The stake a payout of this block is paid on, just before the block, for each subnet whose epoch is due:
+        // the staked alpha base (terms.rs) less the miners' and root's alpha in this run's buckets, which the
+        // chain would still hold as pending.
+        let held = |m: &BTreeMap<u16, u128>, n: u16| i128::try_from(m.get(&n).copied().unwrap_or(0)).unwrap_or(i128::MAX);
+        let due: BTreeMap<u16, i128> = self
+            .non_root
+            .iter()
+            .filter(|n| SubtensorModule::should_run_epoch(NetUid::from(**n), tb))
+            .map(|n| (*n, crate::terms::stake_base(NetUid::from(*n)) - held(&self.server_bucket, *n) - held(&self.root_bucket, *n)))
+            .collect();
 
         self.on(true, t);
         let c0 = Instant::now();
@@ -1424,7 +1442,12 @@ impl Run<'_> {
                 }
             }
         }
-        self.drains_v.extend(rv.drains.iter().copied());
+        for d in &rv.drains {
+            match due.get(&d.netuid) {
+                Some(s) => self.payouts.push(Payout::new(d, *s)),
+                None => self.chk.error(format!("block {t} netuid {}: a payout, yet its epoch was not due", d.netuid)),
+            }
+        }
         let n_drains = [rv.drains.len(), rs.drains.len(), rr.drains.len()];
         for (i, res) in [rv, rs, rr].into_iter().enumerate() {
             self.tots[i].add(res, false);
@@ -2062,7 +2085,7 @@ pub fn cmd_simulate(argv: &[String]) {
         mb_now: p.mb_bits.clone(),
         epochs: BTreeMap::new(),
         tots: Default::default(),
-        drains_v: Vec::new(),
+        payouts: Vec::new(),
         corr: Corr::default(),
         chk: drain::RunTotals::default(),
         prices,
@@ -2621,8 +2644,16 @@ mod tests {
         let mut s0 = BTreeMap::new();
         s0.insert(7u16, S0::Rao(1_000_000));
         s0.insert(9u16, S0::Null { reason: NullReason::S0NotPositive, alpha_out: 5, subtracted: 6 });
-        let d = |block: u32, netuid: u16, drained_rao: u64| DrainRow { block, netuid, drained_rao };
-        let drains = [d(1000, 7, 1), d(1001, 7, 10), d(1002, 7, 20), d(1003, 9, 99), d(1005, 7, 40), d(1006, 7, 80)];
+        // Nothing but the payouts is added to netuid 7's stake, so its yield is their sum over S0.
+        let d = |block: u32, netuid: u16, paid_rao: u64, base_rao: i128| Payout { block, netuid, paid_rao, base_rao };
+        let drains = [
+            d(1000, 7, 1, 999_999),
+            d(1001, 7, 10, 1_000_000),
+            d(1002, 7, 20, 1_000_010),
+            d(1003, 9, 99, -1),
+            d(1005, 7, 40, 1_000_030),
+            d(1006, 7, 80, 1_000_070),
+        ];
         let pm = |v: &[(u16, f64)]| v.iter().copied().collect::<BTreeMap<u16, f64>>();
         let mut prices = BTreeMap::new();
         prices.insert(1000, pm(&[(7, 2.0), (9, 1.0)]));
@@ -2634,11 +2665,11 @@ mod tests {
         prices.insert(1006, pm(&[(7, 9.9), (9, 9.9)]));
         let out = readout(b, &[2, 5], &s0, &drains, &prices);
         let c = |n: u16, h: u32| out[&n][&h].clone();
-        // netuid 7, h = 2: A = 10 + 20 = 30 -> 100 x 30 / 1,000,000 = 0.003; (2.0 - 1.5) / 2.0 = 25%.
+        // netuid 7, h = 2: 10 + 20 = 30 -> 100 x 30 / 1,000,000 = 0.003; (2.0 - 1.5) / 2.0 = 25%.
         assert!((c(7, 2).alpha_yield_pct.unwrap() - 0.003).abs() < 1e-15);
         assert_eq!(c(7, 2).price_drop_pct, Some(25.0));
         assert_eq!(c(7, 2).reason, None);
-        // h = 5: A = 70 -> 0.007; (2.0 - 2.5) / 2.0 = -25%.
+        // h = 5: 70 -> 0.007; (2.0 - 2.5) / 2.0 = -25%.
         assert!((c(7, 5).alpha_yield_pct.unwrap() - 0.007).abs() < 1e-15);
         assert_eq!(c(7, 5).price_drop_pct, Some(-25.0));
         // netuid 9: S0 <= 0 gives null with its reason; the price is still read: 50%, then 0%.
@@ -2649,10 +2680,19 @@ mod tests {
         // The JSON: reason only on a null value; netuid, scenario, horizon keys.
         let j = subnets_json(&out, "none");
         assert_eq!(subnets_json(&out, "root-basket")["7"]["root-basket"], j["7"]["none"]);
-        assert_eq!(j["7"]["none"]["2"], json!({"alpha_yield_pct": 0.003, "price_drop_pct": 25.0}));
+        assert_eq!(j["7"]["none"]["2"], json!({"alpha_yield_pct": c(7, 2).alpha_yield_pct, "price_drop_pct": 25.0}));
         assert!(j["9"]["none"]["5"]["alpha_yield_pct"].is_null());
         assert!(j["9"]["none"]["5"]["reason"].is_string());
         assert!(j["7"]["none"]["5"].get("reason").is_none());
+        // Alpha paid on a base that is not positive, with an S0 that is: null with its reason, from that payout on.
+        let gone = readout(b, &[2, 5], &s0, &[d(1001, 7, 10, 1_000_000), d(1005, 7, 40, 0)], &prices);
+        assert!(gone[&7][&2].alpha_yield_pct.is_some() && gone[&7][&2].reason.is_none());
+        assert_eq!(gone[&7][&5].alpha_yield_pct, None);
+        assert!(gone[&7][&5].reason.as_ref().unwrap().contains("at a payout is not positive"));
+        // A yield past what a number can hold: null with its reason too.
+        let huge = readout(b, &[2], &s0, &vec![d(1001, 7, u64::MAX, 1); 20], &prices);
+        assert_eq!(huge[&7][&2].alpha_yield_pct, None);
+        assert!(huge[&7][&2].reason.as_ref().unwrap().contains("too large for a number"));
         // A zero start price gives null with a reason.
         prices.get_mut(&1000).unwrap().insert(7, 0.0);
         let z = readout(b, &[2], &s0, &drains, &prices);

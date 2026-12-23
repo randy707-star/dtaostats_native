@@ -1,6 +1,7 @@
-//! The alpha_yield_pct read-out (the agreed formula). Integers in rao, sums u128.
+//! The alpha_yield_pct read-out: the validators' alpha paid over a horizon per alpha staked, compounded.
+//! Integers in rao, sums u128.
 //!
-//! S0 at block B, per netuid n, from the seed of B:
+//! S, the staked alpha base of netuid n. At block B, from the seed of B:
 //!   S0 = SubnetAlphaOut[n]
 //!        - SubnetProtocolAlpha[n]
 //!        - AlphaAssets.AlphaBurned[n]
@@ -10,10 +11,17 @@
 //! S0 <= 0 gives null with a named reason. An input the seed did not read is a named error, never
 //! a silent 0 (an absent ValueQuery key reads as 0).
 //!
-//! A(h) = the sum of drained_rao over n's drains in blocks (B, B+h], from `run --drain-log`.
-//! Pending alpha accrued but not drained by B+h is not in A; root, owner and miner pay are not in
-//! A (the drain observer sees PendingValidatorEmission only).
-//! alpha_yield_pct = 100 x A / S0, simple, not compounded.
+//! The payouts of n are its drains in blocks (B, B+h]: the validator alpha a drain pays, and the S it
+//! pays on: the same sum on the running state just before the drain (terms.rs stake_base), which both
+//! engines read there. Pending alpha not drained by B+h is in no payout. Root, owner and miner pay is in
+//! no payout either (the drain observer sees PendingValidatorEmission only), but what of it stays
+//! outstanding is part of the next S.
+//!
+//! alpha_yield_pct = 100 x y, with y = 0 at B and y' = y + (paid / S) x (1 + y) at each payout: every
+//! staked alpha gets the same share of a payout, and the payout is staked on top. This is an average over
+//! all staked alpha, before any validator's take, as the site counts it: S holds the miners' and the
+//! owner's alpha too, which mostly lies on keys that earn no dividends. While that alpha makes S grow, y
+//! is less than the sum of the payouts over S0; with nothing but the payouts added to S the two are equal.
 
 use crate::drain::DrainRow;
 use serde_json::{Map, Value};
@@ -174,22 +182,35 @@ pub fn s0_at_b(seed: &SeedView, netuid: u16) -> Result<S0, ReadError> {
     Ok(S0::Rao(alpha_out - subtracted))
 }
 
-/// A(h): the validator alpha drained to `netuid` in blocks (b, b + h].
-pub fn a_over_horizon(drains: &[DrainRow], netuid: u16, b: u32, h: u32) -> u128 {
-    let end = u64::from(b) + u64::from(h);
-    drains
-        .iter()
-        .filter(|d| d.netuid == netuid)
-        .filter(|d| u64::from(d.block) > u64::from(b))
-        .filter(|d| u64::from(d.block) <= end)
-        .map(|d| u128::from(d.drained_rao))
-        .sum()
+/// One payout: the validator alpha a drain of `netuid` pays in `block`, and the staked alpha base it
+/// pays on (S just before the drain).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Payout {
+    pub block: u32,
+    pub netuid: u16,
+    pub paid_rao: u64,
+    pub base_rao: i128,
 }
 
-/// 100 x A / S0, simple, not compounded. S0 must be positive (s0_at_b gives null otherwise).
-pub fn alpha_yield_pct(a_rao: u128, s0_rao: u128) -> f64 {
-    assert!(s0_rao > 0, "alpha_yield_pct needs S0 > 0");
-    100.0 * a_rao as f64 / s0_rao as f64
+impl Payout {
+    pub fn new(d: &DrainRow, base_rao: i128) -> Self {
+        Payout { block: d.block, netuid: d.netuid, paid_rao: d.drained_rao, base_rao }
+    }
+}
+
+/// The validators' alpha paid on `netuid` in blocks (b, b + h] per alpha staked, compounded, in percent:
+/// its payouts in block order, each one over the stake just before it. None when alpha was paid on a base
+/// that is not positive.
+pub fn alpha_yield_pct(payouts: &[Payout], netuid: u16, b: u32, h: u32) -> Option<f64> {
+    let end = u64::from(b) + u64::from(h);
+    let mut y = 0.0f64;
+    for p in payouts.iter().filter(|p| p.netuid == netuid && p.block > b && u64::from(p.block) <= end && p.paid_rao > 0) {
+        if p.base_rao <= 0 {
+            return None;
+        }
+        y += p.paid_rao as f64 / p.base_rao as f64 * (1.0 + y);
+    }
+    Some(100.0 * y)
 }
 
 /// The rows of a `run --drain-log` file (header `block,netuid,drained_rao`).
@@ -264,7 +285,18 @@ mod tests {
         e
     }
 
-    /// The test vector: S0, A and pct over 2 epochs, the expected numbers written by hand.
+    /// `rows` as payouts, the i-th on `bases[i]`.
+    fn paid(rows: &[DrainRow], bases: &[i128]) -> Vec<Payout> {
+        assert_eq!(rows.len(), bases.len());
+        rows.iter().zip(bases).map(|(d, s)| Payout::new(d, *s)).collect()
+    }
+
+    fn near(got: Option<f64>, want: f64) {
+        let got = got.expect("a yield");
+        assert!((got - want).abs() < 1e-13, "{got} is not {want}");
+    }
+
+    /// The test vector: S0, the payouts and the yield over 2 epochs, the expected numbers written by hand.
     #[test]
     fn test_vector_two_epochs() {
         // S0 = 4,515,600,000,000 - (400,000,000,000 + 100,000,000,000 + 1,000,000,000
@@ -306,21 +338,45 @@ mod tests {
         }
         let rows = parse_drain_log(&csv).unwrap();
         assert_eq!(rows.len(), 5);
-        // A = 2,000,000,000 + 1,000,000,000 = 3,000,000,000 rao.
-        let a = a_over_horizon(&rows, N, 1000, 360);
-        assert_eq!(a, 3_000_000_000);
-        // pct = 100 x 3,000,000,000 / 4,000,000,000,000 = 0.075.
-        let pct = alpha_yield_pct(a, 4_000_000_000_000);
-        assert!((pct - 0.075).abs() < 1e-15, "pct {pct}");
+        // In (B, B+h] netuid 93 pays 2,000,000,000 (epoch 1) and 1,000,000,000 rao (epoch 2). The rows at B,
+        // of netuid 28 and after B+h must not count: their base of 1 rao would show at once.
+        const S: i128 = 4_000_000_000_000;
+        // Nothing but the payouts is added to the stake: the second one is paid on S0 + 2,000,000,000, and
+        // the yield is the sum over S0: 100 x 3,000,000,000 / 4,000,000,000,000 = 0.075.
+        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, S + 2_000_000_000, 1]), N, 1000, 360), 0.075);
+        // The stake doubles in between (others' alpha came in): 0.0005, then 0.000125 of a stake of 1.0005:
+        // 0.0005 + 0.0001250625 = 0.0006250625, so 0.06250625 percent.
+        near(alpha_yield_pct(&paid(&rows, &[1, S, 1, 2 * S, 1]), N, 1000, 360), 0.06250625);
+    }
+
+    /// The rule by hand, in whole alpha: 1,000 staked, and a payout of 100: 10 percent. Then the owner and
+    /// the miners bring the stake to 2,000, and the next payout of 100 is 5 percent. 1.10 x 1.05 = 1.155, so
+    /// one alpha has grown by 15.5 percent. The sum of the payouts over the opening stake would say 20.
+    #[test]
+    fn a_payout_is_shared_by_the_stake_of_that_moment() {
+        const A: u64 = 1_000_000_000;
+        let p = |block: u32, paid: u64, base: u64| Payout { block, netuid: 5, paid_rao: paid * A, base_rao: i128::from(base * A) };
+        let rows = [p(360, 100, 1_000), p(720, 100, 2_000)];
+        near(alpha_yield_pct(&rows, 5, 0, 720), 15.5);
+        // One payout alone is the rate of its epoch: 0.25 alpha a block for 360 blocks on 1,000 alpha is
+        // 9 percent, and at that rate a day (20 such epochs) is 100 x 7200 x 0.25 / 1,000 = 180 percent.
+        let one = alpha_yield_pct(&[p(360, 90, 1_000)], 5, 0, 360).unwrap();
+        assert_eq!(one, 9.0);
+        assert_eq!(20.0 * one, 100.0 * 7200.0 * 0.25 / 1000.0);
+        // Nothing paid: 0. Nothing paid on an empty base: still 0. Alpha paid on an empty base: no yield.
+        assert_eq!(alpha_yield_pct(&[], 5, 0, 720), Some(0.0));
+        assert_eq!(alpha_yield_pct(&[p(360, 0, 0)], 5, 0, 720), Some(0.0));
+        assert_eq!(alpha_yield_pct(&[p(360, 1, 0)], 5, 0, 720), None);
     }
 
     #[test]
     fn horizon_edges() {
-        // Drains of netuid 5 at B, B+1, B+h, B+h+1: only B+1 and B+h are in (B, B+h].
-        let d = |block: u32, drained_rao: u64| DrainRow { block, netuid: 5, drained_rao };
-        let rows = [d(1000, 1), d(1001, 10), d(1360, 100), d(1361, 1_000)];
-        assert_eq!(a_over_horizon(&rows, 5, 1000, 360), 110);
-        assert_eq!(a_over_horizon(&rows, 6, 1000, 360), 0);
+        // Payouts of netuid 5 at B, B+1, B+h, B+h+1: only B+1 and B+h are in (B, B+h]. On a stake of 1,000
+        // that only the payouts add to: 10, then 100 on 1,010, so 100 x 110 / 1,000 = 11 percent.
+        let p = |block: u32, paid_rao: u64, base_rao: i128| Payout { block, netuid: 5, paid_rao, base_rao };
+        let rows = [p(1000, 1, 1_000), p(1001, 10, 1_000), p(1360, 100, 1_010), p(1361, 1_000, 1_110)];
+        near(alpha_yield_pct(&rows, 5, 1000, 360), 11.0);
+        assert_eq!(alpha_yield_pct(&rows, 6, 1000, 360), Some(0.0));
     }
 
     #[test]
@@ -415,12 +471,6 @@ mod tests {
         assert_eq!(s0_at_b(&view(&e, true), N), Err(ReadError::BadKey { item: "UnconvertedGammaEmission", len: 37 }));
     }
 
-    #[test]
-    #[should_panic(expected = "alpha_yield_pct needs S0 > 0")]
-    fn alpha_yield_pct_refuses_a_zero_base() {
-        let _ = alpha_yield_pct(1, 0);
-    }
-
     /// The opening pending at B is carried over, not drained at B: the first drain in the horizon
     /// pays it together with the accruals after B (the trail starts at the seed's 4,000,000,000).
     #[test]
@@ -444,9 +494,7 @@ mod tests {
             assert!(r.errors.is_empty(), "{:?}", r.errors);
             rows.extend(r.drains);
         }
-        // A = 4,200,000,000 rao; pct = 100 x 4.2e9 / 4e12 = 0.105.
-        let a = a_over_horizon(&rows, N, 1000, 3);
-        assert_eq!(a, 4_200_000_000);
-        assert!((alpha_yield_pct(a, 4_000_000_000_000) - 0.105).abs() < 1e-15);
+        // One payout of 4,200,000,000 rao on S0: 100 x 4.2e9 / 4e12 = 0.105.
+        near(alpha_yield_pct(&paid(&rows, &[4_000_000_000_000]), N, 1000, 3), 0.105);
     }
 }

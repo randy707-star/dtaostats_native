@@ -74,7 +74,7 @@
       "properties": {
         "price": {
           "type": "number",
-          "description": "TAO per alpha: tao_in / alpha_in; 0.0 when alpha_in is 0."
+          "description": "TAO per alpha: the pool's spot price at H, the same number as trading_price, the price the forecast starts from; 0.0 when alpha_in is 0."
         },
         "trading_price": {
           "type": "number",
@@ -122,11 +122,11 @@
         },
         "yield_4wpct": {
           "type": "number",
-          "description": "Percent: the 4-week yield after the forecast price change, by the one selling rule (root alpha sold in both scenarios, the miner's alpha in miners_sell): sim.miners_sell.w4.est_yield_pct. Left out when the row has no such value (no forecast carried, the 201600 horizon not configured or not the last one, no observed 4-week yield); meta.model_pending lists yield_4wpct while some row has none."
+          "description": "Percent: the 4-week yield after the forecast price change, by the one selling rule (root alpha sold in both scenarios, the miner's alpha in miners_sell): sim.miners_sell.w4.est_yield_pct. Left out when the row has no such value (no forecast carried, the 201600 horizon not configured or not the last one); meta.model_pending lists yield_4wpct while some row has none."
         },
         "burnpct": {
           "type": "number",
-          "description": "Share: a miner share times MinerBurned. BURN_PCT=site (the default): 0.41 x MinerBurned, as the site counts it. BURN_PCT=slot: the subnet's miner slot of SubtensorModule.SubnetEmissionWeights (the fifth weight / (2^64 - 1), as the U96F32 fraction the chain applies; the chain's default weights when the item is absent) times MinerBurned (observed.burn_share)."
+          "description": "Share: a miner share times MinerBurned. BURN_PCT=slot (the default): the subnet's own miner slot of SubtensorModule.SubnetEmissionWeights (the fifth weight / (2^64 - 1), as the U96F32 fraction the chain applies; the chain's default weights when the item is absent) times MinerBurned (observed.burn_share). BURN_PCT=site: 0.41 x MinerBurned on every row."
         },
         "observed": {
           "$ref": "#/$defs/observed"
@@ -155,31 +155,31 @@
         },
         "yield_per_week": {
           "type": "number",
-          "description": "A flat key of the official page, percent: sim.miners_hold.50400.alpha_yield_pct, the alpha yield of the forecast's one-week run (simulated, not seven days at today's rate)."
+          "description": "A flat key of the official page, percent: sim.miners_hold.w1.alpha_yield_pct, the alpha yield of the forecast's first week (simulated, not seven days at today's rate)."
         },
         "yield_per_4week": {
           "type": "number",
-          "description": "A flat key of the official page, percent: sim.miners_hold.201600.alpha_yield_pct, the alpha yield of the forecast's four-week run."
+          "description": "A flat key of the official page, percent: sim.miners_hold.w4.alpha_yield_pct, the alpha yield of the forecast's four weeks."
         },
         "price_drop_one_day": {
           "type": "number",
-          "description": "A flat key of the official page, percent, positive when the price falls: sim.miners_hold.7200.price_drop_pct."
+          "description": "A flat key of the official page, percent, positive when the price falls: sim.miners_hold.d1.price_drop_pct."
         },
         "price_drop_one_week": {
           "type": "number",
-          "description": "A flat key of the official page, percent: sim.miners_hold.50400.price_drop_pct."
+          "description": "A flat key of the official page, percent: sim.miners_hold.w1.price_drop_pct."
         },
         "price_drop_four_weeks": {
           "type": "number",
-          "description": "A flat key of the official page, percent: sim.miners_hold.201600.price_drop_pct."
+          "description": "A flat key of the official page, percent: sim.miners_hold.w4.price_drop_pct."
         },
         "net_yield_per_4week": {
           "type": "number",
-          "description": "A flat key of the official page, percent: sim.miners_hold.201600.net_yield_pct, the 4-week yield after the forecast price change when the miners keep their alpha."
+          "description": "A flat key of the official page, percent: sim.miners_hold.w4.net_yield_pct, the 4-week yield after the forecast price change when the miners keep their alpha: (100 + yield_per_4week) x (1 - price_drop_four_weeks / 100) - 100."
         },
         "yield_per_year": {
           "type": "number",
-          "description": "A flat key of the official page, percent: yield_per_4week times 365.25 / 28, not compounded. No run goes further than four weeks."
+          "description": "A flat key of the official page, percent: yield_per_4week times 365 / 28, as the official page scales its own, not compounded. No run goes further than four weeks."
         },
         "miner_burn": {
           "type": "number",
@@ -308,7 +308,7 @@
         },
         "yield_per_year": {
           "type": "number",
-          "description": "Percent: 100 x 7200 x a x 365.25 / S0, 365.25 days of yield_per_day, computed from a and S0 like it. Left out when the step could not give a or S0, or on a row whose S0 is not above 0, with its reason in meta.native_null_reasons.observed."
+          "description": "Percent: 100 x 7200 x a x 365 / S0, 365 days of yield_per_day, computed from a and S0 like it. Left out when the step could not give a or S0, or on a row whose S0 is not above 0, with its reason in meta.native_null_reasons.observed."
         },
         "alpha_out_unburned": {
           "type": "number",
@@ -324,7 +324,7 @@
         },
         "burn_share": {
           "type": "number",
-          "description": "Share: the subnet's own miner slot of SubnetEmissionWeights (as the U96F32 fraction the chain applies) x MinerBurned. The legacy burnpct when BURN_PCT=slot."
+          "description": "Share: the subnet's own miner slot of SubnetEmissionWeights (as the U96F32 fraction the chain applies) x MinerBurned. The legacy burnpct unless BURN_PCT=site."
         },
         "tao_in_rao": {
           "$ref": "#/$defs/rao",
@@ -515,7 +515,7 @@
       "properties": {
         "alpha_yield_pct": {
           "type": "number",
-          "description": "Percent: the simulated alpha yield over the horizon."
+          "description": "Percent: the validators' alpha per outstanding alpha over the horizon, as the site counts it. At each simulated payout, the alpha paid over the staked alpha base just before it, compounded; an average over all staked alpha, before any validator's take and before the price change."
         },
         "price_drop_pct": {
           "type": "number",
@@ -527,11 +527,11 @@
         },
         "net_yield_pct": {
           "type": "number",
-          "description": "miners_hold, last horizon only: percent, (100 + the row's observed.yield_per_4week) x (1 - price_drop_pct / 100) - 100: the observed 4-week yield after the forecast price change."
+          "description": "miners_hold, last horizon only: percent, (100 + alpha_yield_pct) x (1 - price_drop_pct / 100) - 100, both of this cell: the yield after the forecast price change."
         },
         "est_yield_pct": {
           "type": "number",
-          "description": "miners_sell, last horizon only: the same formula on the miners_sell price drop."
+          "description": "miners_sell, last horizon only: the same formula on this cell's two numbers."
         }
       },
       "additionalProperties": false
@@ -701,8 +701,8 @@
             "BURN_PCT": {
               "type": "string",
               "enum": [
-                "site",
-                "slot"
+                "slot",
+                "site"
               ]
             },
             "YIELD_BASE": {

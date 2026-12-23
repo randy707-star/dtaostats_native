@@ -823,8 +823,8 @@ class LendingInTheFiles(unittest.TestCase):
         self.assertEqual(h.capture.lines("WARN"), [LENDING_WARN.format("malformed IsShortingEnabled 0x02")])
 
 
-SITE_ROW = dict(tao_in=3.0, alpha_in=10.0, alpha_out=6.0, alpha_held=5.0, alpha_burned=1.0, alpha_protocol=0.0,
-                weight=(1, 2), registered_at=1, refund_block=2, miner_burned=0.5, miner_slot=0.41)
+SITE_ROW = dict(price=0.3, tao_in=3.0, alpha_in=10.0, alpha_out=6.0, alpha_held=5.0, alpha_burned=1.0,
+                alpha_protocol=0.0, registered_at=1, refund_block=2, miner_burned=0.5, miner_slot=0.41)
 DUMP = "alpha_in + alpha_held - alpha_protocol <= 0"
 RAO = 10**9
 Q64 = 1 << 64
@@ -838,7 +838,7 @@ RAW_ROW = dict(tao_in=300 * RAO, alpha_in=1000 * RAO, alpha_out=600 * RAO, alpha
                tao_reservoir=11, alpha_reservoir=12, mechanism=1,
                emission_weights=(0, 0, QUARTER, QUARTER, legacy.U64_MAX - 2 * QUARTER), refund_block=10)
 WEIGHTED_ROOT = 1600.0
-# The four legacy keys from the chain's own numbers (the other option of each choice that has one).
+# The four legacy keys from the chain's own numbers (BURN_PCT=slot is the default already).
 CHAIN_FORMS = {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned", "ALPHA_BURNED": "counter", "ROOT_PROP": "stored",
                "BURN_PCT": "slot"}
 
@@ -849,23 +849,24 @@ class LegacyKeys(unittest.TestCase):
 
     def test_the_writer_vector(self):
         """Its test_subnet_record_follows_the_default_choices: alpha_held 495 + 5, alpha_burned 600 - 500,
-        root_prop 1600 / (1600 + 1000 + 600), burnpct 0.41 x MinerBurned 1."""
+        root_prop 1600 / (1600 + 1000 + 600). Two keys by the chain's rule: price = the pool's spot price
+        (1 - 0.4) / 0.4 x 300 / 1000, burnpct = the subnet's own miner slot, just under a half, x MinerBurned 1."""
         row, observed, undefined = legacy.subnet_row(RAW_ROW, 4, weighted_root=WEIGHTED_ROOT)
         self.assertEqual(tuple(row), legacy.LEGACY_KEYS)
         self.assertEqual(row, {
-            "price": 0.3, "trading_price": 0.45, "low_price": 300_000 / 1495**2, "tao_in": 300.0,
+            "price": 0.45, "trading_price": 0.45, "low_price": 300_000 / 1495**2, "tao_in": 300.0,
             "alpha_in": 1000.0, "alpha_out": 600.0, "alpha_held": 500.0, "alpha_burned": 100.0, "alpha_ratio": 2.0,
             "tao_locked": 300_000 / 1495, "liq_price": 0.6, "root_prop": 0.5,
-            "yield_4wpct": None, "burnpct": 0.41})
+            "yield_4wpct": None, "burnpct": 0.5})
         self.assertEqual((undefined, legacy.NULL_REASONS), ({}, {}))
         chain, chain_observed, _ = legacy.subnet_row(RAW_ROW, 4, CHAIN_FORMS, WEIGHTED_ROOT)
-        self.assertEqual(chain, {**row, "burnpct": 0.5})  # the subnet's own slot, just under a half, x 1
+        self.assertEqual(chain, row)
         self.assertEqual(chain_observed, observed)  # observed carries the chain's numbers whatever the choices
         expect = {
             "moving_price": -0.25, "registered_at": 7, "alpha_protocol": 5.0, "balancer_weight": 0.4,
             "fee_rate": 65_535, "emission_enabled": False, "alpha_emission": 2.0, "alpha_injected": 3.0,
             "chain_buy_tao": (1 << 70) / RAO, "eq_price": 1_200_000 / 1500**2,
-            "low_ratio_pct": 100 * (300_000 / 1495**2) / 0.3, "liq_ratio_pct": 100 * 0.6 / 0.3,
+            "low_ratio_pct": 100 * (300_000 / 1495**2) / 0.45, "liq_ratio_pct": 100 * 0.6 / 0.45,
             "alpha_burned_pct": 100 / 6, "alpha_out_unburned": 500.0, "alpha_burned_counter": 100.0,
             "root_prop_stored": 0.5, "burn_share": 0.5, "tao_in_rao": "300000000000", "alpha_in_rao": "1000000000000",
             "alpha_out_rao": "600000000000", "alpha_held_rao": "500000000000", "alpha_burned_rao": "100000000000",
@@ -885,12 +886,14 @@ class LegacyKeys(unittest.TestCase):
         row, observed, _ = legacy.subnet_row({**RAW_ROW, "registered_at": 11})
         self.assertEqual((row["liq_price"], observed["registered_at"]), (300 / 1500, 11))
 
-    def test_the_trading_price_is_the_chains_spot_one_on_a_mechanism_0_subnet(self):
+    def test_the_price_is_the_chains_spot_one_on_a_mechanism_0_subnet(self):
         pool = {**RAW_ROW, "tao_in": 120 * RAO, "alpha_in": 60 * RAO, "quote": 25 * 10**16}
         stable, observed, _ = legacy.subnet_row({**pool, "mechanism": 0})
-        self.assertEqual((stable["trading_price"], observed["trading_price_bits"]), (1.0, str(Q64)))
+        self.assertEqual((stable["price"], stable["trading_price"], observed["trading_price_bits"]),
+                         (1.0, 1.0, str(Q64)))
         dynamic, observed, _ = legacy.subnet_row(pool)
-        self.assertEqual((dynamic["trading_price"], observed["trading_price_bits"]), (6.0, str(6 * Q64)))
+        self.assertEqual((dynamic["price"], dynamic["trading_price"], observed["trading_price_bits"]),
+                         (6.0, 6.0, str(6 * Q64)))
 
     def test_the_spot_price_takes_two_quotients_and_saturates(self):
         p = legacy.spot(1, 5, 7, legacy.PERQUINTILL * 3 // 5)
@@ -899,7 +902,7 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual(legacy.spot(1, legacy.U64_MAX, 1, legacy.PERQUINTILL // 100), legacy.U128_MAX)
         self.assertEqual(legacy.spot(1, 77, 0, legacy.PERQUINTILL // 2), 0)
 
-    def test_burnpct_with_burn_pct_slot_uses_the_subnets_own_miner_slot(self):
+    def test_burnpct_counts_the_miner_share_of_a_subnet_with_its_own_split_and_of_one_without(self):
         self.assertEqual(legacy.site_metrics(**SITE_ROW)["burnpct"], 0.41 * 0.5)
         self.assertEqual(legacy.site_metrics(**{**SITE_ROW, "miner_slot": 0.33001})["burnpct"], 0.33001 * 0.5)
         default = legacy.udiv(legacy.canonical_weights()[4], legacy.U64_MAX, 32) / 2**32
@@ -907,9 +910,13 @@ class LegacyKeys(unittest.TestCase):
         raw = {**RAW_ROW, "tao_in": 3, "alpha_in": 10, "alpha_out": 6, "alpha_burned": 1, "alpha_protocol": 0,
                "alpha_staked": 5, "quote": 5 * 10**17, "registered_at": 1, "miner_burned": 1 << 31,
                "emission_weights": None, "refund_block": 2}
-        self.assertEqual(legacy.subnet_row(raw, chosen=CHAIN_FORMS)[0]["burnpct"], default * 0.5)
-        self.assertEqual(legacy.subnet_row(raw)[0]["burnpct"], 0.41 * 0.5)  # BURN_PCT=site, the default
-        self.assertEqual(legacy.subnet_row(raw)[1]["burn_share"], default * 0.5)
+        own = {**raw, "emission_weights": (0, 0, legacy.U64_MAX // 10, 0, legacy.U64_MAX - legacy.U64_MAX // 10)}
+        fixed = {**legacy.DEFAULT_CHOICES, "BURN_PCT": "site"}
+        for weights, share in ((raw, default), (own, 0.9)):  # no split of its own; owner 10, miners 90 percent
+            row, observed, _ = legacy.subnet_row(weights)
+            self.assertAlmostEqual(row["burnpct"], share * 0.5, places=9)
+            self.assertEqual(row["burnpct"], observed["burn_share"])
+            self.assertEqual(legacy.subnet_row(weights, chosen=fixed)[0]["burnpct"], 0.41 * 0.5)
         self.assertEqual((legacy.miner_slot(None), legacy.miner_slot((1, 2, 3, 4, 5)), legacy.miner_slot((1, 2, 3))),
                          (legacy.canonical_weights()[4], 5, 0))
 
@@ -920,7 +927,8 @@ class LegacyKeys(unittest.TestCase):
         self.assertEqual((after["liq_price"], after["dissolve_regime_b"]), (3 / 15, True))
 
     def test_inconsistent_holdings_are_undefined_never_a_negative_number(self):
-        row = {**SITE_ROW, "tao_in": 120.0, "alpha_in": 60.0, "alpha_out": 70.0, "alpha_held": 60.0, "alpha_burned": 10.0}
+        row = {**SITE_ROW, "price": 2.0, "tao_in": 120.0, "alpha_in": 60.0, "alpha_out": 70.0, "alpha_held": 60.0,
+               "alpha_burned": 10.0}
         for protocol in (121.0, 120.0):
             m = legacy.site_metrics(**{**row, "alpha_protocol": protocol})
             self.assertEqual((m["tao_locked"], m["low_price"], m["low_ratio_pct"]), (0.0, 0.0, 0.0))
@@ -943,7 +951,7 @@ class LegacyKeys(unittest.TestCase):
             "liq_price": "alpha_in + alpha_held = 0", "alpha_ratio": "alpha_held = 0", "low_ratio_pct": DUMP,
             "liq_ratio_pct": "alpha_in + alpha_held = 0"})
         self.assertEqual(undefined(alpha_out=0.0), {"alpha_burned_pct": "alpha_out = 0"})
-        self.assertEqual(undefined(tao_in=0.0), {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0"})
+        self.assertEqual(undefined(tao_in=0.0, price=0.0), {"low_ratio_pct": "price = 0", "liq_ratio_pct": "price = 0"})
         m = legacy.site_metrics(**{**SITE_ROW, "alpha_in": 0.0, "alpha_held": 0.0, "registered_at": 3})
         self.assertTrue(all(m[key] == 0.0 for key in m["undefined"]))
 
@@ -1008,7 +1016,7 @@ class Choices(unittest.TestCase):
         self.assertEqual(config.CHOICES, {
             "ALPHA_OUT": (("chain", "site"), "chain"), "ALPHA_HELD": (("site", "unburned"), "site"),
             "ALPHA_BURNED": (("site", "counter"), "site"), "ROOT_PROP": (("site", "stored"), "site"),
-            "BURN_PCT": (("site", "slot"), "site"), "YIELD_BASE": (("site", "stake"), "site")})
+            "BURN_PCT": (("slot", "site"), "slot"), "YIELD_BASE": (("site", "stake"), "site")})
         self.assertFalse(set(config.REMOVED_SELL) & set(config.CHOICES))
         self.assertEqual(list(config.CHOICES), list(legacy.DEFAULT_CHOICES))
         self.assertEqual(legacy.DEFAULT_CHOICES, {k: d for k, (_, d) in config.CHOICES.items()})
@@ -1068,9 +1076,9 @@ class Choices(unittest.TestCase):
                                               0.0)
         self.assertEqual((row["root_prop"], "root_prop" in undefined), (0.5, False))
 
-    def test_burn_pct_site_is_041_and_slot_is_the_subnets_own_miner_slot(self):
-        site, site_observed, _ = chosen_row({}, miner_burned=1 << 31)
-        slot, slot_observed, _ = chosen_row({"BURN_PCT": "slot"}, miner_burned=1 << 31)
+    def test_burn_pct_slot_is_the_subnets_own_miner_slot_and_site_is_041(self):
+        slot, slot_observed, _ = chosen_row({}, miner_burned=1 << 31)
+        site, site_observed, _ = chosen_row({"BURN_PCT": "site"}, miner_burned=1 << 31)
         self.assertEqual((site["burnpct"], slot["burnpct"]), (0.41 * 0.5, 0.5 * 0.5))
         self.assertEqual((site_observed["burn_share"], slot_observed["burn_share"]), (0.25, 0.25))
 
@@ -1093,9 +1101,9 @@ class Choices(unittest.TestCase):
                 self.assertEqual(str(e.exception), f"{name} must be one of {', '.join(allowed)}, not {bad!r}")
 
     def test_a_flag_wins_over_the_environment_and_a_bad_flag_stops_the_start_with_one_line(self):
-        cfg = loop.settings(["--alpha-held", "unburned", "--burn-pct", "slot"],
-                            {"ALPHA_HELD": "site", "BURN_PCT": "site", "ROOT_PROP": "stored"})
-        self.assertEqual(cfg.chosen, {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned", "BURN_PCT": "slot",
+        cfg = loop.settings(["--alpha-held", "unburned", "--burn-pct", "site"],
+                            {"ALPHA_HELD": "site", "BURN_PCT": "slot", "ROOT_PROP": "stored"})
+        self.assertEqual(cfg.chosen, {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned", "BURN_PCT": "site",
                                       "ROOT_PROP": "stored"})
         names = [f"--{name.lower().replace('_', '-')}" for name in config.CHOICES]
         self.assertEqual(names[0], "--alpha-out")
@@ -1157,14 +1165,14 @@ class Choices(unittest.TestCase):
 class ChoicesInTheFile(unittest.TestCase):
     def test_a_non_default_pair_lands_in_meta_and_in_the_rows(self):
         h = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))],
-                    env={"ALPHA_HELD": "unburned", "BURN_PCT": "slot"}).start()
+                    env={"ALPHA_HELD": "unburned", "BURN_PCT": "site"}).start()
         doc, _ = check_file(self, h.at(0))
         meta = doc["meta"]
-        self.assertEqual(meta["choices"], {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned", "BURN_PCT": "slot"})
+        self.assertEqual(meta["choices"], {**legacy.DEFAULT_CHOICES, "ALPHA_HELD": "unburned", "BURN_PCT": "site"})
         self.assertEqual(meta["alpha_held_source"], document.ALPHA_HELD_SOURCE["unburned"])
         rows = {k: v for k, v in doc.items() if k.startswith("sn")}
         for name, row in rows.items():
-            self.assertEqual(row["burnpct"], row["observed"]["burn_share"], name)
+            self.assertAlmostEqual(row["burnpct"], 0.41 * row["miner_burn"] / 100, places=12, msg=name)
             if row["observed"]["alpha_held_rao"] is not None:
                 self.assertEqual(row["alpha_held"], row["observed"]["alpha_out_unburned"], name)
         start = h.capture.lines("INFO", "start version=")
@@ -1172,10 +1180,13 @@ class ChoicesInTheFile(unittest.TestCase):
         # no forecast, no setting of it
         self.assertIn(" sim=off forecast_parallel=- root_sell_rule=- choices=", start[0])
         self.assertTrue(start[0].endswith(" choices=ALPHA_OUT=chain,ALPHA_HELD=unburned,ALPHA_BURNED=site,"
-                                          "ROOT_PROP=site,BURN_PCT=slot,YIELD_BASE=site"), start[0])
+                                          "ROOT_PROP=site,BURN_PCT=site,YIELD_BASE=site"), start[0])
         h2 = Harness(self, [fake_node.block_from_seed(golden_seed("golden2"))]).start()
         doc2, _ = check_file(self, h2.at(0))
         self.assertEqual(doc2["meta"]["choices"], legacy.DEFAULT_CHOICES)
+        for name in rows:
+            self.assertEqual(doc2[name]["burnpct"], doc2[name]["observed"]["burn_share"], name)
+            self.assertEqual(doc2[name]["price"], doc2[name]["trading_price"], name)
         self.assertEqual(doc2["meta"]["alpha_held_source"], document.ALPHA_HELD_SOURCE["site"])
         self.assertTrue(any(doc[name]["burnpct"] != doc2[name]["burnpct"] for name in rows))
         self.assertTrue(any(doc[name]["alpha_held"] != doc2[name]["alpha_held"] for name in rows))
@@ -1362,10 +1373,10 @@ class TermsFailure(unittest.TestCase):
         plan = [missing, missing, None, guard_failed, guard_failed]
         now, real_fill = [None], terms.fill
 
-        def fill(parts, path, causes=None):
+        def fill(parts, path):
             if now[0] is not None:
                 now[0](path)
-            return real_fill(parts, path, causes)
+            return real_fill(parts, path)
 
         h = Harness(self, fake_node.chain_from_seed(seed, len(plan))).start()
         with mock.patch.object(terms, "fill", fill):
@@ -1419,10 +1430,10 @@ class RootOnly(unittest.TestCase):
         self.assertTrue(wait_for(lambda: h.loop.sims.poll() == "finished"))
         real_fill = terms.fill
 
-        def fill(parts, path, causes=None):
+        def fill(parts, path):
             if change is not None:
                 change(parts, path)
-            return real_fill(parts, path, causes)
+            return real_fill(parts, path)
 
         with mock.patch.object(terms, "fill", fill):
             self.assertIsNotNone(h.at(1))  # written and checked: the schema, a reason for every null (check_file)
@@ -3773,16 +3784,18 @@ class Simulation(unittest.TestCase):
                     self.assertNotIn("sim_block", doc["meta"])
 
     @needs_bin
-    def test_a_saved_forecast_is_carried_only_at_the_same_step_and_rule_and_a_verify_run_waits_for_its_own(self):
-        # the rule counts as the step does; a saved forecast that names no rule is not carried
+    def test_a_saved_forecast_is_carried_only_at_the_same_step_rule_and_engine_and_a_verify_run_waits_for_its_own(self):
+        # the rule and the engine count as the step does; a saved forecast that names none of one is not carried
         B = GOLDEN["golden2"]
         finer = "180:360,360"
-        flag = config.DEFAULTS["ROOT_SELL_RULE"]
-        for step, rule, saved_rule, saved_plan, carried in (
-                ("360", None, flag, None, True), ("720", None, flag, None, False),
-                ("360", None, "all", None, False), ("360", "all", flag, None, False), ("360", None, None, None, False),
-                (finer, None, flag, finer, True), (finer, None, flag, None, False), ("360", None, flag, finer, False)):
-            with self.subTest(step=step, rule=rule, saved_rule=saved_rule, saved_plan=saved_plan):
+        flag, ours = config.DEFAULTS["ROOT_SELL_RULE"], loop.sha12_file(WRAPPER)
+        for step, rule, saved_rule, saved_plan, engine, carried in (
+                ("360", None, flag, None, ours, True), ("720", None, flag, None, ours, False),
+                ("360", None, "all", None, ours, False), ("360", "all", flag, None, ours, False),
+                ("360", None, None, None, ours, False), ("360", None, flag, None, "0" * 12, False),
+                ("360", None, flag, None, None, False), (finer, None, flag, finer, ours, True),
+                (finer, None, flag, None, ours, False), ("360", None, flag, finer, ours, False)):
+            with self.subTest(step=step, rule=rule, saved_rule=saved_rule, saved_plan=saved_plan, engine=engine):
                 out = os.path.join(tempfile.mkdtemp(prefix="loop-test-"), "out")
                 self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
                 os.makedirs(os.path.join(out, "sim"))
@@ -3792,7 +3805,8 @@ class Simulation(unittest.TestCase):
                          "forecast": {"step_k": 360, "mode": "fast", "scenarios": ["miners_hold", "miners_sell"],
                                       **({"root_sell_rule": saved_rule} if saved_rule else {}),
                                       **({"step_plan": saved_plan} if saved_plan else {})},
-                         "subnets": {"1": {"root": cells, "root-miner": cells}}}  # the simulator's names
+                         "subnets": {"1": {"root": cells, "root-miner": cells}},  # the simulator's names
+                         **({"engine": engine} if engine else {})}
                 with open(os.path.join(out, "sim", "latest.json"), "w") as f:
                     json.dump(saved, f)
                 h = Harness(self, fake_node.chain_from_seed(golden_seed("golden2"), 2), out=out,
@@ -3812,8 +3826,11 @@ class Simulation(unittest.TestCase):
                     self.assertEqual(len(waited), 0)
                     self.assertEqual(doc["sn1"]["sim"]["miners_hold"]["b360"]["alpha_yield_pct"], 2.0)
                 else:
-                    made = f"FORECAST_STEP={saved_plan or 360}, ROOT_SELL_RULE={saved_rule or '(none named)'}"
-                    runs = f"FORECAST_STEP={step}, ROOT_SELL_RULE={rule or flag}"
+                    made = (f"FORECAST_STEP={saved_plan or 360}, ROOT_SELL_RULE={saved_rule or '(none named)'}, "
+                            f"engine {engine or '(none named)'}")
+                    runs = f"FORECAST_STEP={step}, ROOT_SELL_RULE={rule or flag}, engine {ours}"
+                    # the forecast this run then made is saved with this engine's name
+                    self.assertEqual(read_json(os.path.join(out, "sim", "latest.json"))["engine"], ours)
                     self.assertEqual(len(h.capture.lines("INFO", f"was made with {made} and this run uses {runs}: "
                                                                  "not carried")), 1)
                     self.assertEqual(len(waited), 1)
@@ -3982,11 +3999,11 @@ class Forecast(unittest.TestCase):
 
     def test_the_yield_after_the_price_change(self):
         cell = {"alpha_yield_pct": 2.0, "price_drop_pct": 10.0}
-        self.assertAlmostEqual(document.forecast_yield(cell, "net_yield_pct", 5.0)["net_yield_pct"], 105 * 0.9 - 100)
-        none = document.forecast_yield(cell, "est_yield_pct", None)
-        self.assertIsNone(none["est_yield_pct"])
-        self.assertEqual(none["reason"], document.NO_OBSERVED_4W)
+        self.assertAlmostEqual(document.forecast_yield(cell, "net_yield_pct")["net_yield_pct"], 102 * 0.9 - 100)
         self.assertNotIn("net_yield_pct", cell)  # the carried cell is not changed
+        for key in ("alpha_yield_pct", "price_drop_pct"):
+            none = document.forecast_yield({**cell, key: None, "reason": "why"}, "est_yield_pct")
+            self.assertEqual((none["est_yield_pct"], none["reason"]), (None, "why"))
 
     def test_yield_4wpct_is_miners_sells_4_week_est_yield_by_the_one_selling_rule(self):
         group = {"miners_hold": {"d1": {"price_drop_pct": 1.0},
@@ -4006,11 +4023,11 @@ class Forecast(unittest.TestCase):
         sim = {"sim_block": 100, "sim_s": 1.0, "horizons_reached": [7200, 201600],
                "subnets": {"1": {"root": {**cells, "201600": {"alpha_yield_pct": 2.0, "price_drop_pct": 4.0}},
                                  "root-miner": cells}}}
-        groups, carried = document.sim_groups(sim, [1, 2], (7200, 201600), 100, {1: 5.0, 2: None})
+        groups, carried = document.sim_groups(sim, [1, 2], (7200, 201600), 100)
         self.assertTrue(carried)
         part = {"legacy": dict.fromkeys(legacy.LEGACY_KEYS, 0.0), "observed": {}, "drain_note": None}
         row = document.assemble_row(part, None, groups[1])
-        self.assertAlmostEqual(row["yield_4wpct"], 105 * 0.9 - 100)
+        self.assertAlmostEqual(row["yield_4wpct"], 102 * 0.9 - 100)
         self.assertEqual(row["yield_4wpct"], row["sim"]["miners_sell"]["w4"]["est_yield_pct"])
         self.assertNotEqual(row["yield_4wpct"], row["sim"]["miners_hold"]["w4"]["net_yield_pct"])  # not hold's
         self.assertEqual(tuple(row)[:14], legacy.LEGACY_KEYS)
@@ -4025,7 +4042,7 @@ class Forecast(unittest.TestCase):
         sold = {h: {"alpha_yield_pct": 9.0, "price_drop_pct": 90.0} for h in cells}  # miners_sell: never the page's
         sim = {"sim_block": 100, "sim_s": 1.0, "horizons_reached": [7200, 50400, 201600],
                "subnets": {"1": {"root": cells, "root-miner": sold}}}
-        groups, _ = document.sim_groups(sim, [1, 2], (7200, 50400, 201600), 100, {1: 5.0, 2: None})
+        groups, _ = document.sim_groups(sim, [1, 2], (7200, 50400, 201600), 100)
         observed = {"moving_price": 0.25, "registered_at": 1234, "alpha_protocol": 7.5, "yield_per_day": 0.09,
                     "yield_per_week": 0.63, "yield_per_4week": 2.52, "yield_per_year": 32.9}
         part = {"legacy": dict.fromkeys(legacy.LEGACY_KEYS, 0.0), "observed": observed, "drain_note": None,
@@ -4040,11 +4057,11 @@ class Forecast(unittest.TestCase):
             "price_drop_four_weeks": hold["w4"]["price_drop_pct"],
             "net_yield_per_4week": hold["w4"]["net_yield_pct"],
             "yield_per_year": row["yield_per_year"], "miner_burn": 12.5})
-        self.assertAlmostEqual(row["yield_per_year"], 2.0 * 365.25 / 28, places=12)
-        # the week and longer are the simulated yields, not the day's rate times 7, 28 or 365.25 (observed keeps those)
+        self.assertAlmostEqual(row["yield_per_year"], 2.0 * 365 / 28, places=12)
+        # the week and longer are the simulated yields, not the day's rate times 7, 28 or 365 (observed keeps those)
         self.assertEqual((row["yield_per_week"], row["yield_per_4week"]), (0.7, 2.0))
         self.assertEqual(row["observed"], observed)
-        self.assertAlmostEqual(row["net_yield_per_4week"], 105 * 0.9 - 100)
+        self.assertAlmostEqual(row["net_yield_per_4week"], 102 * 0.9 - 100)
         self.assertIsInstance(row["registered_at"], int)
         # a key whose value is not a number is left out: no forecast, a subnet the run has no result for, a null
         bare = document.assemble_row(part, {}, None)

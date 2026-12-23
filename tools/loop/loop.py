@@ -85,7 +85,7 @@ import terms  # noqa: E402
 import v2  # noqa: E402
 import verify  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"  # meta.version: moves when the numbers of a block file change their meaning (docs/upgrade.md)
 
 
 def n_blocks(n):
@@ -260,7 +260,8 @@ class Loop:
             self.nonet = []
             log.info("unshare -rn is not permitted here: the step and the simulation run without a new "
                      "network namespace (the binary has no network code)")
-        self.sims = simrunner.SimRunner(self.cfg, self.nonet, seeder.DECLS, log, clock=self.clock)
+        self.sims = simrunner.SimRunner(self.cfg, self.nonet, seeder.DECLS, log, clock=self.clock,
+                                        engine=lambda: self.bin_sha12)
         if not self.cfg.block:  # one block makes its own forecast, never an older saved one
             self.sims.load()
         log.info("start version=%s node=%s spacing_s=%g spec_version=%s bin_sha12=%s out_dir=%s "
@@ -691,8 +692,7 @@ class Loop:
         refund_block = document.info_values(info)[0]
         parts, not_started, undefined = document.rows_at_h(seed, refund_block, self.cfg.chosen)
         terms_path = os.path.join(tmpdir, f"s3-terms-b{H}.json")
-        row_causes = {}  # fill's cause of each missing key on each row, for v2 (dtaostats.json does not carry it)
-        terms_nulls = terms.fill(parts, terms_path, row_causes)  # the step's emission terms
+        terms_nulls = terms.fill(parts, terms_path)  # the step's emission terms
         root_only = terms.root_only(terms_path, parts)  # meta.root_only, read after fill
         failed = terms.failed_keys(terms_nulls)
         if failed != self.terms_failed:
@@ -718,9 +718,8 @@ class Loop:
         if sim_seed is not None and self.cfg.forecast and self.sims.current is None:
             self._first_forecast(sim_seed, H)
             sim_seed = None  # this block's run has just finished; the next block starts the next one
-        observed_4w = {n: parts[n]["observed"].get("yield_per_4week") for n in netuids}
         self._poll_sims(flags)  # W1: this file carries the newest result
-        groups, carried = document.sim_groups(self.sims.current, netuids, self.cfg.horizons, H, observed_4w)
+        groups, carried = document.sim_groups(self.sims.current, netuids, self.cfg.horizons, H)
         rows = {n: document.assemble_row(parts[n], nxt[n], groups.get(n)) for n in netuids}
         text = document.undefined_text(undefined)
         if text != self.last_undefined:
@@ -741,7 +740,7 @@ class Loop:
         data = document.file_bytes(doc)
         t_write = self.clock()
         path = document.write_block(self.cfg.out_dir, H, data)
-        v2.write(self.cfg.out_dir, doc, log, row_causes)  # dtaostats-v2.json from the same doc; never raises (v2.py)
+        v2.write(self.cfg.out_dir, doc, log)  # dtaostats-v2.json from the same doc; never raises (v2.py)
         document.write_csv(self.cfg.out_dir, document.csv_bytes(doc, self.cfg.horizons))
         document.prune(self.cfg.out_dir, self.cfg.retention_blocks)
         log.debug("block %d written: %d bytes, render %.3f s, block file and latest file %.3f s", H, len(data),
@@ -860,11 +859,12 @@ class Loop:
 
     def _check_saved_sim(self, H):
         """At the first block: carry a saved simulation result only if it was made the way this run
-        makes one (the forecast at the same FORECAST_STEP and ROOT_SELL_RULE, or a SIM_CMD run when
-        SIM_CMD is not the forecast), so a verify run (FORECAST_STEP=1) never publishes a saved fast
-        result, and a file never names one rule while the start line names another; and only if it is
-        within SAVED_SIM_MAX_AGE. A saved forecast that names no rule (one from before commit 29: the
-        rule it sold by is not known) is not carried."""
+        makes one (the forecast at the same FORECAST_STEP and ROOT_SELL_RULE by the same engine, or a
+        SIM_CMD run when SIM_CMD is not the forecast), so a verify run (FORECAST_STEP=1) never publishes
+        a saved fast result, a file never names one rule while the start line names another, and after
+        an update of this program no file mixes a forecast made by the old rules into the new columns;
+        and only if it is within SAVED_SIM_MAX_AGE. A saved forecast that names no rule (one from before
+        commit 29: the rule it sold by is not known) is not carried."""
         if self.saved_sim_checked:
             return
         self.saved_sim_checked = True
@@ -874,8 +874,10 @@ class Loop:
         fc = sim.get("forecast")
         other = "a SIM_CMD that is not the forecast"
         made = (f"FORECAST_STEP={fc.get('step_plan') or fc['step_k']}, "
-                f"ROOT_SELL_RULE={fc.get('root_sell_rule') or '(none named)'}" if fc is not None else other)
-        runs = (f"FORECAST_STEP={self.cfg.forecast_step}, ROOT_SELL_RULE={self.cfg.root_sell_rule}"
+                f"ROOT_SELL_RULE={fc.get('root_sell_rule') or '(none named)'}, "
+                f"engine {sim.get('engine') or '(none named)'}" if fc is not None else other)
+        runs = (f"FORECAST_STEP={self.cfg.forecast_step}, ROOT_SELL_RULE={self.cfg.root_sell_rule}, "
+                f"engine {self.bin_sha12}"
                 if self.cfg.forecast else other)
         if made != runs:
             log.info("the saved simulation from block %d was made with %s and this run uses %s: not carried",

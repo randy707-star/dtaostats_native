@@ -141,7 +141,7 @@
         },
         "burnpct": {
           "type": "number",
-          "description": "share 0..0.41. = 0.41 x csv miner_burn / 100; [I] the share of the subnet's emission that its miners burn. csv: miner_burn (percent 0..100)."
+          "description": "share 0..1. = the miners' own share of the subnet's emission (0.41 unless the subnet sets its own split) x csv miner_burn / 100: the share of the subnet's emission that its miners burn. csv: miner_burn (percent 0..100)."
         },
         "observed": {
           "$ref": "#/$defs/observed",
@@ -240,15 +240,15 @@
         },
         "yield_per_week": {
           "type": "number",
-          "description": "P2 addition: percent. 7 x yield_per_day. csv: yield_per_week%. sell_scenario: none."
+          "description": "P2 addition: percent. 7 x yield_per_day, never a simulated yield. sell_scenario: none."
         },
         "yield_per_4week": {
           "type": "number",
-          "description": "P2 addition: percent. 4 x yield_per_week: the site's FPY, never a simulated yield. csv: yield_per_4week%. sell_scenario: none."
+          "description": "P2 addition: percent. 4 x yield_per_week: 28 days at the day's rate, never a simulated yield. sell_scenario: none."
         },
         "yield_per_year": {
           "type": "number",
-          "description": "P2 addition: percent. 365.25 x yield_per_day. csv: yield_per_year%. sell_scenario: none."
+          "description": "P2 addition: percent. 365 x yield_per_day, never a simulated yield. sell_scenario: none."
         },
         "tao_in_rao": {
           "$ref": "#/$defs/rao",
@@ -585,7 +585,7 @@
         },
         "net_yield_pct": {
           "type": "number",
-          "description": "P2 addition: percent. = csv net_yield_per_4week%: (1 + FPY/100) x (1 - drop4w/100) - 1, written x 100, with FPY = observed.yield_per_4week and drop4w = this price_drop_pct. sell_scenario: root."
+          "description": "P2 addition: percent. = csv net_yield_per_4week%: (1 + FPY/100) x (1 - drop4w/100) - 1, written x 100, with FPY = this alpha_yield_pct and drop4w = this price_drop_pct. sell_scenario: root."
         }
       },
       "additionalProperties": false
@@ -607,14 +607,14 @@
         },
         "est_yield_pct": {
           "type": "number",
-          "description": "P2 addition: percent. = csv est_yield_per_4week%; the flat legacy yield_4wpct carries the same value. sell_scenario: root_miner."
+          "description": "P2 addition: percent. = csv est_yield_per_4week%: the same formula on this alpha_yield_pct and this price_drop_pct; the flat legacy yield_4wpct carries the same value. sell_scenario: root_miner."
         }
       },
       "additionalProperties": false
     },
     "alphaYieldPct": {
       "type": "number",
-      "description": "P2 addition: percent. The SIMULATED alpha yield over the horizon. Never the legacy FPY, which is observed.yield_per_4week. Its sell_scenario is the scenario key of its sim path."
+      "description": "P2 addition: percent. The SIMULATED alpha yield over the horizon: the validators' alpha per outstanding alpha, each payout on the stake just before it, compounded. Under sim.root, horizons 50400 / 201600 = csv yield_per_week% / yield_per_4week%. Its sell_scenario is the scenario key of its sim path."
     },
     "priceDropPct": {
       "type": "number",

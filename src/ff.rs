@@ -206,7 +206,8 @@ struct FastRun<'a> {
     next_epoch: BTreeMap<u16, u64>,
     unsold_r: BTreeMap<u16, u128>,
     unsold_s: BTreeMap<u16, u128>,
-    drains_v: Vec<DrainRow>,
+    /// The validator payouts, each with the staked alpha base it is paid on, for the yield.
+    payouts: Vec<Payout>,
     prices: BTreeMap<u32, BTreeMap<u16, f64>>,
     f: Fast,
 }
@@ -320,8 +321,10 @@ impl FastRun<'_> {
         let take = alpha_u64;
         frame_system::Pallet::<Runtime>::set_block_number(u32::try_from(e).unwrap_or(u32::MAX));
 
-        // Validator: drained into nobody; it stays outstanding. Recorded for the yield. A root-only
-        // subnet recycles it instead (run_coinbase.rs distribute_emission) and records 0.
+        // Validator: drained into nobody; it stays outstanding. Recorded for the yield, with the staked
+        // alpha base as it stands before the drain. A root-only subnet recycles it instead
+        // (run_coinbase.rs distribute_emission) and records 0.
+        let base_rao = crate::terms::stake_base(d);
         let v = take(PendingValidatorEmission::<Runtime>::take(d));
         let root_only = self.f.root_only_subnets.contains(&n);
         if root_only {
@@ -329,7 +332,7 @@ impl FastRun<'_> {
             self.f.root_only_recycled_rao += u128::from(v);
         }
         let drained = validator_drained(d, v, root_only);
-        self.drains_v.push(DrainRow { block: u32::try_from(e).unwrap_or(u32::MAX), netuid: n, drained_rao: drained });
+        self.payouts.push(Payout { block: u32::try_from(e).unwrap_or(u32::MAX), netuid: n, paid_rao: drained, base_rao });
 
         // Server: the withheld share recycled or burned, MinerBurned written from it.
         let bucket = take(PendingServerEmission::<Runtime>::take(d));
@@ -662,7 +665,7 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
 }
 
 fn result(a: &SimArgs, p: &Plan, r: &FastRun, hs: &[u32], complete: bool, blocks_run: u32, sim_s: f64, shas: &[String; 3]) -> Vec<u8> {
-    let cells = readout(p.b0, hs, &p.s0, &r.drains_v, &r.prices);
+    let cells = readout(p.b0, hs, &p.s0, &r.payouts, &r.prices);
     let mut top = Map::new();
     top.insert("meta".into(), meta(a, p, &r.f, hs, complete, blocks_run, sim_s, shas));
     top.insert("subnets".into(), subnets_json(&cells, a.scenario.name()));
@@ -690,7 +693,7 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
         next_epoch: BTreeMap::new(),
         unsold_r: BTreeMap::new(),
         unsold_s: BTreeMap::new(),
-        drains_v: Vec::new(),
+        payouts: Vec::new(),
         prices: BTreeMap::from([(p.b0, p.p_b.clone())]),
         f: Fast::default(),
     };
@@ -739,8 +742,8 @@ pub(super) fn run(a: &SimArgs, p: &Plan, ext: &mut sp_io::TestExternalities, lab
     for line in &written {
         println!("{line}");
     }
-    for d in &r.drains_v {
-        writeln!(dlog, "{},{},validator,{}", d.block, d.netuid, d.drained_rao).expect("drain log row");
+    for p in &r.payouts {
+        writeln!(dlog, "{},{},validator,{}", p.block, p.netuid, p.paid_rao).expect("drain log row");
     }
     dlog.flush().expect("drain log flush");
     csv.flush().expect("csv flush");

@@ -78,12 +78,12 @@ them at the start and again whenever one has changed. On 22 December 2026, at bl
   `base_block`) and `step_plan` (`FORECAST_STEP`, when it has finer steps near the start).
 - **Yield after the price change.** The last horizon of each scenario adds one key:
   `net_yield_pct` in `miners_hold`, `est_yield_pct` in `miners_sell`, each
-  `(100 + observed.yield_per_4week) x (1 - price_drop_pct / 100) - 100`. The observed 4-week yield
-  is the row's own, at this file's block; the price drop is the scenario's.
+  `(100 + alpha_yield_pct) x (1 - price_drop_pct / 100) - 100` with the cell's own two numbers. So
+  the three numbers of a cell add up.
 - **`yield_4wpct`.** Filled from the 4-week (201,600-block) cell by one rule:
   `sim.miners_sell.w4.est_yield_pct` (root sells in both scenarios, the miners in
   `miners_sell`). It is left out when the row has no such value: no forecast carried, 201600 not the
-  last horizon, or no observed 4-week yield. `meta.model_pending` lists `yield_4wpct` while
+  last horizon, or a cell without a yield or a price drop. `meta.model_pending` lists `yield_4wpct` while
   some row lacks it. The Python program's two selling settings, `ROOT_SELL` and `MINER_SELL`,
   are not taken (see [The six model settings](#the-six-model-settings)).
 - **The CSV.** `dtaostats.csv`, beside `dtaostats.json`, holds the same rows in the same order:
@@ -269,8 +269,9 @@ is):
 
 ### The six model settings
 
-They are six of the Python program's eight settings, with its names, values and defaults (the site's
-meaning, except `ALPHA_OUT`, which defaults to the chain's `SubnetAlphaOut`). Each is an
+They are six of the Python program's eight settings, with its names and values. The defaults have the
+site's meaning, except `ALPHA_OUT` and `BURN_PCT`, which take the chain's own number, as the site's
+file does today. Each is an
 environment variable and a command-line option of the loop, and the file records the values in
 force in `meta.choices`. None of them changes `next` or the forecast runs. The first five pick how
 the original keys are counted, and with them five `observed` keys, as in the Python program:
@@ -283,7 +284,7 @@ the original keys are counted, and with them five `observed` keys, as in the Pyt
 | `ALPHA_HELD` | `site`: `TotalAlphaStaked` + `SubnetProtocolAlpha` | `alpha_held` and the keys made from it | `unburned`: `SubnetAlphaOut` minus `AlphaBurned` |
 | `ALPHA_BURNED` | `site`: the selected `alpha_out` less (`TotalAlphaStaked` + `SubnetProtocolAlpha`), whatever `ALPHA_HELD` says | `alpha_burned` and the keys made from it | `counter`: the chain's `AlphaBurned` |
 | `ROOT_PROP` | `site`: R w / (R w + alpha_in + alpha_out), with the selected `alpha_out`; R = root's `SubnetTAO` in TAO, w = `TaoWeight` / (2^64 - 1) | `root_prop` | `stored`: the chain's `RootProp` / 2^32 |
-| `BURN_PCT` | `site`: 0.41 x `MinerBurned` | `burnpct` | `slot`: the subnet's own miner slot of `SubnetEmissionWeights` x `MinerBurned` |
+| `BURN_PCT` | `slot`: the subnet's own miner slot of `SubnetEmissionWeights` (0.41 where it has set none) x `MinerBurned` | `burnpct` | `site`: 0.41 x `MinerBurned` on every subnet, the Python program's default |
 | `YIELD_BASE` | `site` | No key of this file (it is the base of the Python program's CSV yield columns) | Nothing to turn off |
 
 The Python program's other two settings, `ROOT_SELL` and `MINER_SELL`, are not taken: the forecast

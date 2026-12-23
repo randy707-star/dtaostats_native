@@ -70,7 +70,6 @@ FORECAST_YIELD = {"miners_hold": "net_yield_pct", "miners_sell": "est_yield_pct"
 HORIZON_NAMES = {7200: "d1", 50400: "w1", 201600: "w4"}  # 1 day, 1 week, 4 weeks; any other: b<blocks>
 # The legacy yield_4wpct (the site's est_yield_per_4week%) is read from the row's forecast cell at 4 weeks.
 FOUR_WEEKS = HORIZON_NAMES[201600]
-NO_OBSERVED_4W = "the row has no observed 4-week yield (observed.yield_per_4week), so it has no yield here either"
 CSV_LATEST = "dtaostats.csv"
 METER_MISMATCHES = 5
 # The counters that the meter sets apart on a subnet whose epoch ran in the block (verify.py's own rule).
@@ -110,8 +109,9 @@ PAGE_SIM = (  # (the page's key, the horizon's key, the key of that cell of sim.
     ("price_drop_four_weeks", "w4", "price_drop_pct"),
     ("net_yield_per_4week", "w4", "net_yield_pct"),
 )
-# yield_per_year: the simulated 4-week alpha yield scaled to 365.25 days, not compounded (no run goes further).
-PAGE_YEAR = ("yield_per_year", "w4", "alpha_yield_pct", 365.25 * 7200 / 201600)
+# yield_per_year: the simulated 4-week alpha yield scaled to 365 days, as the official page scales its own; not
+# compounded (no run goes further).
+PAGE_YEAR = ("yield_per_year", "w4", "alpha_yield_pct", 365 * 7200 / 201600)
 # miner_burn: SubtensorModule.MinerBurned at H as a percent (rows_at_h puts it into the row parts).
 PAGE_PARTS = ("miner_burn",)
 PAGE_KEYS = (*PAGE_OBSERVED, *(k for k, _, _ in PAGE_SIM), PAGE_YEAR[0], *PAGE_PARTS)
@@ -445,20 +445,13 @@ def meter(predicted, predicted_top, predicted_at, chain_seed, drained=None):
 
 # ---- the simulation groups ------------------------------------------------------------------------
 
-def forecast_yield(cell, key, observed_4w):
-    """The cell with its 4-week yield after the price change (the shared format): key = net_yield_pct
-    (miners_hold) or est_yield_pct (miners_sell) = (100 + the row's observed 4-week yield) x p_H / p_0
-    - 100, with p_H / p_0 = 1 - price_drop_pct / 100. Null, with a reason, when either input is."""
-    out = dict(cell)
-    d = cell.get("price_drop_pct")
-    number = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)  # noqa: E731
-    if number(d) and number(observed_4w):
-        out[key] = (100.0 + observed_4w) * (1.0 - d / 100.0) - 100.0
-    else:
-        out[key] = None
-        if "reason" not in out:
-            out["reason"] = NO_OBSERVED_4W
-    return out
+def forecast_yield(cell, key):
+    """The cell with its yield after the price change (the shared format): key = net_yield_pct
+    (miners_hold) or est_yield_pct (miners_sell) = (100 + alpha_yield_pct) x p_H / p_0 - 100, with
+    p_H / p_0 = 1 - price_drop_pct / 100. Both inputs are this cell's own, so the columns of a row add
+    up. Null when either is; the cell's reason then says why."""
+    y, d = cell["alpha_yield_pct"], cell["price_drop_pct"]
+    return {**cell, key: None if y is None or d is None else (100.0 + y) * (1.0 - d / 100.0) - 100.0}
 
 
 # (forecast name, key) of the legacy yield_4wpct, by the one selling rule (root alpha sold in both scenarios,
@@ -481,7 +474,7 @@ def yield_4wpct(sim_group):
     return ((sim_group.get(name) or {}).get(FOUR_WEEKS) or {}).get(key)
 
 
-def sim_groups(sim, netuids, horizons, block, observed_4w=None):
+def sim_groups(sim, netuids, horizons, block):
     """({netuid: sim group} or {} when the rows carry none, carried: bool).
 
     sim = the newest simulation result ({"sim_block", "subnets": {netuid text: {scenario: {h: obj}}}}),
@@ -489,9 +482,8 @@ def sim_groups(sim, netuids, horizons, block, observed_4w=None):
     SIM_STALE_BLOCKS) is not carried. A row the run has no result for gets null values with a reason,
     so that every row carries the same run and every configured horizon. The forecast's scenarios
     take their forecast names (FORECAST_NAMES: root = miners_hold, root-miner = miners_sell), in
-    that order, and their last horizon gains net_yield_pct / est_yield_pct (forecast_yield) from the
-    row's observed.yield_per_4week (observed_4w: {netuid: value or None}). A cell's key is its horizon's
-    (horizon_key)."""
+    that order, and their last horizon gains net_yield_pct / est_yield_pct (forecast_yield). A cell's
+    key is its horizon's (horizon_key)."""
     if sim is None or block - sim["sim_block"] > SIM_STALE_BLOCKS:
         return {}, False
     found = {s for per in sim["subnets"].values() for s in per}
@@ -507,7 +499,7 @@ def sim_groups(sim, netuids, horizons, block, observed_4w=None):
             cells = {horizon_key(h): dict((per.get(s) or {}).get(str(h)) or missing) for h in horizons}
             name = FORECAST_NAMES.get(s, s)
             if name in FORECAST_YIELD:
-                cells[last] = forecast_yield(cells[last], FORECAST_YIELD[name], (observed_4w or {}).get(n))
+                cells[last] = forecast_yield(cells[last], FORECAST_YIELD[name])
             group[name] = cells
         out[n] = group
     return out, True

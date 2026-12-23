@@ -243,11 +243,12 @@ def parse_result(doc, horizons, block=None, complete=False):
 
 
 class SimRunner:
-    def __init__(self, cfg, nonet, decls_path, log, clock=time.monotonic):
+    def __init__(self, cfg, nonet, decls_path, log, clock=time.monotonic, engine=lambda: None):
         self.cmd, self.horizons, self.nonet, self.decls = tuple(cfg.sim_cmd), tuple(cfg.horizons), list(nonet), decls_path
         self.dir = os.path.join(cfg.out_dir, "sim")
         self.tmp = os.path.join(cfg.out_dir, "tmp")
         self.log, self.clock = log, clock
+        self.engine = engine  # gives the sha12 of BIN, saved with a forecast: load() reads it back as sim["engine"]
         self.max_seconds = cfg.sim_max_seconds
         self.proc = self.run = None
         self.current = None  # the carried result: complete (current["complete"]) or a running process's
@@ -325,6 +326,7 @@ class SimRunner:
             sim["sim_s"] = float(saved["sim_s"])
             sim["label"] = str(saved.get("label"))
             sim["complete"] = True  # only a complete result is saved
+            sim["engine"] = saved.get("engine")
         except (OSError, ValueError, KeyError, TypeError, BadResult) as e:
             self.log.warning("the saved simulation %s is not used: %s", path, e)
             return None
@@ -531,7 +533,7 @@ class SimRunner:
                  "horizons": list(self.horizons), "horizons_reached": sim["horizons_reached"],
                  "subnets": sim["subnets"]}
         if sim.get("forecast") is not None:
-            saved["forecast"] = sim["forecast"]
+            saved["forecast"], saved["engine"] = sim["forecast"], self.engine()
         data = json.dumps(saved,
                           sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
         tmp = os.path.join(self.dir, f".{LATEST}.tmp-{os.getpid()}")

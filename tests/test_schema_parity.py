@@ -10,8 +10,9 @@ block loop (the golden-2 fixture: two blocks, a simulation result carried) again
     program's observed keys, in its order; gate and gate_bits only on the rows that program gives them;
   - the file has no null: a key without a value is left out, with a stated reason (meta.native_null_reasons,
     meta.model_pending, or a reason beside it);
-  - the values this build computes equal that program's own golden-2 file, at the default choices and at
-    the six choices flipped (pinned below);
+  - the values this build computes equal that program's own golden-2 file, at that program's default choices
+    and at the six choices flipped (pinned below). One formula differs on purpose: its price is
+    tao_in / alpha_in, ours the pool's spot price, so the comparison puts its price back (subset_sha256);
   - drain_note is on the Null-consensus rows only, with that program's text (which has null on the others);
   - the top-level keys are that program's, in its order; block_emission and dereg_next are the two
     runtime API answers of the info post (the fake node gives 1 TAO a block and no subnet to prune, so
@@ -109,10 +110,19 @@ def rows_of(doc):
     return {k: v for k, v in doc.items() if k.startswith("sn")}
 
 
+def with_its_price(row):
+    """The row with that program's price, tao_in / alpha_in, and the two ratios it makes from it."""
+    observed = row["observed"]
+    price = int(observed["tao_in_rao"]) / int(observed["alpha_in_rao"])
+    return {**row, "price": price, "observed": {**observed, "low_ratio_pct": 100 * row["low_price"] / price,
+                                                "liq_ratio_pct": 100 * row["liq_price"] / price}}
+
+
 def subset_sha256(doc):
+    rows = {name: with_its_price(row) for name, row in rows_of(doc).items()}
     subset = {name[2:]: {"legacy": {k: row[k] for k in COMPARED_LEGACY},
                          "observed": {k: row["observed"][k] for k in COMPARED_OBSERVED}}
-              for name, row in rows_of(doc).items()}
+              for name, row in rows.items()}
     return hashlib.sha256(json.dumps(subset, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -191,9 +201,13 @@ class Parity(unittest.TestCase):
         self.assertEqual(list(reasons), ["meta", "observed", "top"])
 
     def test_the_values_equal_the_python_programs_golden_2_file(self):
-        doc = output(self)
+        # at that program's defaults: its burnpct counts the same miner share on every subnet
+        h = Harness(self, fake_node.chain_from_seed(served_seed(), 1), env={"BURN_PCT": "site"}).start()
+        doc, _ = check_file(self, h.at(0))
         self.assertEqual(subset_sha256(doc), P2_GOLDEN2_SHA256)
-        self.assertEqual(doc["meta"]["choices"], legacy.DEFAULT_CHOICES)
+        self.assertEqual(doc["meta"]["choices"], {**legacy.DEFAULT_CHOICES, "BURN_PCT": "site"})
+        for name, row in rows_of(doc).items():  # and the two prices are next to each other: the weights are near a half
+            self.assertAlmostEqual(row["price"] / with_its_price(row)["price"], 1.0, delta=1e-5, msg=name)
         after = [name for name, row in rows_of(doc).items() if row["observed"]["registered_at"] > REFUND_BLOCK]
         self.assertEqual(len(after), REGISTERED_AFTER_REFUND)
         for name in after:  # the second regime: tao_in / (alpha_in + alpha_held), here from rounded inputs
@@ -249,8 +263,9 @@ V2_FORECAST = {"step_k": 7200, "mode": "fast", "scenarios": ["miners_hold", "min
 # The simulation's null reasons as src/sim.rs readout writes them (the S0 one with made-up amounts).
 SIM_NO_S0_TEXT = ("alpha_yield_pct: the outstanding alpha base at the start block is not positive "
                   "(SubnetAlphaOut 5 rao, subtracted 6 rao)")
+SIM_NO_BASE_TEXT = "alpha_yield_pct: the outstanding alpha base at a payout is not positive"
 SIM_NO_PRICE_TEXT = "price_drop_pct: no positive pool price at the start block (price {})"
-V2_OMIT_WORDS = ("dissolving", "vanished", "no_terms_row")  # the reason words of "omitted" (tools/loop/v2.py, OMIT)
+V2_OMIT_WORDS = ("dissolving", "vanished")  # the reason words of "omitted" (tools/loop/v2.py, OMIT)
 _V2_OUTPUT = {}
 
 
@@ -304,7 +319,7 @@ def assert_v2_no_null(test, out):
 
 def assert_v2_equals_v1(test, v1, out):
     """G2 on values: every v2 number equals its dtaostats.json cell from the same run, but the cells an O-rule
-    filled, which carry the rule's flag; d1 / w1 est = the formula on the v1 cell and the row's observed yield.
+    filled, which carry the rule's flag; est = the formula on the two numbers of the same v1 cell.
     An omitted subnet is a v1 row with the null its reason word names. Returns the counts of the G2 line."""
     meta = v1["meta"]
     test.assertEqual((out["schema"], out["block"], out["hash"], out["time"], out["spec_version"], out["run_id"]),
@@ -316,15 +331,12 @@ def assert_v2_equals_v1(test, v1, out):
                      sorted((set(rows) | set(meta["not_started"])) - set(omitted)))
     for n, word in omitted.items():
         row = rows[n]
-        if word == "no_terms_row":
-            test.assertTrue(any(row["observed"].get(y) is None for y in ("yield_per_day", "yield_per_week",
-                                                                         "yield_per_4week")), n)
-        else:  # dissolving / vanished: a drop null with a start price above 0 / NaN in the simulation's reason
-            prices = [c["reason"].rsplit("(price ", 1)[1].rstrip(")") for name in ("miners_hold", "miners_sell")
-                      for c in row["sim"][name].values()
-                      if c.get("price_drop_pct") is None and "(price " in (c.get("reason") or "")]
-            test.assertTrue(any((p == "NaN") if word == "vanished" else (p != "NaN" and float(p) > 0)
-                                for p in prices), (n, word, prices))
+        # dissolving / vanished: a drop null with a start price above 0 / NaN in the simulation's reason
+        prices = [c["reason"].rsplit("(price ", 1)[1].rstrip(")") for name in ("miners_hold", "miners_sell")
+                  for c in row["sim"][name].values()
+                  if c.get("price_drop_pct") is None and "(price " in (c.get("reason") or "")]
+        test.assertTrue(any((p == "NaN") if word == "vanished" else (p != "NaN" and float(p) > 0)
+                            for p in prices), (n, word, prices))
     counts = {"numbers": 0, "o_rows": 0, "no_price": 0, "no_stake_base": 0, "not_emitting": 0, "not_started": 0,
               "omitted": out["omitted"]}
     missing = f"the simulation from block {meta['sim_block']} has no result for this subnet"
@@ -358,24 +370,20 @@ def assert_v2_equals_v1(test, v1, out):
             continue
         filled = set()
         for s, name in (("s0", "miners_hold"), ("s1", "miners_sell")):
-            for hname, h, ykey in (("d1", 7200, "yield_per_day"), ("w1", 50400, "yield_per_week"),
-                                   ("w4", 201600, "yield_per_4week")):
+            for hname in ("d1", "w1", "w4"):
                 c1, c2 = row["sim"][name][hname], r[s][hname]
-                pd, ay, y = c1.get("price_drop_pct"), c1.get("alpha_yield_pct"), row["observed"].get(ykey)
+                pd, ay = c1.get("price_drop_pct"), c1.get("alpha_yield_pct")
                 if pd is None:
                     filled.add("no_price")
                     pd = 0.0
                 if ay is None:
                     filled.add("no_stake_base")
                     ay = 0.0
-                if y is None:
-                    filled.add("no_stake_base")
-                    y = 0.0
                 test.assertEqual((c2["price_drop_pct"], c2["alpha_yield_pct"]), (pd, ay), f"{key}.{s}.{hname}")
-                test.assertEqual(c2["est_yield_pct"], (100.0 + y) * (1.0 - pd / 100.0) - 100.0, f"{key}.{s}.{hname}")
-                if h == 201600:
+                test.assertEqual(c2["est_yield_pct"], (100.0 + ay) * (1.0 - pd / 100.0) - 100.0, f"{key}.{s}.{hname}")
+                if hname == "w4":
                     v1_est = c1.get({"miners_hold": "net_yield_pct", "miners_sell": "est_yield_pct"}[name])
-                    if c1.get("price_drop_pct") is None or row["observed"].get(ykey) is None:
+                    if c1.get("price_drop_pct") is None or c1.get("alpha_yield_pct") is None:
                         test.assertIsNone(v1_est, key)
                     else:
                         test.assertEqual(c2["est_yield_pct"], v1_est, f"{key}.{s}.w4")
@@ -399,14 +407,14 @@ def g2_line(counts):
 
 
 def v2_unit_doc(test, s0_rows=(), price0_rows=(), sim_s0_rows=(), no_result=(), forecast=True,
-                horizons=V2_HORIZONS, terms_file=True, price_rows=None, missing_terms_rows=(), causes=None):
+                horizons=V2_HORIZONS, terms_file=True, price_rows=None, missing_terms_rows=(), sim_no_base_rows=()):
     """A dtaostats.json document of the golden-2 seed made by the loop's own functions with no binary: the rows
     (document.rows_at_h), the observed yields from a made-up emission-terms file (terms.fill; S0 = 0 on s0_rows,
-    no row for missing_terms_rows, no file when terms_file is false; fill's per-row causes into the causes dict
-    when one is given, as the loop passes them), a made-up forecast result in the forecast's shape read as the
-    loop reads it (simrunner.parse_result; price_drop_pct null with start price 0 on price0_rows, and with the
-    start price text p at the horizons hs on price_rows {netuid: (p, hs)}; alpha_yield_pct null with the S0
-    reason on sim_s0_rows, no result for no_result), the sim groups, rows, meta and file as the loop builds them;
+    no row for missing_terms_rows, no file when terms_file is false), a made-up forecast result in the
+    forecast's shape read as the loop reads it (simrunner.parse_result; price_drop_pct null with start price 0
+    on price0_rows, and with the start price text p at the horizons hs on price_rows {netuid: (p, hs)};
+    alpha_yield_pct null with the S0 reason on sim_s0_rows, and at 4 weeks with the payout reason on
+    sim_no_base_rows; no result for no_result), the sim groups, rows, meta and file as the loop builds them;
     read back from its bytes, with the nulls that the loop's own document has (the file leaves them out)."""
     price_rows = price_rows or {}
     seed = served_seed()
@@ -423,7 +431,7 @@ def v2_unit_doc(test, s0_rows=(), price0_rows=(), sim_s0_rows=(), no_result=(), 
                for n in parts if n not in missing_terms_rows}
         with open(terms_path, "w") as f:
             json.dump({"null_reasons": {}, "per_netuid": per}, f)
-    terms_nulls = terms.fill(parts, terms_path, causes)
+    terms_nulls = terms.fill(parts, terms_path)
 
     def cell(n, scenario, h):
         sell = scenario == "root-miner"
@@ -433,6 +441,9 @@ def v2_unit_doc(test, s0_rows=(), price0_rows=(), sim_s0_rows=(), no_result=(), 
         if n in sim_s0_rows:
             c["alpha_yield_pct"] = None
             why.append(SIM_NO_S0_TEXT)
+        if n in sim_no_base_rows and h == 201600:
+            c["alpha_yield_pct"] = None
+            why.append(SIM_NO_BASE_TEXT)
         if n in price0_rows:
             c["price_drop_pct"] = None
             why.append(SIM_NO_PRICE_TEXT.format(0))
@@ -451,8 +462,7 @@ def v2_unit_doc(test, s0_rows=(), price0_rows=(), sim_s0_rows=(), no_result=(), 
     sim.update(sim_s=12.5, complete=True)
     sim = sim if forecast else None
     netuids = sorted(parts)
-    observed_4w = {n: parts[n]["observed"].get("yield_per_4week") for n in netuids}
-    groups, carried = document.sim_groups(sim, netuids, horizons, B, observed_4w)
+    groups, carried = document.sim_groups(sim, netuids, horizons, B)
     rows = {n: document.assemble_row(parts[n], {}, groups.get(n)) for n in netuids}
     meta = document.build_meta(
         info={"block": B, "hash": seed["hash"], "timestamp_ms": 1_700_000_000_000,
@@ -534,38 +544,39 @@ class V2Unit(unittest.TestCase):
         out = v2.build(doc)
         r = out["subnets"]["sn12"]
         self.assertEqual(r["flags"], ["no_price"])
-        obs = v1_rows(doc)[12]["observed"]
         for s in ("s0", "s1"):
-            for h, ykey in (("d1", "yield_per_day"), ("w1", "yield_per_week"), ("w4", "yield_per_4week")):
+            for h in ("d1", "w1", "w4"):
                 self.assertEqual(r[s][h]["price_drop_pct"], 0.0)
-                self.assertEqual(r[s][h]["est_yield_pct"], (100.0 + obs[ykey]) - 100.0)  # the alpha part only
+                self.assertEqual(r[s][h]["est_yield_pct"], (100.0 + r[s][h]["alpha_yield_pct"]) - 100.0)
         self.assertIsNone(v1_rows(doc)[12]["yield_4wpct"])
         assert_v2_no_null(self, out)
         assert_v2_equals_v1(self, doc, out)
 
-    def test_o4_s0_not_above_0_gives_yield_0_the_price_part_only_and_no_stake_base(self):
-        doc = v2_unit_doc(self, s0_rows=(33,))
-        why = doc["meta"]["native_null_reasons"]["observed"]["yield_per_4week"]
-        self.assertTrue(why.startswith(v2.TERMS_NO_S0), why)  # terms.fill's own text, as v2 reads it
-        self.assertIn("sn33 S0 0", why)
+    def test_o4_a_stake_base_not_positive_gives_alpha_yield_0_the_price_part_only_and_no_stake_base(self):
+        # sn40: the base is not positive at the start block, so on every cell; sn41: at a payout after the first week
+        doc = v2_unit_doc(self, sim_s0_rows=(40,), sim_no_base_rows=(41,))
         out = v2.build(doc)
-        r = out["subnets"]["sn33"]
-        self.assertEqual(r["flags"], ["no_stake_base"])
-        for s in ("s0", "s1"):
-            for h in ("d1", "w1", "w4"):
-                self.assertEqual(r[s][h]["est_yield_pct"], (1.0 - r[s][h]["price_drop_pct"] / 100.0) * 100.0 - 100.0)
-        self.assertIsNone(v1_rows(doc)[33]["yield_4wpct"])
+        for key, empty in (("sn40", ("d1", "w1", "w4")), ("sn41", ("w4",))):
+            r = out["subnets"][key]
+            self.assertEqual(r["flags"], ["no_stake_base"], key)
+            for s in ("s0", "s1"):
+                self.assertEqual(tuple(h for h in r[s] if r[s][h]["alpha_yield_pct"] == 0.0), empty, key)
+                for h in empty:
+                    drop = r[s][h]["price_drop_pct"]
+                    self.assertEqual(r[s][h]["est_yield_pct"], 100.0 * (1.0 - drop / 100.0) - 100.0)
+            self.assertIsNone(v1_rows(doc)[int(key[2:])]["yield_4wpct"])
         assert_v2_no_null(self, out)
         assert_v2_equals_v1(self, doc, out)
 
-    def test_o4_a_simulated_s0_not_positive_gives_alpha_yield_0_and_no_stake_base(self):
-        doc = v2_unit_doc(self, sim_s0_rows=(40,))
-        out = v2.build(doc)
-        r = out["subnets"]["sn40"]
-        self.assertEqual(r["flags"], ["no_stake_base"])
-        self.assertEqual({r[s][h]["alpha_yield_pct"] for s in ("s0", "s1") for h in ("d1", "w1", "w4")}, {0.0})
-        self.assertEqual(r["est_yield_w4_pct"], v1_rows(doc)[40]["yield_4wpct"])  # the price part is v1's
-        assert_v2_equals_v1(self, doc, out)
+    def test_a_row_without_the_days_rate_keeps_its_forecast_numbers(self):
+        # the day's rate (observed) needs the step's emission terms, the forecast's yields do not
+        full = v2.build(v2_unit_doc(self))
+        for n, rows in ((33, {"s0_rows": (33,)}), (20, {"missing_terms_rows": (20,)}), (5, {"terms_file": False})):
+            with self.subTest(rows=rows):
+                doc = v2_unit_doc(self, **rows)
+                self.assertIsNone(v1_rows(doc)[n]["observed"]["yield_per_day"])
+                self.assertIsInstance(v1_rows(doc)[n]["yield_4wpct"], float)
+                self.assertEqual(v2.build(doc), full)
 
     def test_o8_a_subnet_the_forecast_has_no_result_for_is_a_row_of_zeros_with_not_emitting(self):
         doc = v2_unit_doc(self, no_result=(44,))
@@ -636,19 +647,6 @@ class V2Unit(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(out_dir, "dtaostats-v2.json")))
                 self.assertEqual(len(capture.lines("WARN", "dtaostats-v2.json not written")), 1)
 
-    def test_observed_yields_null_by_a_failure_refuse_the_file(self):
-        # a whole-input failure (no terms file) refuses the block, with or without fill's causes
-        causes = {}
-        doc = v2_unit_doc(self, terms_file=False, causes=causes)
-        self.assertEqual({c for per in causes.values() for c in per.values()}, {terms.CAUSE_OTHER})
-        for given in (None, causes):
-            with self.subTest(causes=given is not None):
-                with self.assertRaises(v2.Refused) as cm:
-                    v2.build(doc, given)
-                self.assertIn("the row's observed yield is null and no O-rule covers it", cm.exception.reason)
-                self.assertFalse(cm.exception.quiet)
-        self.assertIn(f"(terms.fill's cause: {terms.CAUSE_OTHER})", cm.exception.reason)
-
     def test_open_a_a_subnet_with_no_price_at_a_horizon_is_omitted_dissolving_or_vanished(self):
         # a drop null with a start price above 0 (no price at that horizon) or NaN: the row is
         # left out and named, the file is still written, no guessed value
@@ -668,35 +666,6 @@ class V2Unit(unittest.TestCase):
         self.assertEqual((sorted(written["omitted"]), "sn12" in written["subnets"]), (["sn12", "sn13"], False))
         self.assertEqual(capture.records, [])
 
-    def test_open_b_a_subnet_with_no_terms_row_is_omitted_by_fills_cause_and_a_read_back_refuses(self):
-        # one subnet with no row in the step's terms file = omitted, "no_terms_row", by
-        # terms.fill's cause for that row (the loop's); a document read back carries no cause: refused
-        causes = {}
-        doc = v2_unit_doc(self, missing_terms_rows=(20,), causes=causes)
-        self.assertEqual(causes[20]["yield_per_4week"], terms.CAUSE_NO_ROW)
-        out = v2.build(doc, causes)
-        self.assertEqual(out["omitted"], {"sn20": "no_terms_row"})
-        assert_v2_equals_v1(self, doc, out)
-        with self.assertRaises(v2.Refused) as cm:
-            v2.build(doc)
-        self.assertIn("sn20.s0.d1: the row's observed yield is null and no O-rule covers it", cm.exception.reason)
-
-    def test_open_b_both_causes_in_one_block_omit_the_no_row_subnet_and_fill_the_s0_row(self):
-        # the key's reason names its first cause only (sn20, no row), so the S0 row
-        # sn33 is not in it; fill's per-row causes still tell them apart
-        causes = {}
-        doc = v2_unit_doc(self, missing_terms_rows=(20,), s0_rows=(33,), causes=causes)
-        why = doc["meta"]["native_null_reasons"]["observed"]["yield_per_4week"]
-        self.assertEqual(why, "the step's emission-terms file has no row for this subnet")
-        self.assertEqual((causes[20]["yield_per_4week"], causes[33]["yield_per_4week"]),
-                         (terms.CAUSE_NO_ROW, terms.CAUSE_S0))
-        out = v2.build(doc, causes)
-        self.assertEqual(out["omitted"], {"sn20": "no_terms_row"})
-        self.assertEqual(out["subnets"]["sn33"]["flags"], ["no_stake_base"])
-        assert_v2_no_null(self, out)
-        assert_v2_equals_v1(self, doc, out)
-        self.assertEqual(doc, v2_unit_doc(self, missing_terms_rows=(20,), s0_rows=(33,)))  # v1 does not move
-
     def test_a_carried_checkpoint_not_reached_yet_writes_no_v2_file_and_one_info_line(self):
         # a checkpoint before the first complete result is a run state
         doc = v2_unit_doc(self)
@@ -714,7 +683,8 @@ class V2Unit(unittest.TestCase):
         self.assertEqual(capture.lines("WARN"), [])
 
     def test_the_g2_line_counts_the_numbers_the_o_rule_rows_and_the_omitted(self):
-        doc = v2_unit_doc(self, price0_rows=(12,), s0_rows=(33,), no_result=(44,), price_rows={13: ("0.5", (7200,))})
+        doc = v2_unit_doc(self, price0_rows=(12,), sim_s0_rows=(33,), no_result=(44,),
+                          price_rows={13: ("0.5", (7200,))})
         out = v2.build(doc)
         counts = assert_v2_equals_v1(self, doc, out)
         self.assertEqual(out["omitted"], {"sn13": "dissolving"})
@@ -783,7 +753,9 @@ class V2Unit(unittest.TestCase):
     def test_the_null_texts_v2_reads_are_their_writers_texts(self):
         with open(os.path.join(REPO, "src", "sim.rs")) as f:
             sim_rs = f.read()
-        self.assertIn('"' + v2.SIM_NO_S0 + " (SubnetAlphaOut {alpha_out} rao, subtracted {subtracted} rao)\"", sim_rs)
+        start, payout = v2.SIM_NO_BASE
+        self.assertIn('"' + start + " (SubnetAlphaOut {alpha_out} rao, subtracted {subtracted} rao)\"", sim_rs)
+        self.assertIn(f'"{payout}"', sim_rs)
         self.assertIn('"price_drop_pct: no positive pool price at the start block (price {pb})"', sim_rs)
         groups, _ = document.sim_groups({"sim_block": 77, "subnets": {"1": {"root": {}}}}, [2], (7200,), 78)
         self.assertEqual(groups[2]["miners_hold"]["d1"]["reason"], v2.NO_RESULT.format(block=77))
@@ -826,6 +798,30 @@ class V2(unittest.TestCase):
             print("V2 G2 NOT MET: " + " ".join(str(e).split())[:300], flush=True)
             raise
         print(g2_line(counts), flush=True)
+
+    def test_the_columns_of_every_row_add_up(self):
+        # as a reader checks it, with the numbers of one row: yield, price drop, and the yield after it
+        def after(y, d):
+            return (100.0 + y) * (1.0 - d / 100.0) - 100.0
+
+        v1, out = v2_output(self)
+        rows = v1_rows(v1)
+        self.assertGreaterEqual(len(rows), 100)
+        for n, row in rows.items():
+            sell = row["sim"]["miners_sell"]["w4"]
+            if "yield_4wpct" not in row:  # no result for this subnet: none of its numbers is in the file
+                self.assertNotIn("net_yield_per_4week", row, n)
+                continue
+            self.assertAlmostEqual(row["net_yield_per_4week"],
+                                   after(row["yield_per_4week"], row["price_drop_four_weeks"]), delta=0.01, msg=n)
+            self.assertAlmostEqual(row["yield_4wpct"], after(sell["alpha_yield_pct"], sell["price_drop_pct"]),
+                                   delta=0.01, msg=n)
+            self.assertAlmostEqual(row["yield_per_year"], row["yield_per_4week"] * 365 / 28, delta=0.01, msg=n)
+        for key, row in out["subnets"].items():
+            for s in ("s0", "s1"):
+                for h, c in row[s].items():
+                    self.assertAlmostEqual(c["est_yield_pct"], after(c["alpha_yield_pct"], c["price_drop_pct"]),
+                                           delta=0.01, msg=f"{key}.{s}.{h}")
 
     def test_jq_sn58_est_yield_w4_pct_is_a_finite_number(self):
         v2_output(self)

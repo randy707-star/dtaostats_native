@@ -12,12 +12,12 @@ are the same numbers:
     negative, and a ratio of an undefined output, are undefined: 0.0 in today's keys (these keys are
     never null), null in the observed group, and named in `undefined` (output: its first cause);
     root_prop with ROOT_PROP=site and a zero denominator is 0.0 and named the same way;
-  - trading_price is the chain's own spot price of the pool (U64F64 bits / 2^64): 1.0 on a subnet
-    whose mechanism is not 1;
+  - price and trading_price are the chain's own spot price of the pool (U64F64 bits / 2^64), the price the
+    forecast starts from: 1.0 on a subnet whose mechanism is not 1;
   - liq_price is tao_in / alpha_held for a subnet registered at or before TaoInRefundDeploymentBlock,
     tao_in / (alpha_in + alpha_held) for one registered after it;
-  - burnpct is a miner share times MinerBurned: 0.41 (BURN_PCT=site) or the subnet's own miner slot of
-    SubnetEmissionWeights as the U96F32 fraction the chain applies (BURN_PCT=slot, observed.burn_share).
+  - burnpct is a miner share times MinerBurned: the subnet's own miner slot of SubnetEmissionWeights as the
+    U96F32 fraction the chain applies (BURN_PCT=slot, observed.burn_share), or 0.41 (BURN_PCT=site).
 yield_4wpct is null here: document.assemble_row fills it from the row's forecast, as the Python program
 does (meta.model_pending names it while some row has it null). The observed group has the Python program's keys, in its order. The
 ones this port does not compute are null, each with its reason (OBSERVED_NULL_REASONS): the emission
@@ -77,7 +77,7 @@ OBSERVED_NULL_REASONS = {
 GATE_KEYS = ("gate", "gate_bits")
 
 # The legacy inputs the choices pick, as the Python program's fields.py defines them.
-# The site's fixed miner share: its burnpct is 0.41 x MinerBurned on every row.
+# The miner share of BURN_PCT=site: the same on every row.
 SITE_MINER_SHARE = 0.41
 # The site's alpha_out adds a fixed amount by netuid to SubnetAlphaOut, alpha rao: 17,473 alpha on netuids 1 to
 # 64, 4,950 on 65 and 2,003 on 66 (ALPHA_OUT=site). The chain carries its own correction since runtime 446.
@@ -85,9 +85,9 @@ SITE_ALPHA_OUT_PATCH = {**dict.fromkeys(range(1, 65), 17_473 * 10**9), 65: 4_950
 ROOT_ZERO = "root weight + alpha_in + alpha_out = 0"
 # SubtensorModule.TaoWeight when its key is absent (the runtime's default).
 TAO_WEIGHT_DEFAULT = 971_718_665_099_567_868
-# The choices as the Python program defaults them (config.CHOICES holds the settings themselves).
+# The defaults of the choices (config.CHOICES holds the settings themselves).
 DEFAULT_CHOICES = {"ALPHA_OUT": "chain", "ALPHA_HELD": "site", "ALPHA_BURNED": "site", "ROOT_PROP": "site",
-                   "BURN_PCT": "site", "YIELD_BASE": "site"}
+                   "BURN_PCT": "slot", "YIELD_BASE": "site"}
 
 DUMP = "alpha_in + alpha_held - alpha_protocol <= 0"
 HELD = "alpha_held < 0"
@@ -190,15 +190,13 @@ def legacy_inputs(netuid, raw, chosen, weighted_root):
 
 # ---- the row ----------------------------------------------------------------------------------------
 
-def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol, weight,
+def site_metrics(*, price, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha_protocol,
                  registered_at, refund_block, miner_burned, miner_slot, unit=1):
     """The derived outputs this program writes, for one row, amounts in one unit (rao, or TAO / alpha);
     `unit` is that unit per TAO. T = tao_in, A = alpha_in, Hd = alpha_held, P = alpha_protocol.
-    weight = (quote, scale): the pool's quote weight is quote / scale; miner_burned and miner_slot are
-    fractions 0..1."""
+    price = the pool's spot price in TAO per alpha (spot); miner_burned and miner_slot are fractions 0..1."""
     T, A, Hd, P = tao_in, alpha_in, alpha_held, alpha_protocol
-    quote, scale = weight
-    undefined = {}
+    undefined = {} if A else {"price": "alpha_in = 0"}
     if Hd < 0:
         undefined.update(dict.fromkeys(USES_HELD, HELD))
 
@@ -221,15 +219,13 @@ def site_metrics(*, tao_in, alpha_in, alpha_out, alpha_held, alpha_burned, alpha
         for output in ("low_price", "tao_locked"):
             undefined.setdefault(output, DUMP)
         low_price = tao_locked = 0.0
-    price = ratio("price", T, A, "alpha_in")
     eq_price = ratio("eq_price", 4 * T * A, (A + Hd) ** 2, "alpha_in + alpha_held")
     # the dissolve split: a subnet registered after TaoInRefundDeploymentBlock shares the pot with the pool alpha
     regime_b = registered_at > refund_block
     liq_price = (ratio("liq_price", T, A + Hd, "alpha_in + alpha_held") if regime_b
                  else ratio("liq_price", T, Hd, "alpha_held"))
     return {
-        "price": price,
-        "w2": quote / scale,
+        "price": price if A else 0.0,
         "low_price": low_price,
         "eq_price": eq_price,
         "alpha_ratio": ratio("alpha_ratio", A, Hd, "alpha_held"),
@@ -265,13 +261,13 @@ def subnet_row(raw, netuid=0, chosen=None, weighted_root=0.0, gated=True):
     protocol, quote = raw["alpha_protocol"], raw["quote"]
     inputs = legacy_inputs(netuid, raw, chosen, weighted_root)
     held = inputs["alpha_held"]
-    site = site_metrics(tao_in=tao, alpha_in=a_in, alpha_out=inputs["alpha_out"], alpha_held=held,
-                        alpha_burned=inputs["alpha_burned"], alpha_protocol=protocol, weight=(quote, PERQUINTILL),
+    spot_bits = spot(raw["mechanism"], tao, a_in, quote)
+    site = site_metrics(price=spot_bits / FRAC64, tao_in=tao, alpha_in=a_in, alpha_out=inputs["alpha_out"],
+                        alpha_held=held, alpha_burned=inputs["alpha_burned"], alpha_protocol=protocol,
                         registered_at=raw["registered_at"], refund_block=raw["refund_block"],
                         miner_burned=raw["miner_burned"] / FRAC32, miner_slot=inputs["miner_share"], unit=RAO)
     if inputs["root_prop"] is None:
         site["undefined"]["root_prop"] = ROOT_ZERO
-    spot_bits = spot(raw["mechanism"], tao, a_in, quote)
 
     def defined(key):
         return None if key in site["undefined"] else site[key]

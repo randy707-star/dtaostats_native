@@ -61,8 +61,8 @@ class Reader(unittest.TestCase):
         self.assertEqual(list(o["etao"]), [*terms.ETAO_PARTS, *(f"{p}_rao" for p in terms.ETAO_PARTS)])
         self.assertEqual(o["etao"]["owner"], 0.179995422)
         self.assertEqual(o["etao"]["validator_rao"], "410002288")
-        # 100 x 7200 x 1000 / 7,200,000 = 100 percent a day; 7, 28 and 365.25 days
-        self.assertEqual([o[k] for k in terms.YIELDS], [100.0, 700.0, 2800.0, 36525.0])
+        # 100 x 7200 x 1000 / 7,200,000 = 100 percent a day; 7, 28 and 365 days
+        self.assertEqual([o[k] for k in terms.YIELDS], [100.0, 700.0, 2800.0, 36500.0])
         # the group keeps its order, with the four yields after alpha_burned_pct (the Python program's place)
         self.assertEqual(tuple(o), terms.observed_order(legacy.OBSERVED_KEYS))
         at = list(o).index("alpha_burned_pct")
@@ -97,10 +97,10 @@ class Reader(unittest.TestCase):
     def test_each_yield_is_its_own_quotient_of_a_and_the_base(self):
         # a and S0 of three golden-2 rows (our step's values), where other float steps give another last
         # bit: a / S0 x 720000 on the first day, 7 x the day's float on the second week and 4-week, and
-        # 365.25 x the day's float on the third year
-        want = {(127823451, 180001972278590): (0.5112882017623686, 3.57901741233658, 14.31606964934632, 186.74801569370513),
-                (12254396, 206381622706411): (0.04275169951808853, 0.29926189662661973, 1.197047586506479, 15.615058248981835),
-                (84174550, 144870585401398): (0.4183435569896935, 2.9284048989278544, 11.713619595711418, 152.79998419048553)}
+        # 365 x the day's float on some year
+        want = {(127823451, 180001972278590): (0.5112882017623686, 3.57901741233658, 14.31606964934632, 186.62019364326454),
+                (12254396, 206381622706411): (0.04275169951808853, 0.29926189662661973, 1.197047586506479, 15.604370324102314),
+                (84174550, 144870585401398): (0.4183435569896935, 2.9284048989278544, 11.713619595711418, 152.69539830123813)}
         for (a, s0), values in want.items():
             self.assertEqual(tuple(terms.yields(a, s0).values()), values, (a, s0))
         self.assertNotEqual(0.29926189662661973, terms.yields(12254396, 206381622706411)["yield_per_day"] * 7)
@@ -171,27 +171,13 @@ class Reader(unittest.TestCase):
         self.assertEqual(why["etao"], doc["null_reasons"]["etao_rao"])
         self.assertEqual(why["tao_emission"], "the step's emission-terms file has no row for this subnet")  # sn3
 
-    def test_fill_gives_each_null_its_cause_per_row_and_the_rows_and_reasons_do_not_move(self):
-        # one reason a key names its first cause only;
-        # the causes argument tells the rows apart, and dtaostats.json (the rows, the reasons) stays the same
+    def test_the_reason_of_a_key_names_its_first_cause_only(self):
         doc = json.loads(json.dumps(GOOD))
-        doc["per_netuid"]["1"]["etao_rao"] = None
-        doc["null_reasons"] = {"etao_rao": "a null of the file's own"}
         doc["per_netuid"]["2"]["stake_base_rao"] = "0"
-        path = write(self.dir, doc)
-        plain, given, causes = rows(1, 2, 3), rows(1, 2, 3), {}
-        why = terms.fill(plain, path)
-        self.assertEqual(terms.fill(given, path, causes), why)
-        self.assertEqual(given, plain)
-        self.assertEqual(causes[1], {"etao": terms.CAUSE_OTHER})
-        self.assertEqual(causes[2], dict.fromkeys(terms.YIELDS, terms.CAUSE_S0))
-        self.assertEqual(set(causes[3].values()), {terms.CAUSE_NO_ROW})  # sn3: no row in the file
-        self.assertEqual(sorted(causes[3]), sorted(k for k, v in given[3]["observed"].items()
-                                                   if v is None and k in terms.KEYS))
-        self.assertTrue(set(terms.YIELDS) <= set(causes[3]))
-        # the reason names the first cause only: sn3's (no row); the S0 row sn2 is not in it
+        parts = rows(1, 2, 3)  # sn2: its S0 is 0; sn3: no row in the file
+        why = terms.fill(parts, write(self.dir, doc))
+        self.assertEqual([parts[n]["observed"]["yield_per_day"] is None for n in (1, 2, 3)], [False, True, True])
         self.assertEqual(why["yield_per_day"], "the step's emission-terms file has no row for this subnet")
-        self.assertEqual(sorted(causes), [1, 2, 3])
 
     def test_a_root_only_row_has_its_four_yields_at_0_and_a_null_flag_is_todays_row(self):
         today = rows(1, 2)
@@ -209,7 +195,7 @@ class Reader(unittest.TestCase):
         doc["per_netuid"]["2"][terms.ROOT_ONLY] = False
         parts = rows(1, 2)
         self.assertEqual(terms.fill(parts, write(self.dir, doc)), {})
-        self.assertEqual([parts[1]["observed"][k] for k in terms.YIELDS], [0.0] * 4)  # today 100, 700, 2800, 36525
+        self.assertEqual([parts[1]["observed"][k] for k in terms.YIELDS], [0.0] * 4)  # today 100, 700, 2800, 36500
         want = json.loads(json.dumps(today[1]))
         want["observed"].update(dict.fromkeys(terms.YIELDS, 0.0))
         self.assertEqual(json.dumps(parts[1]), json.dumps(want))  # every other key as today, in its place

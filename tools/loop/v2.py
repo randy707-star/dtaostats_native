@@ -20,18 +20,16 @@ A row:
   s0, s1        {d1, w1, w4: {est_yield_pct, price_drop_pct, alpha_yield_pct}}: s0 = the forecast's
                 miners_hold, s1 = miners_sell; d1 / w1 / w4 = the horizons 7200 / 50400 / 201600, as there.
                 price_drop_pct and alpha_yield_pct are the dtaostats.json cells; est_yield_pct =
-                document.forecast_yield with the row's observed yield of that horizon (yield_per_day,
-                yield_per_week, yield_per_4week = 100 x y(h)), so at w4 it is dtaostats.json's
-                net_yield_pct (s0) and est_yield_pct (s1) cell
+                document.forecast_yield of the two, so at w4 it is dtaostats.json's net_yield_pct (s0)
+                and est_yield_pct (s1) cell
   flags         the O-rule flags of the row, sorted; [] when none
 NO-NULL RULE: no null anywhere and every number finite. A null of dtaostats.json gets the value of the
 O-rule that covers it, and the rule's flag on the row:
   O2 no_price       a cell's price_drop_pct null because the start price is not above 0 (the
                     simulation's reason, src/sim.rs readout): price_drop_pct 0, est = the alpha part only
-  O4 no_stake_base  a cell's alpha_yield_pct null because the outstanding alpha base S0 is not positive
-                    (the simulation's reason): alpha_yield_pct 0; a row's observed yield null because the
-                    staked alpha base S0 is not above 0 (terms.fill's cause for that row): that yield 0,
-                    est = the price part only
+  O4 no_stake_base  a cell's alpha_yield_pct null because the staked alpha base is not positive, at the
+                    start block or at a payout (the simulation's reason): alpha_yield_pct 0, est = the
+                    price part only
   O8 not_emitting   a row the forecast has no result for (outside its emit set at the base block:
                     document.sim_groups' reason on every cell), and a netuid of meta.not_started (no row
                     in dtaostats.json): every cell, est and price impact 0; the not-started row's site
@@ -41,11 +39,6 @@ OMIT: a subnet whose numbers have no defined value is left out of
   dissolving        a cell's price_drop_pct null with a start price above 0 in the simulation's reason:
                     the subnet has no pool price at that horizon
   vanished          the same with no start price (NaN): the subnet left the price table
-  no_terms_row      a row's observed yield null because the step's emission-terms file has no row for
-                    it (terms.fill's cause for that row)
-terms.fill's cause of each null on each row comes from the loop (write's causes); dtaostats.json keeps one
-reason a key, so a document read back (no causes) can name an S0 row only through that reason's text, and
-a yield null with any other cause refuses the file.
 Any other null, a value that is not a finite number, a key that does not match, or a w4 est that is not
 dtaostats.json's own value: the file is REFUSED for this block (Refused), the previous v2 file stays.
 Not written either, the previous file stays, with an INFO line (a state of the run, not a fault of the
@@ -61,28 +54,25 @@ import os
 import re
 
 import document
-import terms
 
 LATEST = "dtaostats-v2.json"
 SCHEMA = "dtaostats-v2"
 # The site's keys of a row, as SPEC-B FILE 1 orders them: legacy.LEGACY_KEYS less yield_4wpct.
 SITE_KEYS = ("price", "trading_price", "tao_in", "alpha_in", "alpha_out", "alpha_held", "alpha_burned", "root_prop",
              "burnpct", "low_price", "alpha_ratio", "tao_locked", "liq_price")
-# (name, blocks, the row's observed yield of that horizon = 100 x y(h))
-HORIZONS = (("d1", 7200, "yield_per_day"), ("w1", 50400, "yield_per_week"), ("w4", 201600, "yield_per_4week"))
+HORIZONS = (("d1", 7200), ("w1", 50400), ("w4", 201600))  # (name, blocks)
 # (name, the forecast's name in dtaostats.json)
 SCENARIOS = (("s0", "miners_hold"), ("s1", "miners_sell"))
 CELL_KEYS = ("est_yield_pct", "price_drop_pct", "alpha_yield_pct")
 KEY = re.compile(r"[a-z][a-z0-9_]*\Z")
 SUBNET_KEY = re.compile(r"sn(0|[1-9][0-9]*)\Z")
 NO_PRICE, NO_STAKE_BASE, NOT_EMITTING = "no_price", "no_stake_base", "not_emitting"
-DISSOLVING, VANISHED, NO_TERMS_ROW = "dissolving", "vanished", terms.CAUSE_NO_ROW  # the omitted reason words
+DISSOLVING, VANISHED = "dissolving", "vanished"  # the omitted reason words
 # The texts of the nulls the O-rules cover, as their writers word them:
 NO_RESULT = "the simulation from block {block} has no result for this subnet"  # document.sim_groups
-SIM_NO_S0 = "alpha_yield_pct: the outstanding alpha base at the start block is not positive"  # src/sim.rs readout
+SIM_NO_BASE = ("alpha_yield_pct: the outstanding alpha base at the start block is not positive",
+               "alpha_yield_pct: the outstanding alpha base at a payout is not positive")  # src/sim.rs readout
 SIM_NO_PRICE = re.compile(r"price_drop_pct: no positive pool price at the start block \(price ([^)]*)\)")  # same
-TERMS_NO_S0 = "the staked alpha base S0 is not above 0 on these rows: "  # terms.fill
-TERMS_NO_S0_ROW = re.compile(r"(?:^|; )sn([0-9]+) S0 ")
 NO_FORECAST = ("no forecast is carried (no meta.forecast: SIM_CMD is not the forecast, no forecast run has finished "
                "yet, or the carried one is stale)")
 NOT_REACHED = ("the carried forecast has not reached every horizon yet (a checkpoint before its first complete "
@@ -121,7 +111,7 @@ def _float(text):
 
 
 def _zero_groups():
-    return {s: {h: dict.fromkeys(CELL_KEYS, 0.0) for h, _, _ in HORIZONS} for s, _ in SCENARIOS}
+    return {s: {h: dict.fromkeys(CELL_KEYS, 0.0) for h, _ in HORIZONS} for s, _ in SCENARIOS}
 
 
 def _not_emitting_row(netuid, site=None):
@@ -138,7 +128,7 @@ def _no_result(sim, missing):
         cells = sim.get(name)
         if not isinstance(cells, dict):
             return False
-        for h, _, _ in HORIZONS:
+        for h, _ in HORIZONS:
             c = cells.get(h)
             if not (isinstance(c, dict) and c.get("reason") == missing
                     and c.get("alpha_yield_pct") is None and c.get("price_drop_pct") is None):
@@ -146,22 +136,14 @@ def _no_result(sim, missing):
     return True
 
 
-def _s0_rows(why):
-    """The netuids terms.fill names in its "S0 is not above 0" reason; empty for any other reason."""
-    if not isinstance(why, str) or not why.startswith(TERMS_NO_S0):
-        return set()
-    return {int(n) for n in TERMS_NO_S0_ROW.findall(why[len(TERMS_NO_S0):])}
-
-
-def _cell(where, cell, name, observed_y, y_cause, last, flags):
-    """One v2 cell from a dtaostats.json cell and the row's observed yield of its horizon. y_cause: terms.fill's
-    cause of that yield's null on this row (None when not known)."""
+def _cell(where, cell, name, last, flags):
+    """One v2 cell from a dtaostats.json cell; last: whether it is the 4-week cell, whose est that file has too."""
     if not isinstance(cell, dict):
         raise Refused(f"{where}: dtaostats.json has no such cell")
     reason = cell.get("reason") if isinstance(cell.get("reason"), str) else ""
     if reason == document.NOT_REACHED:
         raise Refused(NOT_REACHED, quiet=True)
-    ay, pd, y = cell.get("alpha_yield_pct"), cell.get("price_drop_pct"), observed_y
+    ay, pd = cell.get("alpha_yield_pct"), cell.get("price_drop_pct")
     filled = False
     if pd is None:
         m = SIM_NO_PRICE.search(reason)
@@ -175,22 +157,14 @@ def _cell(where, cell, name, observed_y, y_cause, last, flags):
         pd, filled = 0.0, True
         flags.add(NO_PRICE)
     if ay is None:
-        if SIM_NO_S0 not in reason:
+        if not any(text in reason for text in SIM_NO_BASE):
             raise Refused(f"{where}: alpha_yield_pct is null and no O-rule covers it ({reason or 'no reason'})")
-        ay = 0.0
+        ay, filled = 0.0, True
         flags.add(NO_STAKE_BASE)
-    if y is None:
-        if y_cause == terms.CAUSE_NO_ROW:
-            raise Omitted(NO_TERMS_ROW)
-        if y_cause != terms.CAUSE_S0:
-            raise Refused(f"{where}: the row's observed yield is null and no O-rule covers it"
-                          + (f" (terms.fill's cause: {y_cause})" if y_cause else ""))
-        y, filled = 0.0, True
-        flags.add(NO_STAKE_BASE)
-    for key, x in (("price_drop_pct", pd), ("alpha_yield_pct", ay), ("observed yield", y)):
+    for key, x in (("price_drop_pct", pd), ("alpha_yield_pct", ay)):
         if not _number(x):
             raise Refused(f"{where}: {key} is not a finite number ({x!r})")
-    est = document.forecast_yield({"price_drop_pct": pd}, "est_yield_pct", y)["est_yield_pct"]
+    est = document.forecast_yield({"price_drop_pct": pd, "alpha_yield_pct": ay}, "est_yield_pct")["est_yield_pct"]
     if last:  # G2 in the writer: the w4 est is dtaostats.json's own cell when no O-rule filled an input
         key = document.FORECAST_YIELD[name]
         v1 = cell.get(key)
@@ -199,7 +173,7 @@ def _cell(where, cell, name, observed_y, y_cause, last, flags):
     return {"est_yield_pct": est, "price_drop_pct": pd, "alpha_yield_pct": ay}
 
 
-def _row(n, row, missing, observed_reasons, causes):
+def _row(n, row, missing):
     name = f"sn{n}"
     sim = row.get("sim")
     if not isinstance(sim, dict):
@@ -211,9 +185,6 @@ def _row(n, row, missing, observed_reasons, causes):
         site[k] = row[k]
     if _no_result(sim, missing):
         return _not_emitting_row(n, site)
-    observed = row.get("observed")
-    if not isinstance(observed, dict):
-        raise Refused(f"{name} has no observed group")
     flags = set()
     out = {"netuid": n, **site}
     groups = {}
@@ -222,13 +193,8 @@ def _row(n, row, missing, observed_reasons, causes):
         if not isinstance(cells, dict):
             raise Refused(f"{name} has no forecast group {fname}")
         groups[s] = {}
-        for h, blocks, ykey in HORIZONS:
-            if causes is None:  # a document read back: only the S0 reason's text names its rows
-                y_cause = terms.CAUSE_S0 if n in _s0_rows(observed_reasons.get(ykey)) else None
-            else:
-                y_cause = (causes.get(n) or {}).get(ykey)
-            groups[s][h] = _cell(f"{name}.{s}.{h}", cells.get(h), fname, observed.get(ykey), y_cause,
-                                 blocks == HORIZONS[-1][1], flags)
+        for h, _ in HORIZONS:
+            groups[s][h] = _cell(f"{name}.{s}.{h}", cells.get(h), fname, h == HORIZONS[-1][0], flags)
     w4 = groups["s1"]["w4"]
     out.update(est_yield_w4_pct=w4["est_yield_pct"], yield_4wpct=w4["est_yield_pct"],
                price_impact_w4_pct=w4["price_drop_pct"], s0=groups["s0"], s1=groups["s1"], flags=sorted(flags))
@@ -254,11 +220,9 @@ def check(obj, path="", subnets=False):
         raise Refused(f"{path} is not finite ({obj!r})")
 
 
-def build(doc, causes=None):
+def build(doc):
     """The v2 file as an ordered dict, from a document built by document.build_doc (or a dtaostats.json read
-    back); Refused with the reason when it is not written for this block. causes: terms.fill's
-    {netuid: {key: cause}} of the same block (the loop's), or None for a document read back. doc is not
-    changed."""
+    back); Refused with the reason when it is not written for this block. doc is not changed."""
     meta = doc.get("meta")
     if not isinstance(meta, dict):
         raise Refused("the document has no meta")
@@ -266,18 +230,17 @@ def build(doc, causes=None):
     if not isinstance(fc, dict):
         raise Refused(NO_FORECAST, quiet=True)
     hs = meta.get("horizons")
-    if hs != [blocks for _, blocks, _ in HORIZONS]:
+    if hs != [blocks for _, blocks in HORIZONS]:
         raise Refused(f"HORIZONS is {hs!r}: the v2 shape names d1, w1 and w4 = 7200, 50400 and 201600 only",
                       quiet=True)
     if fc.get("scenarios") != [name for _, name in SCENARIOS]:
         raise Refused(f"the forecast's scenarios are {fc.get('scenarios')!r}, not miners_hold and miners_sell")
     missing = NO_RESULT.format(block=meta.get("sim_block"))
-    observed_reasons = (meta.get("native_null_reasons") or {}).get("observed") or {}
     rows, omitted = {}, {}
     for k, row in doc.items():
         if SUBNET_KEY.match(k) and isinstance(row, dict):
             try:
-                rows[int(k[2:])] = _row(int(k[2:]), row, missing, observed_reasons, causes)
+                rows[int(k[2:])] = _row(int(k[2:]), row, missing)
             except Omitted as e:
                 omitted[int(k[2:])] = e.word
     not_started = meta.get("not_started")
@@ -301,15 +264,15 @@ def render(v2):
     return document.render(v2)
 
 
-def write(out_dir, doc, log, causes=None):
-    """Build, check and write <out_dir>/dtaostats-v2.json from doc (atomic replace); causes as build's.
+def write(out_dir, doc, log):
+    """Build, check and write <out_dir>/dtaostats-v2.json from doc (atomic replace).
     Never raises: a refusal or a failure logs one line (WARN; INFO for a quiet refusal), again only when the
     reason changes (DEBUG in between), keeps the previous file and returns False. After a logged refusal, the
     next file written logs one INFO line. True when written."""
     key = os.path.abspath(out_dir)
     block = doc.get("block") if isinstance(doc, dict) else None
     try:
-        data = render(build(doc, causes))
+        data = render(build(doc))
         document.replace_file(os.path.join(out_dir, LATEST), data)
     except Exception as e:  # noqa: BLE001  (a bug here must not stop the loop: dtaostats.json is written)
         quiet = isinstance(e, Refused) and e.quiet

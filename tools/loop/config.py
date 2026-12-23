@@ -81,8 +81,9 @@ empty value.)
                        sends a post past it: when the next reads would pass it, it stops before
                        sending them. Default 0 = no limit.
   ALPHA_OUT, ALPHA_HELD, ALPHA_BURNED, ROOT_PROP, BURN_PCT, YIELD_BASE
-                       six of the Python program's eight modelling choices, with its names, values and
-                       defaults (CHOICES below). The first five pick how the legacy keys alpha_out,
+                       six of the Python program's eight modelling choices, with its names and values
+                       (CHOICES below) and its defaults, but for BURN_PCT, which counts the subnet's
+                       own miner share. The first five pick how the legacy keys alpha_out,
                        alpha_held, alpha_burned, root_prop and burnpct are counted, and every key made
                        from them (legacy.py), five observed keys included: alpha_held_rao, eq_price,
                        low_ratio_pct, liq_ratio_pct and alpha_burned_pct, as in the Python program.
@@ -165,15 +166,16 @@ FORECAST_PARALLEL = ("auto", "on", "off")
 # ROOT_SELL_RULE values: forecast.py --root-sell and simulate --root-sell take the same two (forecast.ROOT_SELL).
 ROOT_SELL_RULE = ("all", "chain-flag")
 # The modelling choices, as the Python program defines them (its dtaostats/choices.py OPTIONS), less its two
-# selling choices (REMOVED_SELL): setting -> (allowed values, default), in its order. "site" is today's site
-# definition; the other value is the chain's own number. ALPHA_OUT defaults to the chain's: the site's patch
-# counts the chain's own correction twice.
+# selling choices (REMOVED_SELL): setting -> (allowed values, default), in its order. "site" is the site's
+# definition as that program took it over; the other value is the chain's own number. Two default to the
+# chain's, as the site itself counts them today: ALPHA_OUT (the old patch counts the chain's own correction
+# twice) and BURN_PCT (the old one gives every subnet the same miner share).
 CHOICES = {
     "ALPHA_OUT": (("chain", "site"), "chain"),
     "ALPHA_HELD": (("site", "unburned"), "site"),
     "ALPHA_BURNED": (("site", "counter"), "site"),
     "ROOT_PROP": (("site", "stored"), "site"),
-    "BURN_PCT": (("site", "slot"), "site"),
+    "BURN_PCT": (("slot", "site"), "slot"),
     "YIELD_BASE": (("site", "stake"), "site"),
 }
 DEFAULT_CHOICES = tuple((name, default) for name, (_, default) in CHOICES.items())
