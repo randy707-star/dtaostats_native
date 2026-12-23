@@ -459,3 +459,38 @@ pub fn excluded_counts(netuids: &[u16]) -> Map<String, Value> {
     }
     m
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frame_support::storage::StoragePrefixedMap as _;
+    use sp_core::hashing::twox_128;
+
+    /// The loop builds the keys of these items from their names (tools/loop/seeder.py, gamma.py, document.py), and
+    /// reads one that the node does not hold as off or empty. So a release that drops or renames one of them must
+    /// not go through: here it does not compile, or this fails.
+    #[test]
+    fn the_items_that_the_loop_names_itself_are_items_of_the_runtime() {
+        use pallet_subtensor as st;
+        let python = [include_str!("../tools/loop/seeder.py"), include_str!("../tools/loop/gamma.py"), include_str!("../tools/loop/document.py")].concat();
+        for (pallet, item, key) in [
+            ("Lending", "IsShortingEnabled", pallet_lending::IsShortingEnabled::<Runtime>::hashed_key().to_vec()),
+            ("Lending", "IsLongingEnabled", pallet_lending::IsLongingEnabled::<Runtime>::hashed_key().to_vec()),
+            ("Lending", "IsBuyLongingEnabled", pallet_lending::IsBuyLongingEnabled::<Runtime>::hashed_key().to_vec()),
+            ("Lending", "TotalPositions", pallet_lending::TotalPositions::<Runtime>::hashed_key().to_vec()),
+            ("SubtensorModule", "NetworksAdded", st::NetworksAdded::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "AlphaDividendsPerSubnet", st::AlphaDividendsPerSubnet::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "RootAlphaDividendsPerSubnet", st::RootAlphaDividendsPerSubnet::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "TaoInRefundDeploymentBlock", st::TaoInRefundDeploymentBlock::<Runtime>::hashed_key().to_vec()),
+            ("SubtensorModule", "SubnetGammaEmission", st::SubnetGammaEmission::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "SubnetOwner", st::SubnetOwner::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "SubnetOwnerHotkey", st::SubnetOwnerHotkey::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "Owner", st::Owner::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "GammaDeposits", st::GammaDeposits::<Runtime>::final_prefix().to_vec()),
+            ("SubtensorModule", "ColdkeyGammaHotkeys", st::ColdkeyGammaHotkeys::<Runtime>::final_prefix().to_vec()),
+        ] {
+            assert_eq!(key, [twox_128(pallet.as_bytes()), twox_128(item.as_bytes())].concat(), "{pallet}.{item}");
+            assert!(python.contains(&format!("\"{item}\"")), "the loop does not name {item}");
+        }
+    }
+}

@@ -1950,13 +1950,6 @@ impl Run<'_> {
                 let terminal: sp_runtime::DispatchError = pallet_subtensor_swap::Error::<Runtime>::ReservesTooLow.into();
                 match root_sell(dn, lot64) {
                     Ok(tao) => {
-                        use sp_runtime::Saturating as _;
-                        use subtensor_runtime_common::TaoBalance;
-                        let t = TaoBalance::from(tao);
-                        pallet_subtensor::SubnetRootSellTao::<Runtime>::mutate(dn, |v| *v = (*v).saturating_add(t));
-                        pallet_subtensor::SubnetTAO::<Runtime>::mutate(NetUid::ROOT, |v| *v = (*v).saturating_add(t));
-                        pallet_subtensor::SubnetAlphaOut::<Runtime>::mutate(NetUid::ROOT, |v| *v = AlphaBalance::from(alpha_u64(*v).saturating_add(tao)));
-                        pallet_subtensor::TotalStake::<Runtime>::mutate(|v| *v = (*v).saturating_add(t));
                         *self.sold_r.entry(d).or_default() += lot;
                         self.corr.root_sold += 1;
                         self.corr.root_sold_rao += lot;
@@ -2292,10 +2285,13 @@ pub fn cmd_simulate(argv: &[String]) {
 /// call: swap_alpha_for_tao fee-free at the swap's minimum price, in chunks of at most the alpha
 /// reserve x 1000 on a dynamic subnet, then the TAO from the subnet account to the root subnet
 /// account, the protocol outflow and the credited flow's outflow (flow_sell, which is flow_out: it
-/// also retires as much recent buying). All or nothing: a failure rolls every chunk back. Returns
-/// the TAO received.
+/// also retires as much recent buying). Then the claim's own booking (execute_basket_redemption and
+/// credit_root_reserves): SubnetRootSellTao, and root's SubnetTAO, SubnetAlphaOut and TotalStake.
+/// All or nothing: a failure rolls every chunk back. Returns the TAO received. A test holds it
+/// against the chain's own claim (our_root_sale_leaves_what_the_chains_own_claim_leaves).
 fn root_sell(dn: NetUid, alpha: u64) -> Result<u64, sp_runtime::DispatchError> {
     use frame_support::storage::{TransactionOutcome, with_transaction};
+    use sp_runtime::Saturating as _;
     use subtensor_runtime_common::TaoBalance;
     with_transaction(|| {
         let r = (|| -> Result<u64, sp_runtime::DispatchError> {
@@ -2307,6 +2303,10 @@ fn root_sell(dn: NetUid, alpha: u64) -> Result<u64, sp_runtime::DispatchError> {
             SubtensorModule::transfer_tao_from_subnet(dn, &root_account, total.into())?;
             SubtensorModule::record_protocol_outflow(dn, TaoBalance::from(total));
             SubtensorModule::flow_out(dn, TaoBalance::from(total));
+            pallet_subtensor::SubnetRootSellTao::<Runtime>::mutate(dn, |v| *v = (*v).saturating_add(total.into()));
+            pallet_subtensor::SubnetTAO::<Runtime>::mutate(NetUid::ROOT, |v| *v = (*v).saturating_add(total.into()));
+            pallet_subtensor::SubnetAlphaOut::<Runtime>::mutate(NetUid::ROOT, |v| *v = AlphaBalance::from(alpha_u64(*v).saturating_add(total)));
+            pallet_subtensor::TotalStake::<Runtime>::mutate(|v| *v = (*v).saturating_add(total.into()));
             Ok(total)
         })();
         match r {
@@ -2762,8 +2762,8 @@ mod tests {
     /// The read-out: start prices at B only (not B+1), each horizon's price at exactly B+h, and
     /// drains in (B, B+h].
     /// The root sale alone, on the recorded golden-2 state: it moves the pool by exactly the alpha
-    /// sold, the TAO it returns leaves the subnet account for the root subnet account and the total
-    /// stake, and the price falls. A sale the runtime refuses changes nothing (all chunks roll back).
+    /// sold, the TAO it returns goes from the subnet's account and reserve to root's, so the total
+    /// stake stays, and the price falls. A sale the runtime refuses changes nothing (all chunks roll back).
     #[test]
     fn root_sell_moves_only_the_sale() {
         use pallet_subtensor::{SubnetAlphaIn, SubnetAlphaOut, SubnetMechanism, SubnetTAO, TotalStake};
@@ -2791,14 +2791,76 @@ mod tests {
             assert_eq!(alpha_u64(SubnetAlphaIn::<Runtime>::get(d)), ain + x);
             assert_eq!(alpha_u64(SubnetAlphaOut::<Runtime>::get(d)), aout - x);
             assert_eq!(u64::from(SubnetTAO::<Runtime>::get(d)), tao_d - tao);
-            assert_eq!(u64::from(TotalStake::<Runtime>::get()), stake - tao);
+            assert_eq!(u64::from(TotalStake::<Runtime>::get()), stake);
             assert_eq!((free(d), free(NetUid::ROOT)), (free_d - tao, free_root + tao));
-            assert_eq!(u64::from(SubnetTAO::<Runtime>::get(NetUid::ROOT)), tao_root, "root reserves are the caller's credit");
+            assert_eq!(u64::from(SubnetTAO::<Runtime>::get(NetUid::ROOT)), tao_root + tao);
             assert!(node_subtensor_runtime::Swap::current_price(d).to_num::<f64>() < p0);
             let before = sp_io::storage::root(sp_core::storage::StateVersion::V1);
             assert!(root_sell(NetUid::from(60_000u16), x).is_err());
             assert_eq!(sp_io::storage::root(sp_core::storage::StateVersion::V1), before);
         });
+    }
+
+    /// Our root sale against a claim by the chain's own code, each from the same recorded block. A staker
+    /// owns every share of a validator's fund, which holds alpha of one subnet, and claims it. The same TAO
+    /// comes out, and every item that the recorded state holds has the same value afterwards, but for the
+    /// staker's own new root stake (TotalAlphaStaked, which a forecast reads at its start block only). So a
+    /// release that changes what a claim does to a pool, a reserve or a flow fails here.
+    #[test]
+    fn our_root_sale_leaves_what_the_chains_own_claim_leaves() {
+        use frame_support::storage::{StoragePrefixedMap as _, TransactionOutcome, with_transaction};
+        use pallet_subtensor::{BasketClaimed, BasketShares, SubnetAlphaIn, SubnetMechanism, SubnetRootSellTao, TotalAlphaStaked};
+        let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden602a/seed-9781144.json"));
+        let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden602a seed");
+        let mut items: BTreeSet<Vec<u8>> = storage.top.keys().map(|k| k[..k.len().min(32)].to_vec()).collect();
+        assert!(items.remove(&TotalAlphaStaked::<Runtime>::final_prefix()[..]));
+        // The TAO that `sale` gets on subnet n and every recorded item after it. Then the state is as before.
+        let after = |n: NetUid, sale: &dyn Fn() -> u64| {
+            with_transaction(|| {
+                let sold = u64::from(SubnetRootSellTao::<Runtime>::get(n));
+                let tao = sale();
+                assert_eq!(u64::from(SubnetRootSellTao::<Runtime>::get(n)), sold + tao);
+                let (mut kv, mut k) = (BTreeMap::new(), Vec::new());
+                while let Some(next) = sp_io::storage::next_key(&k) {
+                    let value = sp_io::storage::get(&next).unwrap_or_default().to_vec();
+                    // A stored 0 reads the same as no value.
+                    if items.contains(&next[..next.len().min(32)]) && value.iter().any(|b| *b != 0) {
+                        kv.insert(next.clone(), value);
+                    }
+                    k = next;
+                }
+                TransactionOutcome::Rollback(Ok::<_, sp_runtime::DispatchError>((tao, kv)))
+            })
+            .expect("a rolled back sale")
+        };
+        let (hot, cold, shares) = (account(1), account(2), 1_000_000_000_000u64);
+        let mut compared = 0;
+        sp_io::TestExternalities::new(storage).execute_with(|| {
+            let fund = SubtensorModule::get_beta_escrow_account_id();
+            for n in seed.netuids.iter().skip(1).step_by(5).copied().map(NetUid::from) {
+                let pool = alpha_u64(SubnetAlphaIn::<Runtime>::get(n));
+                if SubnetMechanism::<Runtime>::get(n) != 1 || pool < 10_000_000_000 {
+                    continue;
+                }
+                for alpha in [1_000_000_000, pool / 10] {
+                    let (tao, chain) = after(n, &|| {
+                        SubtensorModule::increase_stake_for_hotkey_and_coldkey_on_subnet(&hot, &fund, n, alpha.into());
+                        BasketShares::<Runtime>::insert(&hot, shares);
+                        BasketClaimed::<Runtime>::insert(&hot, &cold, -i128::from(shares));
+                        SubtensorModule::root_claim_for_hotkey(&hot, &cold, true).expect("the chain's claim").tao
+                    });
+                    let (got, ours) = after(n, &|| root_sell(n, alpha).expect("our sale"));
+                    assert!(got > 0);
+                    assert_eq!(got, tao, "the TAO for {alpha} rao of {n:?}");
+                    for key in ours.keys().chain(chain.keys()) {
+                        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+                        assert_eq!(ours.get(key), chain.get(key), "0x{hex} after {alpha} rao of {n:?}");
+                    }
+                    compared += 1;
+                }
+            }
+        });
+        assert!(compared >= 40, "only {compared} sales compared");
     }
 
     fn account(b: u8) -> sp_runtime::AccountId32 {

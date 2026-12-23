@@ -390,12 +390,6 @@ impl FastRun<'_> {
                 let terminal: sp_runtime::DispatchError = pallet_subtensor_swap::Error::<Runtime>::ReservesTooLow.into();
                 match root_sell(d, lot64) {
                     Ok(tao) => {
-                        use sp_runtime::Saturating as _;
-                        let t = TaoBalance::from(tao);
-                        pallet_subtensor::SubnetRootSellTao::<Runtime>::mutate(d, |v| *v = (*v).saturating_add(t));
-                        pallet_subtensor::SubnetTAO::<Runtime>::mutate(NetUid::ROOT, |v| *v = (*v).saturating_add(t));
-                        pallet_subtensor::SubnetAlphaOut::<Runtime>::mutate(NetUid::ROOT, |v| *v = AlphaBalance::from(alpha_u64(*v).saturating_add(tao)));
-                        pallet_subtensor::TotalStake::<Runtime>::mutate(|v| *v = (*v).saturating_add(t));
                         self.f.root_sold += 1;
                         self.f.root_sold_rao += lot;
                         self.f.root_sold_tao_rao += u128::from(tao);
