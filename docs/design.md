@@ -81,7 +81,7 @@ them, they are `sim.miners_hold.<h>.price_drop_pct` at `d1`, `w1` and `w4` (7,20
 blocks) and `sim.miners_hold.w4.net_yield_pct` = `(100 + y) x (1 - d / 100) - 100`, with `y` the row's
 observed four-week yield and `d` the four-week price drop; `sim.miners_sell.w4.est_yield_pct` is
 the same with `miners_sell`'s drop. Selling all the root alpha that is paid at every epoch is an upper
-bound on claims. The site's four-week alpha yield is 28 times its opening day rate. The native
+bound on claims. The site's four-week alpha yield is not simply 28 times its day's rate. The native
 four-week `alpha_yield_pct` is a new measure of alpha drained over simulated epochs. The original
 key `yield_4wpct` (the site's estimated four-week return) is filled from the forecast by one
 rule: `est_yield_pct` of `miners_sell` (the Python program's default pick); its two selling settings

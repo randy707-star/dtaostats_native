@@ -30,8 +30,9 @@ RUN touch src/main.rs && cargo build --release --locked --offline ${CARGO_JOBS:+
 # C library is not older than the one the binary was linked against.
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS runtime
 # The user that runs the loop: uid 1000, gid 1000, not root. It owns /data, the only place the loop
-# writes (./data on the host: chown 1000:1000 ./data). A base image may already hold a user or a group
-# with id 1000: that one is renamed dtaostats rather than added twice, so the build never fails on it.
+# writes (./data on the host: chmod a+rwx ./data when id -u is not 1000, or chown 1000:1000 ./data). A
+# base image may already hold a user or a group with id 1000: that one is renamed dtaostats rather than
+# added twice, so the build never fails on it.
 RUN set -eu; \
     g=$(getent group 1000 | cut -d: -f1); \
     if [ -z "$g" ]; then groupadd --gid 1000 dtaostats; elif [ "$g" != dtaostats ]; then groupmod -n dtaostats "$g"; fi; \

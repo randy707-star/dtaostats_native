@@ -82,8 +82,8 @@ the TAO a subnet gets each block: the site's file still cuts a subnet's share by
 chain stopped doing that with runtime 505) and does not cut it by recent buying (that rule came with
 runtime 509, switched off; the owners of the chain switched it on later, and it is at full strength
 today). This backend runs the chain's own code, and the chain stores what it paid, the third column
-(`SubnetTaoInEmission` plus `SubnetExcessTao`). The long version, with the test build that gives the
-site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-differ). At block 9,693,197
+(`SubnetTaoInEmission` plus `SubnetExcessTao`). The long version, with a test build that comes closer to
+the site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-differ). At block 9,693,197
 (10 December 2026) an earlier commit of this backend, under the rules of that day and with steps of
 360 blocks, gave SN58 -33.23.
 
@@ -93,7 +93,7 @@ site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-differ). 
 |---|---|
 | The next block against the chain, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them. One value, the root proportion of a subnet that paid out in that block, is shown and not counted. The running service repeats the check at every block: `meter=139/139` in the log, and in the status line. |
 | The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,778,360: price drop 0.006 points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
-| Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nothing happened to a subnet between two blocks (no payout, no trade), its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. |
+| Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nobody traded a subnet between two blocks, its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. None of the 139 had a payout between these blocks. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
 | Tests | 427 Python and shell tests with the network cut and 79 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 

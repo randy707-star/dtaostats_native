@@ -214,7 +214,7 @@ Compared with the file that dtaostats.io publishes, one block apart, on all 139 
 
 - **The plain chain values are the same:** prices, pool reserves, alpha held and burned, the moving
   price, the miner burn.
-- **The forecasts differ, and one input explains nearly all of it: how much TAO a subnet gets each
+- **The forecasts differ, and one input explains most of it: how much TAO a subnet gets each
   block.** The two files count that share by two versions of the chain's rule.
 
 | | This backend | The site's file (`emission_share`, `tao_emission`) |
@@ -249,9 +249,11 @@ pool holds 2,556 TAO; 0.001 TAO a block is 202 TAO in four weeks, 8 % of the poo
 The command `docker compose run --rm native --block 9778824` gives the three numbers of this backend: they are
 `yield_4wpct` of `sn58`, `sn64` and `sn4` in its `dtaostats.json`.
 
-With the site's sharing rule and its validators' take put into a test build, our engine gives the site's
-numbers: over all 139 subnets the median gap is 0.04 points on the 4-week price drop and 0.09 points on
-the 4-week estimate. The program as shipped follows the chain.
+With the site's sharing rule and its validators' take put into a test build, our engine comes closer to
+the site's file, but not all the way. At block 9,778,824, against the site's file one block later, the
+median distance over all 139 subnets falls from 0.90 to 0.40 points on the 4-week estimate and from 0.77
+to 0.17 points on the 4-week price drop (miners hold); 99 subnets are then within 1 point on the
+estimate, 73 before. The rest is not explained. The program as shipped follows the chain.
 
 Two smaller points:
 
@@ -270,7 +272,7 @@ formulas, and `yield_4wpct` comes from this program's own forecast. For the nati
 | Key | How to read the native value |
 |---|---|
 | `next` | Balances after the next block's start hook, including any epoch payout. A pending balance can shrink on a block that also accrues new emissions. |
-| `sim.<scenario>.<horizon>.alpha_yield_pct` | Validator alpha drained during the horizon, as a percentage of the opening staked alpha base. The site's four-week alpha yield is 28 times its opening day rate; the native four-week value follows the simulated epochs. |
+| `sim.<scenario>.<horizon>.alpha_yield_pct` | Validator alpha drained during the horizon, as a percentage of the opening staked alpha base. The native four-week value follows the simulated epochs. The site's is not simply 28 times its day's rate either: in its file of block 9,778,825 the two differ by more than 0.1 points on 49 of 139 subnets, by up to 9.9. |
 | `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain pays it at each drain, an upper bound on root sales; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
 | `drain_note` | Set on every subnet with Null epoch consensus: there, if no UID holds stake, the drain goes to miners. The note does not check the stake itself. This matters when a drained balance is read as validator yield. |
 
