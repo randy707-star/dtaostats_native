@@ -3,8 +3,8 @@
 This backend follows your own subtensor node and writes one JSON file for every finalized block: the
 chain's numbers for every started subnet, the next block, and a forecast 1 day, 1 week and 4 weeks
 ahead in two selling scenarios: in `miners_hold` only root sells its alpha, in `miners_sell` root and
-all miners sell. One forecast of all 139 subnets, both scenarios, 4 weeks ahead, takes 11.0 s on 2
-cores (21.3 s on one), so the forecast in a block's file is 1 or 2 blocks old on 2 cores, 2 or 3 on one.
+all miners sell. One forecast of all 139 subnets, both scenarios, 4 weeks ahead, takes 11.2 s on 2
+cores (21.9 s on one), so the forecast in a block's file is 1 or 2 blocks old on 2 cores, mostly 2 or 3 on one.
 
 **Chain rules: runtime 602**, checked live against the main network on 22 December 2026. The binary
 links subtensor's own runtime crates of that release and calls their code.
@@ -34,9 +34,9 @@ files that are kept (480 KB each). `jq` is needed only for the example in step 3
    docker compose exec native status
    ```
    ```text
-   HEALTHY block 9778824, file 7 s old; forecast from block 9778822, 2 blocks old; rules of runtime 601; next-block check 139 of 139 subnets equal
+   HEALTHY block 9781490, file 5 s old; forecast from block 9781489, 1 block old; rules of runtime 602; next-block check 139 of 139 subnets equal
    ```
-   The first file takes about 15 to 20 s; until then the line is `UNHEALTHY /data/dtaostats.json is missing`.
+   The first file takes about 13 s on 2 cores, 23 s on one; until then the line is `UNHEALTHY /data/dtaostats.json is missing`.
    The files are in `./data`: `dtaostats.json` (the latest block, with the keys the official
    page reads), `dtaostats.csv`, `dtaostats-v2.json` (the short form, no null) and `blocks/` (the
    newest 7,200 block files). One subnet over the last ten blocks:
@@ -48,7 +48,7 @@ files that are kept (480 KB each). `jq` is needed only for the example in step 3
 |---|---|
 | First build | 11 minutes with 4 compile jobs, the base images already pulled, the download of the crates included |
 | Hosts the build downloads from | github.com (the git dependencies named in `Cargo.lock`), index.crates.io and static.crates.io (the crates), registry-1.docker.io and auth.docker.io (the two base images, each pinned by its digest): these are the names a build from a clean checkout asked the resolver for, with the base images already on the machine. A first pull from Docker Hub also asks for production.cloudfront.docker.com (seen at the pull of a small official image). After the build the service talks to your node only. |
-| First complete file | 12.5 s after `docker compose up -d` on 2 cores, 22.8 s on one core, the image already built |
+| First complete file | 12.6 s after `docker compose up -d` on 2 cores, 23.4 s on one core, the image already built |
 | Node use | 12 requests and 10.5 MB per block. A public node may refuse after about 200 requests in ten minutes: the service then writes one `ERROR` line and sends nothing more until you restart it. A node you run yourself has no such limit unless you set one. |
 
 ## One block with one command
@@ -59,41 +59,57 @@ docker compose run --rm native --block <N>
 
 Take N from the status line: a full node holds the state of the newest blocks only, an archive
 node of all. The command reads block N at its own hash, makes the forecast from it, writes
-`dtaostats.json`, `dtaostats-v2.json` and `dtaostats.csv` into `./data/block-<N>` and ends: 12.3 s
+`dtaostats.json`, `dtaostats-v2.json` and `dtaostats.csv` into `./data/block-<N>` and ends: 12.6 s
 in our run on 8 cores. The last line it prints names the file. A running service keeps its own
 files, so both can run side by side. A block made by the rules of another runtime is refused in one
 line that names both runtimes, and no file is written. More: [One block](docs/install.md#one-block).
 
 ## The 4-week estimate, next to the site's
 
-`docker compose run --rm native --block 9778824` gives these numbers (that block needs an archive
-node by now): `yield_4wpct` in the rows `sn58`, `sn64` and `sn4`. `yield_4wpct` is the yield of four
-weeks after the price change, in percent, when root and all miners sell. Beside them, the file that
-dtaostats.io published one block later.
+`yield_4wpct` is the yield of four weeks after the price change, in percent, when root and all miners
+sell. The file that dtaostats.io publishes has the same number, so the two can be laid side by side. The
+plain chain values are the same in both files. The estimates differ, because the site counts two things
+by rules of its own: how the TAO is shared between the subnets, and what validators keep of a root payout.
+The distance between the two in points, over all 139 subnets, as we ship this engine and with those two rules
+put into a test build:
 
-| | 4-week estimate, this backend | 4-week estimate, the site's file | TAO a block the chain paid the subnet | TAO a block in the site's file |
-|---|---|---|---|---|
-| SN58 | -30.24 | -18.91 | 0.004518 | 0.005536 |
-| SN64 | 4.12 | 4.70 | 0.035582 | 0.037849 |
-| SN4 | 4.34 | 4.75 | 0.031953 | 0.033935 |
+| This engine | Median | Largest | Subnets within 1 point |
+|---|---|---|---|
+| As we ship it: the chain's own rules | 0.92 | 26.32 (SN80) | 73 of 139 |
+| By the site's two rules | 0.038 | 7.21 (SN70) | 136 of 139 |
 
-The plain chain values are the same in both files. The forecasts differ mostly through one input,
-the TAO a subnet gets each block: the site's file still cuts a subnet's share by its miner burn (the
-chain stopped doing that with runtime 505) and does not cut it by recent buying (that rule came with
-runtime 509, switched off; the owners of the chain switched it on later, and it is at full strength
-today). This backend runs the chain's own code, and the chain stores what it paid, the third column
-(`SubnetTaoInEmission` plus `SubnetExcessTao`). The long version, with a test build that comes closer to
-the site's numbers: [Why our numbers differ](docs/files.md#why-our-numbers-differ). At block 9,693,197
-(10 December 2026) an earlier commit of this backend, under the rules of that day and with steps of
-360 blocks, gave SN58 -33.23.
+Block 9,781,490 in both files, 22 December 2026, runtime 602.
+
+The three subnets that stay outside 1 point by the site's rules are SN44, SN70 and SN118. Their owners had
+set a new split of the subnet's alpha (between the owner, the validators, the miners and the burn; on SN44 and
+SN118 also the parts that go to other subnets) 49 to 223 blocks before. This engine reads the split at the block
+itself; the site's file still had the old one. With nothing but the old split of these three put back, all 139
+subnets are within 0.21 points.
+
+Both rules were read out of the site's own numbers and tested on all 139 subnets.
+
+The sharing rule weighs most: it sets the TAO a subnet gets in each block. This backend runs the chain's
+own code for it. The chain stopped cutting a subnet's share by its miner burn with runtime 505; the site's
+file still cuts it. The chain cuts it for recent buying: that rule came with runtime 509, switched off,
+the owners of the chain switched it on later, and it is at full strength today; the site's file does not
+cut for it.
+
+**On a third point the site was right and we were wrong.** The version before this one divided a payout by
+alpha that is on no stake and gets nothing of it: the alpha held in long positions of the chain's lending. So
+its yields were too low where such positions are open, most of all on SN97: at block 9,781,490 it gave
+5.43 % over four weeks, where
+11.88 % is right and the site has 11.89 %. This version divides by the chain's own total of the alpha
+on stake.
+
+The rules, the full table and a check by hand: [Why our numbers differ](docs/files.md#why-our-numbers-differ).
 
 ## How we know it is right
 
 | Check | Result |
 |---|---|
-| The next block against the chain, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them. One value, the root proportion of a subnet that paid out in that block, is shown and not counted. The running service repeats the check at every block: `meter=139/139` in the log, and in the status line. |
-| The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,778,360: price drop 0.006 points at 1 day, 0.021 at 1 week, 0.099 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
-| Steady numbers | A forecast from each of 15 blocks in a row (9,778,809 to 9,778,823), default settings, all 139 subnets: where nobody traded a subnet between two blocks, its 4-week estimate moved by 0.00003 points in the median, by less than 0.001 in 9 of 10 cases and by 0.12 at most. The largest move of all, 0.20, followed a trade of 1 % of that subnet's pool. None of the 139 had a payout between these blocks. |
+| The next block against the chain, live | 119 of 119 steps over 120 finalized blocks in a row (9,778,640 to 9,778,759): all 13 counters bit-equal on all 139 subnets, 91 epoch payouts among them. One value, the root proportion of a subnet that paid out in that block, is shown and not counted. On runtime 602, and across the change to it, the service of this version took 389 blocks in a row (9,781,142 to 9,781,530) and left none out: 383 of the 388 comparisons were equal on all 139 subnets, and 137 subnets paid out in that time, 141 times in all. The other five have two causes, both named in [How we check it](docs/checks.md#how-we-check-it-against-the-chain). The running service repeats the check at every block: `meter=139/139` in the log, and in the status line. |
+| The fast engine against the exact engine | The largest gap on any of the 139 subnets at block 9,781,145, runtime 602: price drop 0.008 points at 1 day, 0.023 at 1 week, 0.138 at 4 weeks, against the exact engine itself. Tables: [Fast and exact](docs/forecast.md#fast-and-exact). |
+| Steady numbers | A forecast from each of 15 blocks in a row (9,781,476 to 9,781,490), default settings, all 139 subnets: where a subnet had no trade and no payout between two blocks, its 4-week estimate moved by 0.00001 points in the median, by less than 0.0002 in 9 of 10 cases and by 0.008 at most. With a trade in between it moved by 0.005 at most, and at the one payout in these blocks, of SN139, by 0.016. |
 | The official page | The page of 16 December 2026 with this backend's file behind it fills every column it shows. It hides one column, `tao_dereg_excess`: no chain rule defines that number, so the key is left out rather than written as a guess. The two `..._no_root_sell` values are not written either: root always sells in this forecast. The list: [The official page's keys](docs/files.md#the-official-pages-keys). |
 | Tests | 435 Python and shell tests with the network cut and 83 Rust tests, all pass. How to run them: [Tests](docs/checks.md#tests). |
 

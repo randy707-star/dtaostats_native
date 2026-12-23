@@ -607,6 +607,7 @@ impl FastRun<'_> {
 
 fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run: u32, sim_s: f64, shas: &[String; 3]) -> Value {
     let v = &node_subtensor_runtime::VERSION;
+    let (keep, why) = p.root_parts.meta(a.scenario);
     json!({
         "complete": complete,
         "run_checks_pending": [],
@@ -617,7 +618,8 @@ fn meta(a: &SimArgs, p: &Plan, f: &Fast, hs: &[u32], complete: bool, blocks_run:
         "sim_s": (sim_s * 1000.0).round() / 1000.0,
         "scenario": a.scenario.name(),
         "root_sell_rule": root_sell_rule(a),
-        "validators_keep_pct": a.scenario.root_sells().then(|| p.root_parts.kept_pct()),
+        "validators_keep_pct": keep,
+        "validators_keep_reason": why,
         "engine": "fast",
         "step_k": a.step,
         "step_plan": a.step_plan(),

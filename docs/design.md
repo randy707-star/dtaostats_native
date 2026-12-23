@@ -46,7 +46,10 @@ For consecutive blocks the loop processes, the live meter compares the predictio
 the values read at the end of H+1. There is no comparison for the first block processed, after a
 gap, or when H+1's parent hash is not H's. A subnet matches when its 12 counters and the global gate
 bar agree. The root proportion of a subnet whose epoch ran in H+1 is listed apart and not counted: it
-follows the payout per neuron, which the seed does not hold. The README gives the live result. A
+follows the payout per neuron, which the seed does not hold. It also follows what the chain recycles of waiting
+root dividends at the start of a block, and the seed does not hold those rows either: such a block, 4 of 388 in
+our longest row, counts as a mismatch ([How we check it](checks.md#how-we-check-it-against-the-chain)). The
+README gives the live result. A
 reading of the finalized child cannot recover an intermediate balance overwritten later in that
 block, so a later hook or transaction can make a correct prediction show as a mismatch, and the meter
 alone cannot tell which part of the block changed a counter.

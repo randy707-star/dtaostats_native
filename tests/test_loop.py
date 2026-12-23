@@ -2233,10 +2233,12 @@ class Health(unittest.TestCase):
             t = self.put(json.dumps({"block": 7, "meta": {"block": 7, "stale": False, "spec_version": 601, **more}}))
             self.assertEqual(health.check(self.out, now=t + 2),
                              (0, f"HEALTHY block 7, file 2 s old; {words}; rules of runtime 601"))
-        # what validators keep of root's payouts was not known: the line says what the forecast did instead
-        for keep, words in ((0, ", in which root sells its whole payout: no root payout is on record"), (10.44, ""), (None, "")):
-            fc = {} if keep is None else {"validators_keep_pct": keep}
-            t = self.put(json.dumps({"meta": {"block": 7, "sim_block": 6, "sim_age_blocks": 1, "forecast": fc}}))
+        # what validators keep of root's payouts was not known: the line says what the forecast did instead. A true
+        # 0 (no validator takes anything) is a number like any other, and a file from before the key says nothing
+        for fc, why, words in (({}, {document.KEEP_NOT_KNOWN: "x"}, ", in which root sells its whole payout: no root payout on record can be used"),
+                               ({"validators_keep_pct": 10.44}, {}, ""), ({"validators_keep_pct": 0}, {}, ""), ({}, {}, "")):
+            t = self.put(json.dumps({"meta": {"block": 7, "sim_block": 6, "sim_age_blocks": 1, "forecast": fc,
+                                              "native_null_reasons": {"meta": why}}}))
             self.assertEqual(health.check(self.out, now=t + 2),
                              (0, f"HEALTHY block 7, file 2 s old; forecast from block 6, 1 block old{words}"))
 
@@ -4197,11 +4199,13 @@ class Forecast(unittest.TestCase):
                          (B, 360, "fast", ["miners_hold", "miners_sell"], [360, 720]))
         # the published file names the rule the loop gave the forecast (the default, chain-flag)
         self.assertEqual(list(fc), ["run_id", "base_block", "step_k", "mode", "seconds", "scenarios", "horizons",
-                                    "root_sell_rule", "validators_keep_pct", "chain_settings"])
+                                    "root_sell_rule", "chain_settings"])
         self.assertEqual(fc["root_sell_rule"], "chain-flag")
-        # golden-2 holds no root payout: root sells its whole payout, and the file, one WARN line and the status say so
-        self.assertEqual(fc["validators_keep_pct"], 0)
-        self.assertEqual(len(h.capture.lines("WARN", f"ROOT_PAYOUTS_MISSING: the chain has no root payout on record at block {B} ")), 1)
+        # golden-2 holds no root payout, so what validators keep is not known: root sells its whole payout. The file
+        # leaves the key out and says why, never 0; one WARN line and the status say it too
+        self.assertIn("no root payout on record at the start block can be used",
+                      meta["native_null_reasons"]["meta"]["validators_keep_pct"])
+        self.assertEqual(len(h.capture.lines("WARN", f"ROOT_PAYOUTS_MISSING: no root payout on record at block {B} can be used ")), 1)
         self.assertIn("in which root sells its whole payout", health.check(h.out)[1])
         # the chain's switches at the start block, from the engine: in the file, and in one log line
         self.assertEqual(list(fc["chain_settings"]), list(simrunner.CHAIN_SETTINGS))
@@ -4538,7 +4542,8 @@ class ForecastSideBySide(unittest.TestCase):
             fc_schema = json.load(f)["$defs"]["meta"]["properties"]["forecast"]
         self.assertNotIn("validators_keep_pct", fc_schema["required"])
         for i, keep in enumerate((10.440195738172386, 0, 0.0)):
-            both = {f"FAKE_META_{s}": json.dumps({"validators_keep_pct": keep}) for s in ("root", "root_miner")}
+            both = {f"FAKE_META_{s}": json.dumps({"validators_keep_pct": keep, "validators_keep_reason": None})
+                    for s in ("root", "root_miner")}
             p, doc, _ = self.run_forecast("on", f"keep-{i}", lead=["--root-sell", "chain-flag"], **both)
             self.assertEqual((p.returncode, doc["meta"]["forecast"]["validators_keep_pct"]), (0, keep))
             for per in doc["subnets"].values():  # the stand-in's null cells have no reason: give one, as simulate does
@@ -4556,12 +4561,35 @@ class ForecastSideBySide(unittest.TestCase):
                 simrunner.parse_result(doc, [7200], 100, complete=True)
         del doc["meta"]["forecast"]["validators_keep_pct"]
         self.assertNotIn("validators_keep_pct", simrunner.parse_result(doc, [7200], 100, complete=True)["forecast"])
+        # not known: the reason comes instead of the number, never beside it and never as a 0. It goes to
+        # native_null_reasons, not into meta.forecast
+        why = "no root payout on record can be used"
+        both = {f"FAKE_META_{s}": json.dumps({"validators_keep_pct": None, "validators_keep_reason": why}) for s in ("root", "root_miner")}
+        p, unknown, _ = self.run_forecast("on", "keep-not-known", lead=["--root-sell", "chain-flag"], **both)
+        for per in unknown["subnets"].values():
+            for cells in per.values():
+                cells["7200"].setdefault("reason", "x")
+        self.assertNotIn("validators_keep_pct", unknown["meta"]["forecast"])
+        sim = simrunner.parse_result(unknown, [7200], 100, complete=True)
+        self.assertEqual(sim["forecast"]["validators_keep_reason"], why)
+        published = document.forecast_meta({**sim, "sim_s": 1.0}, [7200])
+        self.assertEqual([k for k in published if "validators" in k], [])
+        self.assertEqual(schema_check.errors(fc_schema, published, SCHEMA), [])
+        for bad in ({"validators_keep_reason": ""}, {"validators_keep_reason": 3}, {"validators_keep_pct": 0}):
+            meta = {**unknown["meta"], "forecast": {**unknown["meta"]["forecast"], **bad}}
+            with self.subTest(bad=bad), self.assertRaisesRegex(simrunner.BadResult, "validators_keep_reason is malformed"):
+                simrunner.parse_result({**unknown, "meta": meta}, [7200], 100, complete=True)
+        both = {f"FAKE_META_{s}": json.dumps({"validators_keep_pct": 10.0}) for s in ("root", "root_miner")}
         # the two runs start from one seed, so another value in one of them, or none, is a fault: no file
         for i, other in enumerate(({"validators_keep_pct": 9.0}, {})):
             both["FAKE_META_root_miner"] = json.dumps(other)
             p, doc, _ = self.run_forecast("off", f"keep-differs-{i}", **both)
             self.assertEqual((p.returncode, doc), (1, None))
             self.assertIn("its validators_keep_pct is not that of the other scenario", p.stderr)
+        both["FAKE_META_root_miner"] = json.dumps({"validators_keep_pct": 10.0, "validators_keep_reason": why})
+        p, doc, _ = self.run_forecast("off", "keep-reason-differs", **both)
+        self.assertEqual((p.returncode, doc), (1, None))
+        self.assertIn("its validators_keep_reason is not that of the other scenario", p.stderr)
 
     def test_a_forecast_with_no_root_payout_on_record_is_logged_once_and_so_is_its_end(self):
         capture = Capture()
@@ -4570,12 +4598,14 @@ class ForecastSideBySide(unittest.TestCase):
         log.setLevel(logging.DEBUG)
         self.addCleanup(log.removeHandler, capture)
         r = simrunner.SimRunner(config.load({"OUT_DIR": self.dir}), [], None, log)
-        for block, keep in ((1, 10.44), (2, 0), (3, 0.0), (4, None), (5, 10.5306), (6, 10.6), (7, 0)):
-            r._log_root_sells_all({"sim_block": block, "forecast": {} if keep is None else {"validators_keep_pct": keep}})
+        known, not_known = (lambda x: {"validators_keep_pct": x}), {"validators_keep_reason": "x"}
+        for block, fc in ((1, known(10.44)), (2, not_known), (3, not_known), (4, {}), (5, known(10.5306)), (6, known(0)), (7, not_known)):
+            r._log_root_sells_all({"sim_block": block, "forecast": fc})
         warned = capture.lines("WARN")
         self.assertEqual([w.split(" at block ")[1].split(" ")[0] for w in warned], ["2", "7"])
-        for words in ("RootAlphaDividendsPerSubnet", "root sell its whole payout", "meta.forecast.validators_keep_pct (0)",
-                      "within about 72 minutes", "docker compose up -d --build"):  # what, why, and what to do
+        for words in ("RootAlphaDividendsPerSubnet", "root sell its whole payout", "leaves meta.forecast.validators_keep_pct out",
+                      "Nothing to do while the chain pays root nothing", "within about 72 minutes after the chain pays root again",
+                      "docker compose up -d --build"):  # what, why, and what to do
             self.assertIn(words, warned[0])
         self.assertEqual(capture.lines("INFO"), ["root payouts are on record again at block 5: validators keep 10.53 % of "
                                                 "them as stake, and root sells the rest"])

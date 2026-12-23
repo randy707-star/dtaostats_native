@@ -23,6 +23,22 @@ Part of the [dtaostats native backend](../README.md).
   91 epochs of 90 subnets, and one of them, to block 9,778,680, moves the price gate's bar. The binary of
   this version gives the same bytes on all 119 as the one fixed before the recording. The 120 files are
   not in this repository; the meter below repeats the check on every block you run.
+- **389 blocks in a row, across the change to runtime 602.** Every finalized block from 9,781,142 to 9,781,530
+  was recorded at the head of the chain on 22 December 2026. The service of this version then ran over them with
+  the network cut. It wrote a file for each of the 389, also for 9,781,144, the block of the change. Of the 388
+  comparisons with the next block, 383 were equal on all 139 subnets. In the 388 blocks 137 of the 139 subnets paid
+  out, 141 times in all (SN19 and SN38 have longer tempos, 7,200 and 1,440 blocks, and paid out nothing in that
+  time). The other five comparisons:
+  - *9,781,267, one value of SN44.* Its owner set a new split of the subnet's alpha in that block. With that the
+    chain gave what was waiting in `PendingGammaEmission` to the old receivers, so it was 0 at the end of the
+    block. Nobody can know this one block before.
+  - *9,781,394, 9,781,404, 9,781,457 and 9,781,466, the root proportion only:* of SN134, of 49 subnets, of SN134
+    again, and of SN18 and SN108. In each block the chain takes the waiting root dividends of one validator
+    and puts them into the validator's basket. What cannot be kept there, for example because the validator
+    has no root stake left, it recycles instead, just before it computes the root proportion. The start state
+    does not hold these rows per validator, so our value was lower, by 0.0011 % at most. With the recycled alpha
+    taken off, all 53 values come out to the last digit. The `root_prop` in the file is not touched by this: it
+    is read from the chain.
 - **Every block the loop reads.** For consecutive blocks the loop processes, the meter compares the 13
   counters predicted at the earlier block with the values the finalized child holds, which can
   include later writes in that block. There is no comparison for the first block processed, after a
@@ -32,6 +48,15 @@ Part of the [dtaostats native backend](../README.md).
   `meta.native_meter.not_counted`, with our value and the chain's. So `meter=139/139` is the normal
   reading, with or without a payout in the block.
 
+- **The fast engine against the exact one.** The exact engine ran both scenarios block by block over the
+  whole four weeks from block 9,781,145, one block after the chain changed to runtime 602; the gaps are under
+  [Fast and exact](forecast.md#fast-and-exact). It ran with the program (its sha256 begins with
+  `29c5eedc543a`) that has all the rules of this version and the chain's code of 602. One thing has changed
+  since, and it moves no number of a forecast: this version also takes the one block in which the chain
+  changes its code. From the same block it gives the same first 720 blocks with the exact engine and the same
+  four weeks with the fast one, in both scenarios, to the last digit on all 139 subnets. So the exact runs
+  count for this version.
+
 The forecast (`sim`) is a model, not a measurement, and no backtest has checked it yet.
 [docs/design.md](design.md) says what it assumes, what "exact" covers and how restarts work.
 
@@ -39,17 +64,19 @@ The forecast (`sim`) is a model, not a measurement, and no backtest has checked 
 
 An earlier build of this program, at runtime 497, was compared with the Python program: both
 forecast four weeks from block 9,631,888 with nobody selling, each with its own code. The yields were
-bit-equal on 126 of 128 subnets at 1 day, 1 week and 4 weeks, and the price drops agreed on all 128
+bit-equal on 126 of 128 subnets at 1 day, 1 week and 4 weeks (by the rule both used then: all payouts over the
+alpha staked at the start block), and the price drops agreed on all 128
 within 0.0000000000001 percentage points. The two subnets that differed, 74 and 90, are the ones where the
 chain recycles the withheld miner share; this program recycles it as the chain does, the Python
-program burned it. The comparison has not been repeated on runtime 601: the chain's rules have
-changed since (the price gate, the discount for recent buying, the pool tax), so those figures say
-nothing about today's numbers.
+program burned it. The comparison has not been repeated since: the chain's rules have
+changed (the price gate, the discount for recent buying, the pool tax), and so has our yield, so those
+figures say nothing about today's numbers.
 
 ## Tests
 
 ```sh
 tests/run.sh [<binary>]
+cargo fetch --locked
 SKIP_WASM_BUILD=1 cargo test --release --locked
 ```
 
@@ -60,7 +87,9 @@ image's (`/app/bin/dtaostats-native-s3`) copied out, or one built on the host. W
 binary are skipped. The Rust tests run separately: 83 with `cargo test` (63 unit
 tests; in `tests/`, 4 for the fast engine, 10 refusals, 3 for the root scenarios, 1 for the basket
 scenario and 2 for the root sell flag off); they need the Rust toolchain of the pinned build image and the network for the
-crates. `SKIP_WASM_BUILD=1` skips the runtime's WebAssembly blob, which the binary does
+crates. `cargo fetch --locked` comes first, for a fresh machine: one test reads the package list of all
+platforms without the network, and a build fetches only the packages of its own platform.
+`SKIP_WASM_BUILD=1` skips the runtime's WebAssembly blob, which the binary does
 not use, as the Dockerfile and `tools/bump.sh` do. The version drill
 ([Update for new chain logic](upgrade.md#update-for-new-chain-logic)) runs against a prebuilt image.
 The stand-in never renews the TAO/USD price feed, so on it a forecast refuses to start once the

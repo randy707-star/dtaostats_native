@@ -80,7 +80,7 @@ image). Its steps, each printed as one `STEP <x> ok` line:
 
 - `tests/run.sh <binary>`: each golden pair's candidate bytes and its emission-terms and runtime-log
   pins (`tests/golden.sh`), and the terms suite's pins (`tests/test_terms.py`).
-- `SKIP_WASM_BUILD=1 cargo test --release --locked`: the fast engine at step 1 within tolerance of
+- `cargo fetch --locked`, then `SKIP_WASM_BUILD=1 cargo test --release --locked`: the fast engine at step 1 within tolerance of
   the exact engine, both scenarios, 720 blocks from block 9,778,360, and its gate bar reads
   (`tests/simulate_fast.rs`); the scenario and refusal tests.
 - When the spec changed: record a new pair at a block of the new spec with
@@ -136,7 +136,8 @@ They stay as they are. A kept file in `data/blocks` holds the numbers of the pro
 series over many blocks can jump at the block of an update. `meta.version` tells the programs apart.
 
 The files of version `0.1.0` have `price` as the plain ratio of the two reserves, `burnpct` with one fixed
-miner share for every subnet (59 of the 139 set their own; on 18 of them the column was wrong, by up to
-0.17), yields that divide every payout by the alpha staked at the start block, and price drops in which
-root also sells the validators' share of its payouts. From `0.2.0` on they are as
+miner share for every subnet (at block 9,778,824, 59 of the 139 set their own; on 18 of them the column was
+wrong, by up to 0.17), yields that divide every payout by the alpha staked at the start block, a year of
+365.25 days in `observed.yield_per_year`, and price drops in which root also sells the validators' share of
+its payouts. From `0.2.0` on they are as
 [The files and their keys](files.md) says.

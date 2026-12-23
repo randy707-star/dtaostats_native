@@ -954,7 +954,7 @@
             },
             "validators_keep_pct": {
               "type": "number",
-              "description": "What validators keep of root's payouts, in percent of all subnets' last payouts together: it stays staked in the forecast, and root sells the rest. Each subnet uses the part of its own last payout. 0 = the chain had no root payout on record at base_block, so root sells its whole payout. Optional: absent when the carried forecast names none (a file from before this key)."
+              "description": "What validators keep of root's payouts, in percent of all subnets' last payouts together: it stays staked in the forecast, and root sells the rest. Each subnet uses the part of its own last payout. Left out when the chain had no root payout on record at base_block: it is then not known, root sells its whole payout, and meta.native_null_reasons.meta names the reason. A file from before this key has neither."
             },
             "chain_settings": {
               "type": "object",
@@ -1095,7 +1095,7 @@
     },
     "nullReasons": {
       "type": "object",
-      "description": "Why a key is left out for want of a value: meta keys, the keys of the rows' observed groups (observed) and the top-level keys (top).",
+      "description": "Why a key is left out for want of a value: meta keys (and meta.forecast.validators_keep_pct, under its own name), the keys of the rows' observed groups (observed) and the top-level keys (top).",
       "required": [
         "meta",
         "observed",

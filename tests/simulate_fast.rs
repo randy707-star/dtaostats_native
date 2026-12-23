@@ -62,7 +62,8 @@ fn k1_follows_exact(scenario: &str) {
     assert!(compared >= 400, "only {compared} cells compared");
     // What validators keep of root's payouts: one part for both engines, and the same alpha to a millionth.
     let (e, f) = (&exact["meta"], &fast["meta"]);
-    assert_eq!(e["validators_keep_pct"], f["validators_keep_pct"]);
+    assert_eq!((&e["validators_keep_pct"], &e["validators_keep_reason"]), (&f["validators_keep_pct"], &f["validators_keep_reason"]));
+    assert!(e["validators_keep_reason"].is_null());
     assert!((e["validators_keep_pct"].as_f64().unwrap() - 10.5306).abs() < 0.0001, "{}", e["validators_keep_pct"]);
     let rao = |v: &serde_json::Value| v.as_str().unwrap().parse::<f64>().unwrap();
     let (x, y) = (rao(&e["root_sell"]["alpha_kept_by_validators"]), rao(&f["fast"]["root_alpha_kept_by_validators"]));

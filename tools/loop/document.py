@@ -124,6 +124,8 @@ META_ORDER = ("block", "hash", "time", "spec_version", "calls", "requests", "byt
               "sell_scenario", "oracle", "version", "not_started", "model_pending", "alpha_held_source", "choices")
 NO_SIM = "no simulation result is carried (meta.model_pending lists sim)"
 NO_REPLAY = "no replay ran for this file"
+# The name under which native_null_reasons.meta says why meta.forecast has no validators_keep_pct.
+KEEP_NOT_KNOWN = "validators_keep_pct"
 META_NULL_REASONS = {
     "time": "Timestamp.Now is absent at H",
     "step": "no forecast result is carried",
@@ -529,7 +531,8 @@ def forecast_meta(sim, horizons):
     """meta.forecast (the shared format) of a carried forecast result, else None: run_id =
     "<base block>-<step>-<the first 12 hex of sha256 of the scenario names joined by commas>", and last,
     only when the result names them, root_sell_rule (ROOT_SELL_RULE, the rule both scenarios sold by),
-    validators_keep_pct (what validators keep, as stake, of the payouts root sells),
+    validators_keep_pct (what validators keep, as stake, of the payouts root sells; not known: left out,
+    and build_meta names the reason),
     chain_settings (the chain's switches at base_block, held through the forecast) and step_plan
     (FORECAST_STEP with finer steps near the start; it then joins the names in the run_id's hash)."""
     fc = (sim or {}).get("forecast")
@@ -724,6 +727,10 @@ def build_meta(*, info, counters, wall_seconds, version, horizons, sim, carried,
     if lending_active:  # absent when off: a file of a chain without lending has no new key
         values["lending_active"] = True
     values["native_null_reasons"] = null_reasons(values, has_rows, observed_nulls, top_nulls)
+    not_known = ((sim.get("forecast") or {}).get("validators_keep_reason")) if carried else None
+    if not_known:  # the one key inside meta.forecast that can be left out for want of a value
+        reasons = values["native_null_reasons"]
+        reasons["meta"] = dict(sorted({**reasons["meta"], KEEP_NOT_KNOWN: not_known}.items()))
     meta = {k: values[k] for k in META_ORDER}
     meta.update((k, values[k]) for k in sorted(values) if k not in meta)
     return meta

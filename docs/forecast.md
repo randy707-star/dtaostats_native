@@ -17,15 +17,15 @@ In both scenarios the validators keep setting weights: no validator goes inactiv
 under [What is in the file](files.md#what-is-in-the-file)).
 
 **The sale model.** Root's lot is root's payout less what validators keep of it (see
-[Why our numbers differ](files.md#why-our-numbers-differ)). It is sold fee-free, in chunks, at the drain that credits it (rule 13 under
+[What validators keep of a root payout](files.md#2-what-validators-keep-of-a-root-payout)). It is sold fee-free, in chunks, at the drain that credits it (rule 13 under
 [Default projection](#default-projection)). In `miners_sell` the miners' lot follows as one swap with
 the swap fee per subnet and drain, after the withheld share is recycled or burned (rule 11). In the
-4-week runs from block 9,778,360 every lot was sold: none was carried to a later drain.
+4-week runs from block 9,781,145 every lot was sold: none was carried to a later drain.
 
 **When the chain stops paying root.** The chain pays root only while the moving prices of the subnets
 that receive emissions add up to more than 1. At 1 or less it takes root's alpha back, and nobody can
 sell it. In `miners_hold` the sum stays above 1 for the whole four weeks. In `miners_sell` the prices
-fall, and in the run from block 9,778,360 the sum reaches 1 after about 9 days: from there root is paid
+fall, and in the run from block 9,781,145 the sum reaches 1 after about 9 and a half days: from there root is paid
 nothing and sells nothing. `ROOT_SELL_RULE` (below) follows the chain in this by default.
 
 **What is held fixed.** Held fixed in every forecast: no outside buying or selling, no lending
@@ -76,8 +76,9 @@ them at the start and again whenever one has changed. On 22 December 2026, at bl
   `mode` (`fast` or `exact`), `seconds` (wall time of the run, both scenarios), `scenarios` and
   `horizons`. Four optional keys follow: `root_sell_rule` (`all` or `chain-flag`: the
   `ROOT_SELL_RULE` both scenarios sold by), `validators_keep_pct` (what validators keep of root's
-  payouts as stake, in percent over all subnets; 0 when the chain has no such payout on record, and
-  root sells its whole payout), `chain_settings` (the settings above, as they were at `base_block`) and
+  payouts as stake, in percent over all subnets; when no such payout on record can be used it is not
+  known: the key is left out, `meta.native_null_reasons.meta` says why under the same name, and root
+  sells its whole payout), `chain_settings` (the settings above, as they were at `base_block`) and
   `step_plan` (`FORECAST_STEP`, when it has finer steps near the start).
 - **Yield after the price change.** The last horizon of each scenario adds one key:
   `net_yield_pct` in `miners_hold`, `est_yield_pct` in `miners_sell`, each
@@ -136,8 +137,8 @@ below include this difference.
 It also has no branch on the epoch consensus: a subnet whose `SubnetEpochConsensus` is Null is
 drained by the same rule as a Yuma subnet, so the chain's non-Yuma epoch rules are not modelled
 (`meta.fast.left_out` says so too). The tables below include that difference: the 11 Null-consensus
-subnets of that block are within 0.017 percentage points of price drop at 1 day and 1 week and within 0.10
-at 4 weeks, and within 0.35 % relative of alpha yield.
+subnets are, at block 9,781,145, within 0.017 percentage points of price drop at 1 day and 1 week and within 0.14
+at 4 weeks, and within 0.12 % relative of alpha yield.
 
 **The step-1 pin.** `tests/simulate_fast.rs` runs both scenarios from recorded block 9,778,360
 for 720 blocks with both engines, the fast one at step 1, and requires every cell at 360 and 720
@@ -147,22 +148,25 @@ is a tolerance, not a byte match.
 **The default steps.** `60:7200,240:86400,1800`: steps of 60 blocks for the first day, of 240 up to
 day 12, then of 1,800. A long step goes wrong in two places. When a price has just moved, the chain's
 moving price is far behind it, and the emissions follow the moving price: so the first day has the
-shortest steps. And when all miners sell, the chain stops paying root on one day of the run (day 9 today):
-a long step puts that day wrong, and with it the 4-week price of a few small subnets, by up to 0.81 points
+shortest steps. And when all miners sell, the chain stops paying root on one day of the run (the tenth today):
+a long step puts that day wrong, and with it the 4-week price of a few small subnets, by up to 1.09 points
 at `1800`. So the steps stay short up to day 12. After that a long step costs little. The default is the
 most exact choice we found that finishes within one block time on 2 cores. The table gives the cost of each
 choice and its distance from the
-exact engine, over all 139 subnets, from block 9,778,360 in `miners_sell`. Price is the gap in
+exact engine, over all 139 subnets, from block 9,781,145 (runtime 602) in `miners_sell`. Price is the gap in
 percentage points of `price_drop_pct`, yield the relative gap of `alpha_yield_pct`; each cell is the
-median and the largest.
+median and the largest. SN3 is left out of the yield columns, here and below: its validators' part is set
+so low that root takes all of it at that block, so the fast engine gives its validators nothing for the four
+weeks (**Root-only subnets** under [What is in the file](files.md#what-is-in-the-file)), and the exact engine
+0.0050 % in all.
 
 | `FORECAST_STEP` | Time, one scenario, one core | 1 day: price | 1 week: price | 4 weeks: price | 1 day: yield, % | 1 week: yield, % | 4 weeks: yield, % |
 |---|---|---|---|---|---|---|---|
-| `1800` | 3.2 s | 0.0003 / 0.071 | 0.0044 / 0.245 | 0.020 / 0.809 | 0.0005 / 3.59 | 0.0005 / 2.22 | 0.0007 / 0.702 |
-| `360` | 14.8 s | 0.0001 / 0.0056 | 0.0008 / 0.034 | 0.0026 / 0.236 | 0.0001 / 0.941 | 0.0001 / 0.475 | 0.0001 / 0.149 |
-| `60:7200,240:86400,1800` (default) | 11.0 s | 0.0001 / 0.0064 | 0.0006 / 0.021 | 0.0029 / 0.099 | 0.0000 / 0.169 | 0.0001 / 0.323 | 0.0004 / 0.169 |
-| `60` | 45.6 s | 0.0001 / 0.0064 | 0.0007 / 0.011 | 0.0023 / 0.064 | 0.0000 / 0.169 | 0.0000 / 0.095 | 0.0000 / 0.035 |
-| `20` | 118.3 s | 0.0001 / 0.0070 | 0.0008 / 0.0095 | 0.0027 / 0.039 | 0.0000 / 0.050 | 0.0000 / 0.028 | 0.0000 / 0.020 |
+| `1800` | 3.1 s | 0.0003 / 0.063 | 0.0047 / 0.231 | 0.022 / 1.09 | 0.010 / 1.19 | 0.010 / 0.905 | 0.0090 / 0.917 |
+| `360` | 14.4 s | 0.0001 / 0.0080 | 0.0007 / 0.039 | 0.0018 / 0.137 | 0.0001 / 0.103 | 0.0001 / 0.102 | 0.0000 / 0.142 |
+| `60:7200,240:86400,1800` (default) | 10.9 s | 0.0001 / 0.0080 | 0.0007 / 0.023 | 0.0029 / 0.138 | 0.0000 / 0.025 | 0.0001 / 0.074 | 0.0054 / 0.301 |
+| `60` | 45.0 s | 0.0001 / 0.0080 | 0.0007 / 0.012 | 0.0024 / 0.068 | 0.0000 / 0.025 | 0.0000 / 0.019 | 0.0000 / 0.036 |
+| `20` | 116.0 s | 0.0001 / 0.0080 | 0.0008 / 0.0098 | 0.0027 / 0.043 | 0.0000 / 0.0084 | 0.0000 / 0.0070 | 0.0000 / 0.019 |
 
 A crash shows it best. Block 9,632,036 was recorded 148 blocks after subnet 35 had lost 71 % of its
 price (at runtime 497; the 601 runtime runs it here). The price drop of that subnet in `miners_hold`,
@@ -176,21 +180,21 @@ in percent; a negative drop is a rise:
 On every other subnet of that block the default steps are within 0.045 percentage points of the
 exact engine over the week.
 
-The default steps against the exact engine, both scenarios, block 9,778,360, 139 subnets (max is the
+The default steps against the exact engine, both scenarios, block 9,781,145, 139 subnets (max is the
 largest gap; the 4-week yield is `net_yield_pct` for `miners_hold` and `est_yield_pct` for `miners_sell`):
 
 | Scenario | Horizon | Price drop, percentage points: median / max (subnet) | Alpha yield, % relative: median / max (subnet) | 4-week yield, percentage points: median / max (subnet) |
 |---|---|---|---|---|
-| `miners_hold` | 1 day | 0.0000 / 0.0008 (SN141) | 0.0000 / 0.171 (SN66) |  |
-| `miners_hold` | 1 week | 0.0001 / 0.0095 (SN136) | 0.0001 / 0.345 (SN3) |  |
-| `miners_hold` | 4 weeks | 0.0009 / 0.088 (SN110) | 0.0003 / 0.244 (SN3) | 0.0009 / 0.090 (SN110) |
-| `miners_sell` | 1 day | 0.0001 / 0.0064 (SN141) | 0.0000 / 0.169 (SN66) |  |
-| `miners_sell` | 1 week | 0.0006 / 0.021 (SN130) | 0.0001 / 0.323 (SN3) |  |
-| `miners_sell` | 4 weeks | 0.0029 / 0.099 (SN116) | 0.0004 / 0.169 (SN131) | 0.0030 / 0.103 (SN116) |
+| `miners_hold` | 1 day | 0.0000 / 0.0015 (SN141) | 0.0000 / 0.025 (SN49) | (4 weeks only) |
+| `miners_hold` | 1 week | 0.0002 / 0.012 (SN141) | 0.0001 / 0.080 (SN66) | (4 weeks only) |
+| `miners_hold` | 4 weeks | 0.0011 / 0.081 (SN110) | 0.011 / 0.294 (SN141) | 0.0014 / 0.083 (SN110) |
+| `miners_sell` | 1 day | 0.0001 / 0.0080 (SN140) | 0.0000 / 0.025 (SN49) | (4 weeks only) |
+| `miners_sell` | 1 week | 0.0007 / 0.023 (SN141) | 0.0001 / 0.074 (SN66) | (4 weeks only) |
+| `miners_sell` | 4 weeks | 0.0029 / 0.138 (SN57) | 0.0054 / 0.301 (SN134) | 0.0029 / 0.152 (SN57) |
 
-From one block to the next the numbers hold still: from blocks 9,778,360 and 9,778,362 the price drops of
-`miners_sell` differ by at most 0.015 percentage points at 1 day, 0.032 at 1 week and 0.019 at 4 weeks, on one
-subnet, and by less than 0.007 on every other one.
+From one block to the next the numbers hold still: between 14 pairs of forecasts one block apart (from blocks
+9,781,476 to 9,781,490), on every subnet that nobody traded in between, the price drops of
+`miners_sell` moved by at most 0.003 percentage points at 1 day, 0.006 at 1 week and 0.016 at 4 weeks.
 
 The steps keep to the gate's grid: the chain moves the price gate's bar every 360 blocks, and a step
 that holds such a block reads its terms there.
@@ -262,7 +266,8 @@ is):
 12. The miner burned ratio is then written as the chain's drain writes it: the withheld share over
     the server bucket, rounded down (0 for an empty bucket).
 13. What validators keep of the root bucket stays outstanding, as their stake: the part they kept of the
-    subnet's last root payout before the start block. The rest is sold into the subnet's pool, fee-free, at the swap's minimum price, in
+    subnet's last root payout before the start block (for a subnet without a usable one, the part of all the
+    others together). The rest is sold into the subnet's pool, fee-free, at the swap's minimum price, in
     chunks of at most 1000 x the pool's alpha reserve on a dynamic subnet; the TAO goes to the root subnet's reserves.
     A `ReservesTooLow` failure writes the lot off (burned); any other failure carries it to the next
     drain.

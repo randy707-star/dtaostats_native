@@ -29,8 +29,8 @@ renamed into place: <out_dir>/sim-<L>.json =
                          "scenarios": ["miners_hold", "miners_sell"],
                          "seconds": {"miners_hold": s, "miners_sell": s}, "wall_seconds": s,
                          "parallel": true or false, "cores": n, "root_sell_rule": the rule or null,
-                         "validators_keep_pct" and "chain_settings": the runs' own, when they give one
-                         (both runs must give the same),
+                         "validators_keep_pct" (or "validators_keep_reason", why it is not known) and
+                         "chain_settings": the runs' own, when they give one (both must give the same),
                          "step_plan": <step>, only when it has finer steps near the start}}},
    "subnets": {"<netuid>": {"root": {<h>: cell}, "root-miner": {<h>: cell}}}}
 with each scenario's cells as simulate wrote them; seconds = each run's own time from its start,
@@ -51,6 +51,7 @@ ROOT_SELL = ("all", "chain-flag")  # simulate --root-sell (commit 27)
 LEADING = {"--parallel": PARALLEL, "--root-sell": ROOT_SELL}  # the options before <BIN>, each at most once
 # What both runs take from the start block, so it must be the same in both; it goes into meta.forecast as it is.
 FROM_THE_START_BLOCK = {"validators_keep_pct": "validators_keep_pct is not that",
+                        "validators_keep_reason": "validators_keep_reason is not that",
                         "chain_settings": "chain settings are not those"}
 
 

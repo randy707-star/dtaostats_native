@@ -6,7 +6,7 @@ binary does not answer); else
 0. A node on another runtime spec than this build is healthy while the files keep coming: the line
 names both specs (meta.native_spec_mismatch). OUT_DIR comes from the environment, with the default of
 config.py. Prints one line: the newest block and its age, the forecast in the file with its age (and that
-root sells its whole payout in it, when its start block had no root payout on record), the runtime
+root sells its whole payout in it, when its start block had no root payout it can use), the runtime
 whose rules this build runs, and how many subnets the last next-block check found equal.
 Run: python3 tools/loop/health.py; in the running container: docker compose exec native status
 """
@@ -27,12 +27,12 @@ LATEST = "dtaostats.json"
 def forecast_words(meta):
     """The forecast part of the line: its start block and age, or that the file carries none; and that root
     sells its whole payout in it, when what validators keep was not known (simrunner's WARN line)."""
+    left_out = (meta.get("native_null_reasons") or {}).get("meta") or {}
     if meta.get("sim_block") is None:
-        left_out = (meta.get("native_null_reasons") or {}).get("meta") or {}
         return "; no forecast in the file" if "sim_block" in left_out else ""
     age = meta.get("sim_age_blocks")
-    keep = (meta.get("forecast") or {}).get("validators_keep_pct")
-    whole = ", in which root sells its whole payout: no root payout is on record" if keep == 0 else ""
+    whole = (", in which root sells its whole payout: no root payout on record can be used"
+             if "validators_keep_pct" in left_out else "")
     return f"; forecast from block {meta['sim_block']}, {age} block{'' if age == 1 else 's'} old{whole}"
 
 

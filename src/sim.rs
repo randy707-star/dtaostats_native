@@ -661,7 +661,7 @@ fn assumptions(oracle: Oracle, corrections: bool, scenario: Scenario, root_sell:
             "validator alpha drained by the empty-neuron epoch stays outstanding, as real stake would",
         ]);
         if scenario.root_sells() {
-            a.push("validators keep a part of each root payout, and it stays staked: each one's own take of its root dividend, and the take of a child key that validates for another owner. The part is that of the subnet's last payout before the start block: what root's stakers got of it (RootAlphaDividendsPerSubnet), over what the chain had set aside for root in that epoch, by its own rule. A subnet with no such payout on record takes the part of all of them together; with none on record at all validators keep nothing and root sells its whole payout (validators_keep_pct 0)");
+            a.push("validators keep a part of each root payout, and it stays staked: each one's own take of its root dividend, and the take of a child key that validates for another owner. The part is that of the subnet's last payout before the start block: what root's stakers got of it (RootAlphaDividendsPerSubnet), over what the chain had set aside for root in that epoch, by its own rule. A subnet without a payout that counts takes the part of all the others together: it has none on record, or it is younger than two whole tempos, or its two amounts do not belong to one epoch. When no subnet has one the part is not known: root sells its whole payout, validators_keep_pct is null and validators_keep_reason says why");
             a.push(match root_sell {
                 RootSell::All => "root's alpha is sold whatever the chain's root sell flag: in a block with the flag off, the chain's recycle of it is undone and it joins the root bucket (--root-sell all, the default); the owner change by conviction reads SubnetAlphaOut in the epoch phase, before this undo, so in a flag-off drain block it sees that block's root alpha less (it matters only at a conviction threshold)",
                 RootSell::ChainFlag => "root's alpha is sold only while the chain's root sell flag is on; with the flag off the chain recycles it, as on chain (--root-sell chain-flag)",
@@ -1001,6 +1001,9 @@ impl RootPart {
 /// payouts whose set-aside amount is known the computed one was at most 0.00016 off.
 const ROOT_PART_SLACK: f64 = 0.002;
 
+/// Why meta.validators_keep_pct is null in a run in which root sells.
+const KEEP_NOT_KNOWN: &str = "no root payout on record at the start block can be used (RootAlphaDividendsPerSubnet), so what validators keep of one is not known: root sells its whole payout";
+
 /// The last root payout before the start block: of each subnet that has one on record, and of all of them
 /// together.
 #[derive(Default)]
@@ -1016,21 +1019,29 @@ impl RootParts {
         self.per.get(&n).unwrap_or(&self.all).kept(x)
     }
 
-    /// meta.validators_keep_pct: what validators kept of all these payouts together, in percent; 0 with
-    /// none on record.
-    fn kept_pct(&self) -> f64 {
-        if self.all.aside == 0 { 0.0 } else { 100.0 * self.all.kept(self.all.aside) as f64 / self.all.aside as f64 }
+    /// meta.validators_keep_pct: what validators kept of all these payouts together, in percent. None with
+    /// none on record: it is then not known, and never written as a number.
+    fn kept_pct(&self) -> Option<f64> {
+        (self.all.aside > 0).then(|| 100.0 * self.all.kept(self.all.aside) as f64 / self.all.aside as f64)
+    }
+
+    /// The two meta keys on it, validators_keep_pct and validators_keep_reason: the number, or null and why.
+    /// Both are null in a scenario in which root sells nothing.
+    fn meta(&self, sc: Scenario) -> (Option<f64>, Option<&'static str>) {
+        let pct = self.kept_pct().filter(|_| sc.root_sells());
+        (pct, (sc.root_sells() && pct.is_none()).then_some(KEEP_NOT_KNOWN))
     }
 }
 
 /// The last root payouts, from the state at the start block b0. The chain stores what root's stakers
 /// got, not what had been set aside. That is root's part of one block by the chain's own rule, at the
 /// alpha issuance of the middle of that epoch, times the epoch's blocks (one tempo).
-/// Left out: a subnet with no payout on record, and one whose two amounts do not belong to one whole
+/// Left out: a subnet with no payout on record; one that has not run for two whole tempos since its first
+/// emission, whose last epoch can be a short one; and one whose two amounts do not belong to one whole
 /// epoch at these settings, because root got more than was set aside, or less than the chain's highest
-/// takes leave it (its first epoch; a tempo or an emission split set since; root not paid for a part of it).
+/// takes leave it (a tempo or an emission split set since; root not paid for a part of it).
 fn root_parts(netuids: &[u16], b0: u64) -> RootParts {
-    use pallet_subtensor::{LastMechansimStepBlock, RootAlphaDividendsPerSubnet};
+    use pallet_subtensor::{FirstEmissionBlockNumber, LastMechansimStepBlock, RootAlphaDividendsPerSubnet};
     let block = U96F32::saturating_from_num(SubtensorModule::calculate_block_emission().map(u64::from).unwrap_or(0));
     let (_, alpha_in, alpha_out, _) = SubtensorModule::get_subnet_terms(&crate::emission::view().emissions(block));
     let left = |take: u16| 1.0 - f64::from(take) / f64::from(u16::MAX);
@@ -1048,7 +1059,8 @@ fn root_parts(netuids: &[u16], b0: u64) -> RootParts {
         let since = b0.saturating_sub(LastMechansimStepBlock::<Runtime>::get(d));
         let behind = u64::try_from(u128::from(grows) * u128::from(2 * since + tempo - 1) / 2).unwrap_or(u64::MAX);
         let aside = u128::from(ff::root_part_behind(d, per_block, slots[3], behind)) * u128::from(tempo);
-        if (least - ROOT_PART_SLACK..=1.0 + ROOT_PART_SLACK).contains(&(got as f64 / aside as f64)) {
+        let runs = FirstEmissionBlockNumber::<Runtime>::get(d).map_or(0, |first| b0.saturating_sub(first));
+        if runs >= 2 * tempo && (least - ROOT_PART_SLACK..=1.0 + ROOT_PART_SLACK).contains(&(got as f64 / aside as f64)) {
             out.per.insert(n, RootPart { got, aside });
             out.all = RootPart { got: out.all.got + got, aside: out.all.aside + aside };
         }
@@ -1354,7 +1366,9 @@ impl Run<'_> {
         m.insert("sim_s".into(), json!((self.t_all.elapsed().as_secs_f64() * 1000.0).round() / 1000.0));
         m.insert("scenario".into(), json!(self.a.scenario.name()));
         m.insert("root_sell_rule".into(), json!(root_sell_rule(self.a)));
-        m.insert("validators_keep_pct".into(), json!(self.a.scenario.root_sells().then(|| self.p.root_parts.kept_pct())));
+        let (keep, why) = self.p.root_parts.meta(self.a.scenario);
+        m.insert("validators_keep_pct".into(), json!(keep));
+        m.insert("validators_keep_reason".into(), json!(why));
         m.insert("oracle".into(), json!(if self.a.oracle == Oracle::Maintained { "maintained" } else { "frozen" }));
         m.insert("corrections_enabled".into(), json!(self.a.corrections));
         m.insert("corrections".into(), self.corr.counts());
@@ -2101,13 +2115,10 @@ pub fn cmd_simulate(argv: &[String]) {
         shas[0]
     );
     println!("{}", p.settings_line);
-    if a.scenario.root_sells() {
-        let x = &p.root_parts;
-        if x.per.is_empty() {
-            println!("WARN root payouts on record: none, so what validators keep is not known: root sells its whole payout");
-        } else {
-            println!("INFO root payouts on record: {} of {} subnets; validators keep {:.4} % of them as stake, root sells the rest", x.per.len(), p.emit.len(), x.kept_pct());
-        }
+    match p.root_parts.meta(a.scenario) {
+        (Some(keep), _) => println!("INFO root payouts on record: {} of {} subnets; validators keep {keep:.4} % of them as stake, root sells the rest", p.root_parts.per.len(), p.emit.len()),
+        (None, Some(why)) => println!("WARN {why}"),
+        (None, None) => {}
     }
     println!("INFO queues at start {} flag={}", p.queues, p.queue_flag);
     for n in &p.paged_notes {
@@ -2814,11 +2825,12 @@ mod tests {
     }
 
     /// The last payouts on a recorded block (golden601a): all 139 subnets have one, and validators kept
-    /// 10.53 % of them together. A subnet with nothing on record, and one whose tempo was doubled after its
-    /// epoch, take the part of all the others together; with none on record at all, validators keep nothing.
+    /// 10.53 % of them together. A subnet with nothing on record, one whose tempo was doubled after its
+    /// epoch, and one that has not run for two whole tempos take the part of all the others together. With
+    /// none on record at all the part is not known: root sells its whole payout, and the meta says why.
     #[test]
     fn a_subnet_without_a_last_root_payout_takes_the_part_of_all_of_them() {
-        use pallet_subtensor::{RootAlphaDividendsPerSubnet, Tempo};
+        use pallet_subtensor::{FirstEmissionBlockNumber, RootAlphaDividendsPerSubnet, Tempo};
         let seed = crate::load_seed(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden601a/seed-9778360.json"));
         let (storage, _) = crate::try_seed_storage_as(&seed, u32::try_from(seed.spec).ok()).expect("the golden601a seed");
         let ids: Vec<u16> = seed.netuids.iter().copied().filter(|n| *n != 0).collect();
@@ -2827,21 +2839,35 @@ mod tests {
             let all = root_parts(&ids, seed.block);
             assert_eq!(sp_io::storage::root(sp_core::storage::StateVersion::V1), before, "the read changes nothing");
             assert_eq!(all.per.len(), 139);
-            assert!((all.kept_pct() - 10.5306).abs() < 0.0001, "{}", all.kept_pct());
+            let of_all = |r: &RootParts| r.kept_pct().expect("payouts on record");
+            assert!((of_all(&all) - 10.5306).abs() < 0.0001, "{}", of_all(&all));
+            assert_eq!(all.meta(Scenario::Root), (all.kept_pct(), None));
+            assert_eq!(all.meta(Scenario::None), (None, None), "root sells nothing: nothing to say");
             let pct = |r: &RootParts, n: u16| r.kept(n, 1_000_000_000) as f64 / 1e7;
             // Subnet 133: a child key with the highest take, 18 %, and own takes of 9.0 % of the rest.
             assert!((pct(&all, 133) - 25.4054).abs() < 0.0001 && (pct(&all, 43) - 6.7105).abs() < 0.0001, "{} {}", pct(&all, 133), pct(&all, 43));
+            // Subnet 134, the youngest: a tempo of 7,200 blocks, 15,194 blocks after its first emission. It counts
+            // from two whole tempos on, and not one block before.
+            let young = NetUid::from(134);
+            assert_eq!((Tempo::<Runtime>::get(young), FirstEmissionBlockNumber::<Runtime>::get(young)), (7_200, Some(9_763_166)));
+            for (first, own) in [(Some(seed.block - 14_400), true), (Some(seed.block - 14_399), false), (None, false), (Some(9_763_166), true)] {
+                FirstEmissionBlockNumber::<Runtime>::set(young, first);
+                let r = root_parts(&ids, seed.block);
+                assert_eq!(r.per.get(&134), all.per.get(&134).filter(|_| own), "first emission {first:?}");
+                assert_eq!(r.kept(134, 1_000_000_000), if own { all.kept(134, 1_000_000_000) } else { r.all.kept(1_000_000_000) });
+            }
             let _ = RootAlphaDividendsPerSubnet::<Runtime>::clear_prefix(NetUid::from(133), u32::MAX, None);
             Tempo::<Runtime>::mutate(NetUid::from(43), |t| *t *= 2);
             let some = root_parts(&ids, seed.block);
             assert_eq!(some.per.len(), 137);
-            assert!((some.kept_pct() - 10.3408).abs() < 0.0001, "{}", some.kept_pct());
+            assert!((of_all(&some) - 10.3408).abs() < 0.0001, "{}", of_all(&some));
             for n in [133, 43] {
-                assert!((pct(&some, n) - some.kept_pct()).abs() < 1e-6, "subnet {n}: {} of {}", pct(&some, n), some.kept_pct());
+                assert!((pct(&some, n) - of_all(&some)).abs() < 1e-6, "subnet {n}: {} of {}", pct(&some, n), of_all(&some));
             }
             let _ = RootAlphaDividendsPerSubnet::<Runtime>::clear(u32::MAX, None);
             let none = root_parts(&ids, seed.block);
-            assert_eq!((none.per.len(), none.kept_pct(), none.kept(1, 1_000_000_000)), (0, 0.0, 0));
+            assert_eq!((none.per.len(), none.kept_pct(), none.kept(1, 1_000_000_000)), (0, None, 0));
+            assert_eq!(none.meta(Scenario::RootMiner), (None, Some(KEEP_NOT_KNOWN)));
         });
     }
 

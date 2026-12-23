@@ -74,20 +74,23 @@ Definitions that differ between teams, and this program's choice:
   2,000, and the next 100 are 5 %. The yield is 1.10 x 1.05 - 1 = 15.5 %. It is an average over all
   staked alpha, before any validator's take: who stakes with a validator gets more than this
   where much alpha lies on keys that earn no dividends, and less by that validator's take.
+  `YIELD_BASE` is recorded only; it sets the base of the Python program's CSV yield columns, which this
+  file does not have.
 - **Alpha on no stake.** Not all alpha outside the pool is staked. An open long position of the chain's
   lending holds alpha, its collateral and what it lifted out of the pool, and the chain keeps that on no stake,
   so it gets no part of a payout and is not in S. At block 9,781,083, 24 such positions on 21 subnets held
-  up to 59 % of the alpha outside the pool (SN97; SN13 41 %, SN3 31 %). Everything else on no stake is under 1 %
-  of it on every subnet but one (SN134, 3.2 %).
-  `YIELD_BASE` is recorded only; it sets the base of the Python program's CSV yield columns, which this
-  file does not have.
+  up to 59 % of the alpha outside the pool (SN97; SN13 41 %, SN3 31 %). The rest on no stake is one thing:
+  root's dividends that wait to be put into the validators' baskets (`PendingBasketDeposits`). Alpha on
+  stake, the lending positions and this waiting alpha together are the whole, to the last unit on all 139
+  subnets ([how it is counted](#3-which-alpha-a-payout-is-divided-by)). The waiting part was under 1 % on every
+  subnet but one (SN134, 3.2 %).
 - **Which miners sell.** `miners_hold`: none. `miners_sell`: all of them, at each drain: the
   miners' alpha held after the withheld share, as one unstake per subnet and drain (one swap with
   the swap fee). There is no split between individual miners.
 - **Root-sell timing.** In both scenarios root's dividends, all that the chain gives root's stakers, are
   sold at each drain, through the runtime's own fee-free root-claim sale, as the Python program's root
   mode does; no hotkey's root stake changes. What validators keep of a root payout stays staked (see
-  **What validators keep** under [Why our numbers differ](#why-our-numbers-differ)). The binary's other scenarios hold it (`none`) or pay it into baskets
+  [What validators keep of a root payout](#2-what-validators-keep-of-a-root-payout)). The binary's other scenarios hold it (`none`) or pay it into baskets
   (`root-basket`); the loop runs neither.
 - **Shares frozen or moving.** Moving: the exact engine runs the runtime every block, and the fast
   engine recomputes moving prices, emission shares and the root proportion once per step by the
@@ -114,7 +117,8 @@ Definitions that differ between teams, and this program's choice:
   root-only when, at its last epoch as the seed stores it, `AlphaDividendsPerSubnet(netuid, *)` sums
   to 0 and `RootAlphaDividendsPerSubnet(netuid, *)` sums above 0; its four observed yields are 0, the
   fast engine recycles its validator alpha at each drain (the exact engine does not), and
-  `meta.root_only` lists it. The first miss: a root-earned child take is merged into the alpha dividend,
+  `meta.root_only` lists it. At block 9,781,200 that is one subnet, SN3: its validators' part is set so low
+  that root takes all of it. The first miss: a root-earned child take is merged into the alpha dividend,
   so a root-only subnet with one reads not root-only and its yield stays too high.
   The second miss: in a root-only epoch whose incentive sum is 0, subtensor also recycles the
   miners' (server) pending alpha; the fast engine keeps it as the
@@ -221,77 +225,138 @@ named.
 
 ## Why our numbers differ
 
-Compared with the file that dtaostats.io publishes, one block apart, on all 139 started subnets:
+Compared with the file that dtaostats.io publishes, at the same block, on all 139 started subnets:
 
 - **The plain chain values are the same:** prices, pool reserves, alpha held and burned, the moving
   price, the miner burn.
-- **The forecasts differ, and one input explains most of it: how much TAO a subnet gets each
-  block.** The two files count that share by two versions of the chain's rule.
+- **The forecasts differ, because the site counts two things by rules of its own.** Put into a test
+  build one after the other, the two rules bring this engine to the site's numbers on 136 of the 139
+  subnets; on the other three the site's file still had an older setting (under the table). The program as
+  shipped follows the chain.
+- **On a third point the site was right and we were wrong:** the alpha that a payout is divided by. This
+  version has it right (3, below).
 
-| | This backend | The site's file (`emission_share`, `tao_emission`) |
+The distance to the site's file in points, median / largest over the 139 subnets, block 9,781,490 in both
+files (22 December 2026, runtime 602):
+
+| Distance in | As we ship it | 1. With the site's sharing rule | 2. And its one share for validators |
+|---|---|---|---|
+| Price drop, 1 day | 0.015 / 1.43 (SN136) | 0.0002 / 1.29 (SN133) | 0.0001 / 0.068 (SN118) |
+| Price drop, 1 week | 0.12 / 7.23 (SN136) | 0.004 / 4.91 (SN133) | 0.002 / 0.48 (SN118) |
+| Price drop, 4 weeks | 0.49 / 28.20 (SN80) | 0.043 / 5.66 (SN133) | 0.039 / 1.88 (SN118) |
+| Alpha yield, 4 weeks | 0.002 / 9.18 (SN70) | 0.002 / 9.20 (SN70) | 0.002 / 9.20 (SN70) |
+| 4-week estimate | 0.92 / 26.32 (SN80) | 0.041 / 7.41 (SN70) | 0.038 / 7.21 (SN70) |
+| Subnets within 1 point on the estimate | 73 | 134 | 136 |
+
+The price drops and the yield are those of `miners_hold`; the estimate is `yield_4wpct`, in which all miners
+sell. Both rules were read out of the site's own numbers and tested on all 139 subnets.
+
+**The three subnets that stay outside 1 point** are SN44, SN70 and SN118. Their owners set a new split of the
+subnet's alpha in the blocks 9,781,267, 9,781,441 and 9,781,284: `SubnetEmissionWeights`, what the owner, the
+validators, the miners and the burn get, and on SN44 and SN118 also `SubnetGammaEmission`, the parts that go to
+other subnets. No other subnet changed one of the two between block 9,781,083 and this one.
+This engine reads the split at the block itself; the site's file still had the old one. You can see it in the
+site's file without a forecast: its `burnpct` of SN70 is 0.41, the old miners' share, and the chain had
+0.5285 by then. With nothing but the old values of these two put back on the three, all 139 subnets are within
+0.21 points, the median is 0.032.
+
+### 1. How the TAO is shared
+
+This rule weighs most. It sets the TAO a subnet gets in each block:
+
+| What | This backend, by the chain's own code | The site's file (`emission_share`, `tao_emission`) |
 |---|---|---|
 | The share starts from | the subnet's moving price | the subnet's moving price |
 | Cut by the subnet's miner burn | no: the chain stopped doing this with runtime 505 | yes |
 | Cut by the part of the pool that was bought recently | yes: the rule came with runtime 509, switched off; the owners of the chain switched it on later, and it is at full strength today | no |
+| The bar of the price gate | the 48th largest share, set anew every 360 blocks | the same rule, from the site's own shares |
 
-So in the site's file a subnet that burns its miners' emission gets less TAO than the chain pays
-it, and every other subnet gets more. You can check it in a minute: the chain stores what it paid
-each subnet in the last block in `SubtensorModule.SubnetTaoInEmission` (TAO put into the pool) and
-`SubtensorModule.SubnetExcessTao` (TAO it bought alpha with).
+So the site's file gives 45 subnets less TAO than the chain pays them, all of them with a miner burn, and 91
+subnets more. You can check it in a minute: the chain stores what it paid each subnet in the last block in
+`SubtensorModule.SubnetTaoInEmission` (TAO put into the pool) and `SubtensorModule.SubnetExcessTao` (TAO it
+bought alpha with).
 
-| Subnet | The chain paid, TAO a block (the two stored values at block 9,778,824) | The site's file, TAO a block (block 9,778,825) | Miner burn |
+| Subnet | The chain paid, TAO a block (the two stored values at block 9,781,490) | The site's file, TAO a block (the same block) | Miner burn |
 |---|---|---|---|
-| SN58 | 0.004518 | 0.005536 | 0.02 % |
-| SN64 | 0.035582 | 0.037849 | 0 |
-| SN4 | 0.031953 | 0.033935 | 0 |
-| SN74 | 0.002575 | 0 | 100 % |
+| SN58 | 0.004602 | 0.005588 | 0.02 % |
+| SN64 | 0.035452 | 0.037718 | 0 |
+| SN4 | 0.031178 | 0.033113 | 0 |
+| SN80 | 0.005759 | 0.002043 | 50 % |
+| SN74 | 0.002578 | 0 | 100 % |
 
 This file shows the chain's number as `observed.tao_emission` on each row.
 
-The TAO a pool receives holds its price up, so the difference shows most in a small pool. SN58's
-pool holds 2,556 TAO; 0.001 TAO a block is 202 TAO in four weeks, 8 % of the pool.
+The TAO a pool receives holds its price up. SN80 shows it best: with the miners holding, its price after four
+weeks is 21.7 % higher here and 6.5 % lower in the site's file. With the site's sharing rule alone, this
+engine gives 6.5 % lower too. And the difference shows most in a small pool: SN58's holds 2,572 TAO, and
+0.001 TAO a block is 202 TAO in four weeks, 8 % of the pool.
 
 | 4-week estimate at that block, in percent | This backend | The site's file |
 |---|---|---|
-| SN58 | -30.24 | -18.91 |
-| SN64 | 4.12 | 4.70 |
-| SN4 | 4.34 | 4.75 |
+| SN58 | -30.06 | -18.69 |
+| SN64 | 4.34 | 4.64 |
+| SN4 | 4.31 | 4.67 |
 
-The command `docker compose run --rm native --block 9778824` gives the three numbers of this backend: they are
-`yield_4wpct` of `sn58`, `sn64` and `sn4` in its `dtaostats.json`.
+The command `docker compose run --rm native --block 9781490` gives the three numbers of this backend: they are
+`yield_4wpct` of `sn58`, `sn64` and `sn4` in its `dtaostats.json`. That block needs an archive node by now.
 
-With the site's sharing rule and its validators' take put into a test build, our engine comes closer to
-the site's file, but not all the way. At block 9,778,824, against the site's file one block later, the
-median distance over all 139 subnets falls from 0.90 to 0.40 points on the 4-week estimate and from 0.77
-to 0.17 points on the 4-week price drop (miners hold); 99 subnets are then within 1 point on the
-estimate, 73 before. The rest is not explained. The program as shipped follows the chain.
+### 2. What validators keep of a root payout
 
-Two smaller points:
+The site takes 8.94 % on every subnet. This backend takes each subnet's own part from the chain's books.
 
-- **Root.** Root sells every dividend the chain gives its stakers. If all miners sell too, the subnet prices
-  add up to 1 or less from about day 9. From there the chain takes root's alpha back instead of
-  paying it, and the forecast follows the chain (`ROOT_SELL_RULE`, default `chain-flag`).
-- **What validators keep.** The chain pays root through the validators, and they keep a part of each
-  payout as stake: each validator its own take (0 to 18 %; most have 0, 9 or 18), and before that a child
-  key that validates for another owner its take, up to 18 %. The validators' share is no root dividend,
-  and the site's own page leaves it unsold too: so root sells every root dividend here, as the rule says,
-  and the validators' share stays staked, where it earns in the payouts after it. We take the share from
-  the chain's own books, subnet by subnet: what root's stakers got of the last payout
-  (`RootAlphaDividendsPerSubnet`), out of what the chain had set aside for root in that epoch. At block
-  9,778,824 it was 10.4 % over all 139 subnets, 9.4 % as own take and 1.1 % through child keys: between 8
-  and 11 % on 119 of them, 6.4 % at the least (SN43) and 25.4 % at the most (SN133). The site counts 8.9 %
-  on every subnet.
-  - It matters on a few subnets: if root sold the validators' share too, the 4-week price drop would be
-    larger by 0.10 points in the median and by 7.5 at most (SN133) when the miners hold, by 0.02 and 5.1
-    (SN136) when they sell.
-  - The chain does not store what it had set aside, so we compute it by the chain's own rule. On 90 payouts
-    where it is known, the computed amount is right to 0.02 %.
-  - A subnet with no such payout on record (a new one) gets the share of all the others together. When the
-    chain has none on record at all, root sells its whole payout, and three places say so: the file
-    (`meta.forecast.validators_keep_pct` is 0), one `WARN` line in the log and the status line.
-  - The share is held for the four weeks. From one payout to the next it moved by 0.17 points in the
-    median and by 0.64 at most (139 subnets, blocks 9,778,360 and 9,778,824). That moves a 4-week price
-    drop by 0.05 points at most.
+The chain pays root through the validators, and they keep a part of each payout as stake: each validator
+its own take (0 to 18 %; most have 0, 9 or 18), and before that a child key that validates for another
+owner its take, up to 18 %. This keeps the owner's rule of 11 December, assume all root dividends are sold:
+what validators keep is no root dividend, and dtaostats.io leaves it unsold too. So root sells every root
+dividend here, and the validators' share stays staked, where it earns in the payouts after it.
+
+We take the share subnet by subnet: what root's stakers got of the last payout
+(`RootAlphaDividendsPerSubnet`), out of what the chain had set aside for root in that epoch. At block
+9,778,824 it was 10.4 % over all 139 subnets, 9.4 % as own take and 1.1 % through child keys: between 8 and
+11 % on 119 of them, 6.4 % at the least (SN43) and 25.4 % at the most (SN133).
+
+- It matters on a few subnets: if root sold the validators' share too, the 4-week price drop would be
+  larger by 0.10 points in the median and by 7.5 at most (SN133) when the miners hold, by 0.02 and 5.1
+  (SN136) when they sell.
+- The chain does not store what it had set aside, so we compute it by the chain's own rule. On 90 payouts
+  where it is known, the computed amount is right to 0.02 %.
+- A subnet's own payout counts once two full tempos have passed since its first emission, because its first
+  epoch can be a short one. Until then, and with no such payout on record, a subnet gets the share of all
+  the others together.
+- When no root payout on record can be used at all, the share is not known, and it is never written as a
+  0: `meta.forecast.validators_keep_pct` is left out, and `meta.native_null_reasons.meta` says why under the
+  same name. Root then sells its whole payout, and one `WARN` line in the log and the status line say so.
+- The share is held for the four weeks. From one payout to the next it moved by 0.17 points in the median
+  and by 0.64 at most (139 subnets, blocks 9,778,360 and 9,778,824). That moves a 4-week price drop by 0.05
+  points at most.
+
+### 3. Which alpha a payout is divided by
+
+On this point the site was right and we were wrong, up to the version before this one. The yield divides each
+payout by the alpha on stake just before it (**The yield**, above). We took all alpha outside the pool, less what
+the protocol holds, what was burned and what still waits to be paid out. But alpha outside the pool can be on no
+stake: a long position of the chain's lending holds its collateral and the alpha it lifted out of the pool, and
+gets no part of a payout. The chain keeps a total of the alpha on stake, `TotalAlphaStaked`. This version divides
+by it.
+
+- At block 9,781,083, 24 such positions were open on 21 subnets. They held 59 % of that alpha on SN97, 41 % on
+  SN13 and 31 % on SN3.
+- On SN97, at block 9,781,490, the version before this one gave a 4-week yield of 5.43 %. This version gives 11.88 %, and the
+  site's file of the same block has 11.89 %.
+- All of the alpha is accounted for. At block 9,781,083 the alpha on stake, the alpha in lending positions and
+  the alpha that waits in `PendingBasketDeposits` to be staked add up to the whole, to the last unit, on each of
+  the 139 subnets.
+- The chain has a measured yield of its own (`coinbase/staker_yield.rs`), and it divides by the same total. It is
+  another number: it takes the highest total of the tempo, counts after the validator's take and smooths over
+  seven days.
+
+### Root, once the prices have fallen
+
+Root sells every dividend the chain gives its stakers. If all miners sell too, the subnet prices add up to 1
+or less after about 9 and a half days. From there the chain takes root's alpha back instead of paying it, and
+the forecast follows the chain (`ROOT_SELL_RULE`, default `chain-flag`).
+
+### How to read a key
 
 For the 14 original keys at the default settings, this program ports the Python program's
 formulas, and `yield_4wpct` comes from this program's own forecast. For the native keys:
@@ -303,15 +368,17 @@ formulas, and `yield_4wpct` comes from this program's own forecast. For the nati
 | `sim.<scenario>.<horizon>.price_drop_pct` | The fall of the pool's spot price, in percent; a negative drop is a rise. In both scenarios root sells every dividend the chain gives its stakers at each drain, an upper bound on root sales; the validators' share of a root payout stays staked; `miners_sell` adds every miner's sale. Protocol buys and gamma conversions also move the price. |
 | `drain_note` | Set on every subnet with Null epoch consensus: there, if no UID holds stake, the drain goes to miners. The note does not check the stake itself. This matters when a drained balance is read as validator yield. |
 
-A worked example, from a 720-block exact forecast run by hand, scenario `none`, that starts at block
-9,631,888, for subnet 17:
+A worked example, from a 720-block exact forecast run by hand, scenario `none` (nobody sells), from block
+9,778,360 (`tests/fixtures/golden601a`), for subnet 17, which pays out twice in it:
 
-- `alpha_yield_pct`: the alpha on stake at the start is 2,325,320,943,052,644 rao (`TotalAlphaStaked`). Two
-  validator drains in the 720 blocks total 256,177,146,779 rao, and 100 x 256,177,146,779 /
-  2,325,320,943,052,644 = 0.011017 %, the value `simulate` writes.
+- `alpha_yield_pct`: the payout of block 9,778,410 is 128,076,620,833 rao, and just before it
+  2,046,823,777,075,274 rao are on stake, the `TotalAlphaStaked` of the start block: 0.0062573 %. In the 360
+  blocks to the next payout 360 new alpha are staked. The payout of block 9,778,770 is 128,056,427,643 rao on
+  2,047,183,777,075,274 rao: 0.0062552 %. Compounded: 100 x (1.000062573 x 1.000062552 - 1) = 0.0125130 %,
+  the value `simulate` writes.
 - `price_drop_pct`: the pool's spot price (its TAO and alpha reserves, weighted by the pool's weight,
-  close to 0.5) goes from 0.0057136275 to 0.0057143148 TAO per alpha, so 100 x (1 - 0.0057143148 /
-  0.0057136275) = -0.0120 %, the value `simulate` writes.
+  close to 0.5) goes from 0.005664539676 to 0.005664902332 TAO per alpha, so 100 x (1 - 0.005664902332 /
+  0.005664539676) = -0.0064022 %, the value `simulate` writes.
 
 This checks the arithmetic of the published numbers, not the model behind them. The two forecast
 scenarios use the same read-out.

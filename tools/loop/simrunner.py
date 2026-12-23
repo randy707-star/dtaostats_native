@@ -14,10 +14,11 @@ both sell scenarios, root and root-miner, and writes only that one final file, w
 cells and meta.forecast {step_k, mode, scenarios, seconds, wall_seconds, parallel, cores,
 root_sell_rule, ...}, of which parse_result keeps step_k, mode and scenarios, root_sell_rule when it
 names a rule (all or chain-flag; a null, from a run with no --root-sell, is not kept), and what the
-engine took from the start block (validators_keep_pct, chain_settings) and step_plan when they are there.
+engine took from the start block (validators_keep_pct or, when it is not known, validators_keep_reason;
+chain_settings) and step_plan when they are there.
 It writes no checkpoint, so its result is carried only once it is complete. The first finished forecast,
 and any later one that ran another way, logs one INFO line: side by side or one after the other, and the
-usable cores it counted. A forecast whose start block has no root payout on record logs one WARN line,
+usable cores it counted. A forecast whose start block has no root payout it can use logs one WARN line,
 since root then sells its whole payout in it.
 Before that, as the run passes each horizon h, it writes a checkpoint <out_dir>/sim-b<block>.upto-<h>.json
 in the same shape with meta.complete false, meta.horizons the horizons reached so far (the cells
@@ -231,9 +232,11 @@ def parse_result(doc, horizons, block=None, complete=False):
         if chain is not None and not (isinstance(chain, dict) and set(chain) == set(CHAIN_SETTINGS)
                                       and all(ok(chain[k]) for k, ok in CHAIN_SETTINGS.items())):
             raise BadResult("meta.forecast.chain_settings is malformed")
-        keep = fc.get("validators_keep_pct")
+        keep, why = fc.get("validators_keep_pct"), fc.get("validators_keep_reason")
         if keep is not None and not (_is_number(keep) and 0 <= keep < 100):
             raise BadResult("meta.forecast.validators_keep_pct is malformed")
+        if why is not None and not (isinstance(why, str) and why and keep is None):
+            raise BadResult("meta.forecast.validators_keep_reason is malformed")
         plan = fc.get("step_plan")
         if plan is not None and not _is_step_plan(plan, step):
             raise BadResult("meta.forecast.step_plan is malformed")
@@ -242,6 +245,8 @@ def parse_result(doc, horizons, block=None, complete=False):
             sim["forecast"]["root_sell_rule"] = fc["root_sell_rule"]
         if keep is not None:  # what validators keep of root's payouts (src/sim.rs root_parts)
             sim["forecast"]["validators_keep_pct"] = keep
+        if why is not None:  # it is not known: root sells its whole payout
+            sim["forecast"]["validators_keep_reason"] = why
         if chain is not None:
             sim["forecast"]["chain_settings"] = {k: chain[k] for k in CHAIN_SETTINGS}
         if plan is not None:  # finer steps near the start (FORECAST_STEP)
@@ -263,7 +268,7 @@ class SimRunner:
         self.retry_at = None  # clock time before which no run starts (after a failure)
         self.forecast_way = None  # (parallel, cores) of the last forecast logged (_log_forecast_way)
         self.chain_settings = None  # the chain settings logged last (_log_chain_settings)
-        self.root_sells_all = False  # the last forecast found no root payout on record (_log_root_sells_all)
+        self.root_sells_all = False  # the last forecast found no root payout it can use (_log_root_sells_all)
         self.forecast_parallel = cfg.forecast_parallel  # FORECAST_PARALLEL, for that line
 
     @property
@@ -314,18 +319,20 @@ class SimRunner:
         self.chain_settings = settings
 
     def _log_root_sells_all(self, sim):
-        """One WARN line when a forecast's start block has no root payout on record: what validators keep of one
-        is then not known, and root sells its whole payout (meta.forecast.validators_keep_pct 0). One INFO line
-        when a later forecast finds them again."""
-        keep = (sim.get("forecast") or {}).get("validators_keep_pct")
-        if keep is None or (keep == 0) == self.root_sells_all:
+        """One WARN line when a forecast's start block has no root payout it can use: what validators keep of one
+        is then not known, and root sells its whole payout (the file leaves meta.forecast.validators_keep_pct out
+        and says why). One INFO line when a later forecast finds them again."""
+        fc = sim.get("forecast") or {}
+        keep, missing = fc.get("validators_keep_pct"), fc.get("validators_keep_reason") is not None
+        if missing == self.root_sells_all or (keep is None and not missing):
             return
-        self.root_sells_all = keep == 0
+        self.root_sells_all = missing
         if self.root_sells_all:
             self.log.warning(
-                "ROOT_PAYOUTS_MISSING: the chain has no root payout on record at block %d (RootAlphaDividendsPerSubnet), "
-                "so what validators keep of one is not known: the forecast lets root sell its whole payout, and says so in "
-                "meta.forecast.validators_keep_pct (0). It ends by itself with the next payouts, within about 72 minutes. "
+                "ROOT_PAYOUTS_MISSING: no root payout on record at block %d can be used (RootAlphaDividendsPerSubnet), "
+                "so what validators keep of one is not known: the forecast lets root sell its whole payout, and the file "
+                "leaves meta.forecast.validators_keep_pct out and says why. Nothing to do while the chain pays root "
+                "nothing (its root sell flag is off): it ends within about 72 minutes after the chain pays root again. "
                 "If it stays while the chain pays root, a new release may have moved that record: git pull, then "
                 "docker compose up -d --build", sim["sim_block"])
         else:
